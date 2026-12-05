@@ -1,0 +1,268 @@
+"""
+Automated tests for H.I.N.A v3.0 commercial API key tiers/quotas/expiry/top-up,
+multi-tenant isolation, SSE streaming `/v1/chat/completions`, and Web Studio UI.
+"""
+
+import json
+import os
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+from hina_jarvis import HinaJarvis, HinaTenantHub
+from hina_keys import HinaKeyManager
+from hina_policy import HinaPolicyEngine
+from hina_server import create_server
+
+
+def _http_json(url: str, method: str = "GET", body=None, headers=None):
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    req_headers = {"Content-Type": "application/json"}
+    if headers:
+        req_headers.update(headers)
+    req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        return err.code, json.loads(err.read().decode("utf-8"))
+
+
+class TestHinaServerAndKeys(unittest.TestCase):
+    def test_commercial_key_tiers_quotas_topup_expiry_and_rpm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            kfile = os.path.join(tmp, "keys.json")
+            mgr = HinaKeyManager(kfile)
+            created = mgr.create_key(
+                label="Starter Buyer",
+                plan="starter",
+                scopes=["chat"],
+                rpm_limit=5,
+                quota_requests=2,
+                quota_tokens=500,
+                customer_email="buyer@example.com",
+            )
+            raw_key = created["api_key"]
+            self.assertTrue(raw_key.startswith("ds-hina-"))
+            self.assertEqual(created["plan"], "starter")
+            self.assertTrue(created["tenant_id"].startswith("tenant_"))
+
+            # Plaintext key never written to disk
+            with open(kfile, "r", encoding="utf-8") as f:
+                self.assertNotIn(raw_key, f.read())
+
+            ok1, _, _ = mgr.verify_key(raw_key, "chat")
+            ok2, _, _ = mgr.verify_key(raw_key, "chat")
+            ok3, _, msg3 = mgr.verify_key(raw_key, "chat")
+            self.assertTrue(ok1)
+            self.assertTrue(ok2)
+            self.assertFalse(ok3)
+            self.assertIn("quota exceeded", msg3.lower())
+
+            # Topup adds capacity cleanly
+            updated = mgr.topup_key(created["id"], extra_requests=2, extra_tokens=500, extend_days=10)
+            self.assertEqual(updated["quota_requests"], 4)
+            ok4, _, _ = mgr.verify_key(raw_key, "chat")
+            self.assertTrue(ok4)
+
+            # Scope & revocation check
+            ok_admin, _, msg_admin = mgr.verify_key(raw_key, "admin")
+            self.assertFalse(ok_admin)
+            self.assertIn("scope", msg_admin.lower())
+            self.assertTrue(mgr.revoke_key(created["id"]))
+            self.assertFalse(mgr.verify_key(raw_key, "chat")[0])
+
+    def test_studio_multitenant_isolation_sse_streaming_and_safe_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ckpt = os.path.join(tmp, "ckpt.json")
+            mem = os.path.join(tmp, "mem.json")
+            keys_path = os.path.join(tmp, "keys.json")
+            tenants_dir = os.path.join(tmp, "tenants")
+
+            jarvis = HinaJarvis(
+                ckpt_path=ckpt,
+                memory_path=mem,
+                enable_voice=False,
+                start_daemon=False,
+                safe_mode=True,
+                use_base_ckpt=True,
+            )
+            keys = HinaKeyManager(keys_path)
+            tenants = HinaTenantHub(tenants_root=tenants_dir, use_base_ckpt=True)
+            srv, _ = create_server(host="127.0.0.1", port=0, jarvis=jarvis, keys=keys, tenants=tenants)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+
+            try:
+                base = f"http://127.0.0.1:{port}"
+
+                # 1. Studio HTML page loads cleanly
+                with urllib.request.urlopen(base + "/", timeout=5) as r:
+                    html = r.read().decode("utf-8")
+                    self.assertEqual(r.status, 200)
+                    self.assertIn("H.I.N.A AI Studio", html)
+
+                # 2. Mint two separate commercial customer keys (Tenant A and Tenant B)
+                st_a, mk_a = _http_json(base + "/api/keys", method="POST", body={"label": "Buyer A", "plan": "free"})
+                st_b, mk_b = _http_json(base + "/api/keys", method="POST", body={"label": "Buyer B", "plan": "pro"})
+                self.assertEqual(st_a, 201)
+                self.assertEqual(st_b, 201)
+                self.assertNotEqual(mk_a["tenant_id"], mk_b["tenant_id"])
+
+                auth_a = {"Authorization": f"Bearer {mk_a['api_key']}"}
+                auth_b = {"Authorization": f"Bearer {mk_b['api_key']}"}
+
+                # 3. Buyer A teaches private secret; Buyer B must NOT see it!
+                st_ca, _ = _http_json(
+                    base + "/v1/chat/completions",
+                    method="POST",
+                    headers=auth_a,
+                    body={"model": "hina-v3", "messages": [{"role": "user", "content": "remember secret code is alpha987 and call me Alice"}]},
+                )
+                self.assertEqual(st_ca, 200)
+
+                st_cb, comp_b = _http_json(
+                    base + "/v1/chat/completions",
+                    method="POST",
+                    headers=auth_b,
+                    body={"model": "hina-v3", "messages": [{"role": "user", "content": "what do you remember"}]},
+                )
+                self.assertEqual(st_cb, 200)
+                b_text = comp_b["choices"][0]["message"]["content"]
+                self.assertNotIn("alpha987", b_text)
+                self.assertNotIn("Alice", b_text)
+
+                # 4. SSE Streaming mode on /v1/chat/completions
+                stream_req = urllib.request.Request(
+                    base + "/v1/chat/completions",
+                    data=json.dumps({"model": "hina-v3", "stream": True, "messages": [{"role": "user", "content": "Who are you?"}]}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", **auth_b},
+                    method="POST",
+                )
+                with urllib.request.urlopen(stream_req, timeout=15) as sr:
+                    self.assertEqual(sr.status, 200)
+                    sse_body = sr.read().decode("utf-8")
+                    self.assertIn("chat.completion.chunk", sse_body)
+                    self.assertIn("data: [DONE]", sse_body)
+
+                # 5. Safe mode blocks raw shell execution via API
+                st_s, safe_res = _http_json(
+                    base + "/v1/chat/completions",
+                    method="POST",
+                    headers=auth_b,
+                    body={"model": "hina-v3", "messages": [{"role": "user", "content": "run in background whoami"}]},
+                )
+                self.assertEqual(st_s, 200)
+                self.assertEqual(safe_res["hina_telemetry"]["backend"], "pc_task:blocked_safe_mode")
+
+                # 6. Top-up endpoint & token usage metering verification
+                st_t, tup = _http_json(
+                    base + "/api/keys/topup",
+                    method="POST",
+                    body={"id": mk_a["id"], "extra_requests": 50},
+                )
+                self.assertEqual(st_t, 200)
+                self.assertGreater(tup["updated"]["tokens_used"], 0)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_admin_secret_proxy_guard_policy_engine_and_multiturn(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pol = HinaPolicyEngine(os.path.join(tmp, "company_rules.json"))
+            jarvis = HinaJarvis(
+                ckpt_path=os.path.join(tmp, "ckpt.json"),
+                memory_path=os.path.join(tmp, "mem.json"),
+                enable_voice=False,
+                start_daemon=False,
+                safe_mode=True,
+                use_base_ckpt=True,
+                policy=pol,
+            )
+            keys = HinaKeyManager(os.path.join(tmp, "keys.json"))
+            tenants = HinaTenantHub(tenants_root=os.path.join(tmp, "tenants"), use_base_ckpt=True, policy=pol)
+            srv, _ = create_server(
+                host="127.0.0.1",
+                port=0,
+                jarvis=jarvis,
+                keys=keys,
+                tenants=tenants,
+                policy=pol,
+                admin_secret="top-secret-admin-123",
+            )
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                # Admin routes MUST reject without X-Admin-Key when admin_secret is set
+                st_no, _ = _http_json(base + "/api/keys")
+                self.assertEqual(st_no, 403)
+                st_pno, _ = _http_json(base + "/api/policy")
+                self.assertEqual(st_pno, 403)
+
+                adm = {"X-Admin-Key": "top-secret-admin-123"}
+                st_pol_add, pol_res = _http_json(
+                    base + "/api/policy",
+                    method="POST",
+                    headers=adm,
+                    body={"add_rule": "Always cite DynamicalStudios docs first."},
+                )
+                self.assertEqual(st_pol_add, 200)
+                self.assertIn("Always cite DynamicalStudios docs first.", pol_res["company_rules"])
+
+                st_mk, mk = _http_json(base + "/api/keys", method="POST", headers=adm, body={"label": "Cloud Client"})
+                self.assertEqual(st_mk, 201)
+
+                # Multi-turn conversation passed via /v1/chat/completions
+                auth = {"Authorization": f"Bearer {mk['api_key']}"}
+                st_mt, mt = _http_json(
+                    base + "/v1/chat/completions",
+                    method="POST",
+                    headers=auth,
+                    body={
+                        "model": "hina-v3",
+                        "messages": [
+                            {"role": "user", "content": "How does your brain work?"},
+                            {"role": "assistant", "content": "Custom pure Python Transformer."},
+                            {"role": "user", "content": "what did i just ask"},
+                        ],
+                    },
+                )
+                self.assertEqual(st_mt, 200)
+                self.assertIn("brain", mt["choices"][0]["message"]["content"].lower())
+
+                # Public plans & self-serve sandbox trial key minting + image route guards
+                st_pl, plans_res = _http_json(base + "/api/plans")
+                self.assertEqual(st_pl, 200)
+                self.assertGreaterEqual(len(plans_res.get("plans", [])), 4)
+
+                st_tr, tr_key = _http_json(
+                    base + "/api/keys/trial",
+                    method="POST",
+                    body={"label": "GitHub Tester", "customer_email": "tester@example.com"},
+                )
+                self.assertEqual(st_tr, 201)
+                self.assertTrue(tr_key["api_key"].startswith("ds-hina-"))
+                self.assertEqual(tr_key["quota_requests"], 25)
+
+                # Traversal & validation checks on /generated and /v1/images/generations
+                st_trav, _ = _http_json(base + "/generated/..%2Fsecrets.png")
+                self.assertEqual(st_trav, 400)
+                st_img_bad, _ = _http_json(
+                    base + "/v1/images/generations",
+                    method="POST",
+                    headers={"Authorization": f"Bearer {tr_key['api_key']}"},
+                    body={"prompt": ""},
+                )
+                self.assertEqual(st_img_bad, 400)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

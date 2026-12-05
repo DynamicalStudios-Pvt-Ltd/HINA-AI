@@ -1,0 +1,12 @@
+# Optional Pro GPU Stack (RTX 3060 6GB VRAM+ / CUDA 12.4)
+# Install PyTorch CUDA first if on NVIDIA GPU:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu124
+numpy>=1.26
+transformers>=4.45
+accelerate>=0.34
+diffusers>=0.31
+peft>=0.13
+bitsandbytes>=0.44
+safetensors>=0.4
+huggingface_hub>=0.26
+pyttsx3>=2.90

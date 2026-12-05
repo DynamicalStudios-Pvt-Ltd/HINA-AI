@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dynamical-hina-ai"
+version = "3.0.0"
+description = "Hina AI v3.0 — Self-evolving pure-Python LLM, Female JARVIS assistant, Web Studio UI, and self-hosted OpenAI-compatible API server by DynamicalStudios Pvt Ltd."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+authors = [
+    { name = "DynamicalStudios Pvt Ltd" }
+]
+keywords = ["llm", "transformer", "jarvis", "self-evolving-ai", "openai-compatible-api", "tts"]
+dependencies = []
+
+[project.optional-dependencies]
+voice = ["pyttsx3>=2.90"]
+
+[project.scripts]
+hina = "hina_jarvis:main"
+hina-llm = "hina_llm:main"
+hina-server = "hina_server:main"
+hina-keys = "hina_keys:main"
+
+[tool.setuptools]
+py-modules = ["hina_llm", "hina_jarvis", "hina_keys", "hina_server"]

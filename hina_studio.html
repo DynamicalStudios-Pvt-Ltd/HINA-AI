@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>H.I.N.A AI Studio — DynamicalStudios Pvt Ltd</title>
+  <style>
+    :root {
+      --bg: #0b0d14;
+      --panel: #131724;
+      --panel-2: #191f31;
+      --border: #26304a;
+      --text: #eef2ff;
+      --muted: #9aa6c9;
+      --accent: #8b5cf6;
+      --accent-2: #ec4899;
+      --ok: #22c55e;
+      --bad: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #1b1736 0%, var(--bg) 55%);
+      color: var(--text);
+      height: 100vh;
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      overflow: hidden;
+    }
+    aside {
+      background: rgba(19, 23, 36, 0.96);
+      border-right: 1px solid var(--border);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .avatar {
+      width: 38px; height: 38px; border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid; place-items: center; font-weight: 700; font-size: 18px;
+    }
+    .brand h1 { font-size: 15px; margin: 0; }
+    .brand p { font-size: 11px; color: var(--muted); margin: 2px 0 0; }
+    .nav-tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+    .nav-tab {
+      background: var(--panel-2); color: var(--muted); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 4px; cursor: pointer; font-size: 11px; font-weight: 600;
+    }
+    .nav-tab.active {
+      background: linear-gradient(135deg, rgba(139,92,246,0.28), rgba(236,72,153,0.22));
+      color: var(--text); border-color: var(--accent);
+    }
+    .card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .card h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 10px; }
+    .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; }
+    .stat-item span { display: block; color: var(--muted); font-size: 10px; }
+    .stat-item strong { font-size: 13px; }
+    label { display: block; font-size: 11px; color: var(--muted); margin: 8px 0 4px; }
+    input, select, textarea, button { font-family: inherit; }
+    .field {
+      width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 7px; padding: 7px 9px; font-size: 12px;
+    }
+    .btn {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: white; border: none; border-radius: 8px; padding: 8px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .btn-ghost {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer;
+    }
+    .btn-row { display: flex; gap: 6px; margin-top: 10px; }
+    main { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+    header {
+      padding: 14px 22px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; background: rgba(11, 13, 20, 0.72);
+    }
+    .pill { font-size: 11px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--muted); }
+    .view { display: none; flex: 1; flex-direction: column; overflow: hidden; }
+    .view.active { display: flex; }
+    #chatLog { flex: 1; overflow-y: auto; padding: 20px 26px; display: flex; flex-direction: column; gap: 14px; }
+    .msg { max-width: 78%; display: flex; flex-direction: column; gap: 6px; }
+    .msg.user { align-self: flex-end; align-items: flex-end; }
+    .msg.hina { align-self: flex-start; align-items: flex-start; }
+    .bubble { padding: 12px 15px; border-radius: 14px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
+    .msg.user .bubble { background: linear-gradient(135deg, #4f46e5, #7c3aed); border-bottom-right-radius: 4px; }
+    .msg.hina .bubble { background: var(--panel); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+    .meta-row { display: flex; gap: 8px; align-items: center; font-size: 11px; color: var(--muted); flex-wrap: wrap; }
+    .mini-btn { background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 6px; padding: 2px 7px; font-size: 11px; cursor: pointer; }
+    .mini-btn:hover { color: var(--text); border-color: var(--accent); }
+    .composer { padding: 14px 22px; border-top: 1px solid var(--border); display: flex; gap: 10px; background: rgba(11, 13, 20, 0.85); }
+    .composer input { flex: 1; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; color: var(--text); font-size: 14px; }
+    .api-pane { padding: 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 11px; }
+    code, pre { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 12px; color: #c4b5fd; overflow-x: auto; }
+    .secret-banner { background: rgba(34, 197, 94, 0.12); border: 1px solid rgba(34, 197, 94, 0.45); border-radius: 10px; padding: 12px; font-size: 12px; display: none; }
+    ul.rules { margin: 6px 0 0; padding-left: 16px; font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="brand">
+      <div class="avatar">H</div>
+      <div>
+        <h1>H.I.N.A v3.2</h1>
+        <p>DynamicalStudios Pvt Ltd</p>
+      </div>
+    </div>
+
+    <div class="nav-tabs">
+      <button class="nav-tab active" onclick="switchTab('chat', this)">Chat</button>
+      <button class="nav-tab" onclick="switchTab('sandbox', this)">Try &amp; Buy</button>
+      <button class="nav-tab" onclick="switchTab('keys', this)">Admin Keys</button>
+      <button class="nav-tab" onclick="switchTab('policy', this)">Rules</button>
+    </div>
+
+    <div class="card">
+      <h2>Neural Brain Telemetry</h2>
+      <div class="stat-grid">
+        <div class="stat-item"><span>Architecture</span><strong id="stArch">-</strong></div>
+        <div class="stat-item"><span>Parameters</span><strong id="stParams">-</strong></div>
+        <div class="stat-item"><span>Vocab Size</span><strong id="stVocab">-</strong></div>
+        <div class="stat-item"><span>Train Steps</span><strong id="stSteps">-</strong></div>
+        <div class="stat-item"><span>Last Loss</span><strong id="stLoss">-</strong></div>
+        <div class="stat-item"><span>Feedback</span><strong id="stFeedback">-</strong></div>
+      </div>
+      <div class="btn-row">
+        <button class="btn" style="flex:1" onclick="triggerEvolve()">Evolve Weights Now</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Preference Molding</h2>
+      <label>Call User As</label>
+      <input id="prefName" class="field" placeholder="e.g. Boss or Alice" />
+      <label>Verbosity</label>
+      <select id="prefVerbosity" class="field">
+        <option value="concise">Concise</option>
+        <option value="balanced">Balanced</option>
+        <option value="detailed">Detailed</option>
+      </select>
+      <label>Tone</label>
+      <select id="prefTone" class="field">
+        <option value="warm_witty">Warm & Witty</option>
+        <option value="formal">Formal</option>
+        <option value="playful">Playful</option>
+      </select>
+      <div class="btn-row">
+        <button class="btn-ghost" style="flex:1" onclick="savePreferences()">Apply Preferences</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Admin Auth (Online Hosting)</h2>
+      <input id="adminKeyInput" type="password" class="field" placeholder="X-Admin-Key (if public server)" onchange="saveAdminKey()" />
+    </div>
+
+    <div class="card">
+      <h2>User Evolved Rules</h2>
+      <ul id="rulesList" class="rules"><li>None yet.</li></ul>
+    </div>
+  </aside>
+
+  <main>
+    <header>
+      <div>
+        <strong>H.I.N.A AI Studio</strong>
+        <span style="color:var(--muted);font-size:12px;margin-left:8px;">DynamicalStudios Commercial GPU &amp; Custom Transformer Engine</span>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <select id="modelSelect" class="field" style="width:auto;padding:5px 8px;font-size:12px;">
+          <option value="hina-pro">hina-pro (Coding + Images + Tasks)</option>
+          <option value="hina-v3">hina-v3 (Fast Custom Brain)</option>
+        </select>
+        <label style="margin:0;display:flex;align-items:center;gap:5px;cursor:pointer;">
+          <input type="checkbox" id="voiceToggle" /> Female Browser Voice
+        </label>
+        <span class="pill" id="safeBadge">Safe Mode</span>
+      </div>
+    </header>
+
+    <section id="viewChat" class="view active">
+      <div id="chatLog"></div>
+      <form class="composer" onsubmit="sendChat(event)">
+        <button class="btn-ghost" type="button" id="micBtn" title="Speak with Microphone" onclick="toggleMic()">🎙️</button>
+        <input id="promptInput" placeholder="Ask H.I.N.A to write code, '/imagine a cybernetic dragon', or ask anything..." autocomplete="off" />
+        <button class="btn" type="submit">Send</button>
+      </form>
+    </section>
+
+    <section id="viewSandbox" class="view">
+      <div class="api-pane">
+        <div class="card">
+          <h2>Test H.I.N.A Live — Get a Free Trial API Key</h2>
+          <p style="font-size:12px;color:var(--muted);margin:0 0 10px;">
+            Anyone testing from GitHub or our website can mint an instant isolated sandbox key (25 free requests, 10 RPM, 7 days) to test coding, streaming, and image generation via our OpenAI-compatible API.
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="trialLabel" class="field" style="flex:1;min-width:160px;" placeholder="Your Name / Project" />
+            <input id="trialEmail" class="field" style="flex:1;min-width:160px;" placeholder="Email (optional)" />
+            <button class="btn" onclick="createTrialKey()">Get Free Trial Key</button>
+          </div>
+          <div id="trialKeyBanner" class="secret-banner" style="margin-top:12px;">
+            <strong>Your Trial API Key is active (copy now — shown once):</strong>
+            <div style="margin-top:6px;display:flex;gap:8px;align-items:center;">
+              <code id="trialKeyValue" style="flex:1;"></code>
+              <button class="btn-ghost" onclick="navigator.clipboard.writeText(document.getElementById('trialKeyValue').textContent)">Copy</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Commercial API Plans (Self-Hosted &amp; Cloud)</h2>
+          <div id="plansGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;"></div>
+        </div>
+
+        <div class="card">
+          <h2>Quick Start Snippets (OpenAI-Compatible Chat + Image API)</h2>
+          <pre id="sdkSnippet"></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="viewKeys" class="view">
+      <div class="api-pane">
+        <div class="card">
+          <h2>Mint Commercial Customer API Key (ds-hina-...)</h2>
+          <p style="font-size:12px;color:var(--muted);margin:0 0 10px;">
+            Each key isolates customer memory & weights under a unique <code>tenant_id</code> with plan rate-limits, monthly request/token quotas, and expiry.
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="keyLabel" class="field" style="flex:2;min-width:160px;" placeholder="Customer / App Name" />
+            <input id="keyEmail" class="field" style="flex:1;min-width:150px;" placeholder="Customer Email" />
+            <select id="keyPlan" class="field" style="width:140px;">
+              <option value="free">Free (100 req)</option>
+              <option value="starter">Starter (5k req)</option>
+              <option value="pro" selected>Pro (50k req)</option>
+              <option value="enterprise">Enterprise (Unlim)</option>
+            </select>
+            <button class="btn" onclick="createApiKey()">Mint API Key</button>
+          </div>
+          <div id="newKeyBanner" class="secret-banner" style="margin-top:12px;">
+            <strong>Copy customer API key now (plaintext shown once):</strong>
+            <div style="margin-top:6px;display:flex;gap:8px;align-items:center;">
+              <code id="newKeyValue" style="flex:1;"></code>
+              <button class="btn-ghost" onclick="copyNewKey()">Copy</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Customer API Keys & Quotas</h2>
+          <table>
+            <thead>
+              <tr><th>Key / Tenant</th><th>Prefix</th><th>Label</th><th>Plan</th><th>Requests</th><th>Tokens</th><th>Expires</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="keysTable"></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h2>Customer Streaming Integration</h2>
+          <pre id="curlExample"></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="viewPolicy" class="view">
+      <div class="api-pane">
+        <div class="card">
+          <h2>DynamicalStudios Global Policy & Custom Rules</h2>
+          <p style="font-size:12px;color:var(--muted);margin:0 0 10px;">
+            Configure H.I.N.A's unfiltered company rules, system persona, and online web lookup permissions globally across all API customers.
+          </p>
+          <label>System Persona</label>
+          <textarea id="polPersona" class="field" rows="3"></textarea>
+          <div style="display:flex;gap:18px;margin:10px 0;">
+            <label style="display:flex;gap:6px;align-items:center;margin:0;cursor:pointer;">
+              <input type="checkbox" id="polWeb" /> Allow Live Online Web Search
+            </label>
+            <label style="display:flex;gap:6px;align-items:center;margin:0;cursor:pointer;">
+              <input type="checkbox" id="polEvolve" /> Allow Tenant Weight Evolution
+            </label>
+          </div>
+          <button class="btn" onclick="savePolicySettings()">Save Policy Settings</button>
+        </div>
+
+        <div class="card">
+          <h2>Company Rules List</h2>
+          <div style="display:flex;gap:8px;margin-bottom:12px;">
+            <input id="newCompanyRule" class="field" placeholder="Add a custom company rule (e.g. Always prioritize DynamicalStudios documentation)" />
+            <button class="btn" onclick="addCompanyRule()">Add Rule</button>
+          </div>
+          <ul id="companyRulesList" class="rules"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    function adminHeaders(extra = {}) {
+      const k = sessionStorage.getItem('hina_admin_key') || '';
+      return k ? { ...extra, 'X-Admin-Key': k } : extra;
+    }
+    function saveAdminKey() {
+      sessionStorage.setItem('hina_admin_key', document.getElementById('adminKeyInput').value.trim());
+    }
+    document.getElementById('adminKeyInput').value = sessionStorage.getItem('hina_admin_key') || '';
+
+    function switchTab(name, btn) {
+      document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('viewChat').classList.toggle('active', name === 'chat');
+      document.getElementById('viewSandbox').classList.toggle('active', name === 'sandbox');
+      document.getElementById('viewKeys').classList.toggle('active', name === 'keys');
+      document.getElementById('viewPolicy').classList.toggle('active', name === 'policy');
+      if (name === 'sandbox') loadPlans();
+      if (name === 'keys') loadKeys();
+      if (name === 'policy') loadPolicy();
+    }
+
+    function toggleMic() {
+      const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Rec) { alert('Speech recognition requires Chrome or Edge.'); return; }
+      const rec = new Rec();
+      rec.lang = 'en-US';
+      const btn = document.getElementById('micBtn');
+      btn.textContent = '🔴';
+      rec.onresult = (ev) => {
+        const txt = ev.results[0][0].transcript;
+        document.getElementById('promptInput').value = txt;
+        btn.textContent = '🎙️';
+      };
+      rec.onerror = () => { btn.textContent = '🎙️'; };
+      rec.onend = () => { btn.textContent = '🎙️'; };
+      rec.start();
+    }
+
+    function speakBrowser(text) {
+      if (!document.getElementById('voiceToggle').checked || !('speechSynthesis' in window)) return;
+      const u = new SpeechSynthesisUtterance(text);
+      const voices = speechSynthesis.getVoices();
+      const female = voices.find(v => /zira|female|aria|jenny/i.test(v.name));
+      if (female) u.voice = female;
+      speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    }
+
+    function appendMessage(role, text, meta) {
+      const log = document.getElementById('chatLog');
+      const wrap = document.createElement('div');
+      wrap.className = 'msg ' + role;
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble';
+      bubble.style.whiteSpace = 'pre-wrap';
+      bubble.textContent = text;
+      if (meta && Array.isArray(meta.images) && meta.images.length) {
+        meta.images.forEach(im => {
+          const imgEl = document.createElement('img');
+          imgEl.src = im.url;
+          imgEl.alt = im.prompt || 'Generated image';
+          imgEl.style.cssText = 'display:block;max-width:340px;width:100%;border-radius:10px;margin-top:10px;border:1px solid var(--border);';
+          bubble.appendChild(imgEl);
+        });
+      }
+      wrap.appendChild(bubble);
+
+      if (role === 'hina' && meta) {
+        const row = document.createElement('div');
+        row.className = 'meta-row';
+        row.innerHTML = `<span>${meta.backend || 'hina'}</span>`;
+        if (meta.evolved && meta.evolved.length) {
+          row.innerHTML += `<span style="color:#a78bfa;">evolved: ${meta.evolved.join(', ')}</span>`;
+        }
+        const bGood = document.createElement('button');
+        bGood.className = 'mini-btn';
+        bGood.textContent = '👍 Good';
+        bGood.onclick = () => sendFeedback('positive');
+        const bFix = document.createElement('button');
+        bFix.className = 'mini-btn';
+        bFix.textContent = '✏️ Teach Rule';
+        bFix.onclick = () => {
+          const rule = prompt('What rule should H.I.N.A follow from now on?');
+          if (rule) sendFeedback('correction', rule);
+        };
+        row.appendChild(bGood);
+        row.appendChild(bFix);
+        wrap.appendChild(row);
+      }
+      log.appendChild(wrap);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    async function refreshStats() {
+      const res = await fetch('/api/stats');
+      const data = await res.json();
+      const s = data.model_stats || {};
+      const p = data.preferences || {};
+      const fb = data.feedback || {};
+      document.getElementById('stArch').textContent = `${s.layers || 0}L / ${s.heads || 0}H / ${s.d_model || 0}d`;
+      document.getElementById('stParams').textContent = s.parameters ?? '-';
+      document.getElementById('stVocab').textContent = s.vocab_size ?? '-';
+      document.getElementById('stSteps').textContent = s.training_steps ?? '-';
+      document.getElementById('stLoss').textContent = s.last_loss ?? '-';
+      document.getElementById('stFeedback').textContent = `+${fb.positive || 0} / -${fb.corrections || 0}`;
+      document.getElementById('prefName').value = p.address_user_as || 'there';
+      document.getElementById('prefVerbosity').value = p.verbosity || 'balanced';
+      document.getElementById('prefTone').value = p.tone || 'warm_witty';
+      document.getElementById('safeBadge').textContent = data.safe_mode ? 'Safe Mode On' : 'Shell Unlocked';
+      const rules = data.evolved_rules || [];
+      document.getElementById('rulesList').innerHTML = rules.length ? rules.map(r => `<li>${r}</li>`).join('') : '<li>None yet.</li>';
+    }
+
+    async function sendChat(e) {
+      e.preventDefault();
+      const inp = document.getElementById('promptInput');
+      const text = inp.value.trim();
+      if (!text) return;
+      inp.value = '';
+      appendMessage('user', text);
+      const model = document.getElementById('modelSelect').value;
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: text, model })
+      });
+      const data = await res.json();
+      appendMessage('hina', data.reply, data);
+      speakBrowser(data.reply);
+      refreshStats();
+    }
+
+    async function sendFeedback(kind, rule) {
+      const res = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind, rule: rule || '' })
+      });
+      const data = await res.json();
+      appendMessage('hina', data.reply, data);
+      refreshStats();
+    }
+
+    async function triggerEvolve() {
+      const res = await fetch('/api/evolve', { method: 'POST' });
+      const data = await res.json();
+      appendMessage('hina', data.reply, data);
+      refreshStats();
+    }
+
+    async function savePreferences() {
+      const res = await fetch('/api/preferences', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          address_user_as: document.getElementById('prefName').value,
+          verbosity: document.getElementById('prefVerbosity').value,
+          tone: document.getElementById('prefTone').value
+        })
+      });
+      const data = await res.json();
+      appendMessage('hina', data.reply, data);
+      refreshStats();
+    }
+
+    async function loadKeys() {
+      const res = await fetch('/api/keys', { headers: adminHeaders() });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'Admin key required'); return; }
+      const tbody = document.getElementById('keysTable');
+      tbody.innerHTML = (data.keys || []).map(k => {
+        const qReq = k.quota_requests > 0 ? k.quota_requests : '∞';
+        const qTok = k.quota_tokens > 0 ? k.quota_tokens : '∞';
+        const exp = k.expires_at ? k.expires_at.slice(0, 10) : 'Never';
+        return `
+        <tr>
+          <td><code>${k.id}</code><br><span style="color:var(--muted);font-size:10px;">${k.tenant_id || ''}</span></td>
+          <td><code>${k.prefix}</code></td>
+          <td>${k.label}<br><span style="color:var(--muted);font-size:10px;">${k.customer_email || ''}</span></td>
+          <td>${(k.plan || 'pro').toUpperCase()}</td>
+          <td>${k.requests} / ${qReq}</td>
+          <td>${k.tokens_used || 0} / ${qTok}</td>
+          <td>${exp}</td>
+          <td style="color:${k.revoked ? 'var(--bad)' : 'var(--ok)'}">${k.revoked ? 'Revoked' : 'Active'}</td>
+          <td>${k.revoked ? '-' : `<button class="mini-btn" onclick="topupKey('${k.id}')">+1k Req</button> <button class="mini-btn" onclick="revokeApiKey('${k.id}')">Revoke</button>`}</td>
+        </tr>`;
+      }).join('');
+      const origin = window.location.origin;
+      document.getElementById('curlExample').textContent =
+`curl ${origin}/v1/chat/completions \\
+  -H "Authorization: Bearer ds-hina-YOUR_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"hina-v3","stream":true,"messages":[{"role":"user","content":"Who are you?"}]}'`;
+    }
+
+    async function createApiKey() {
+      const res = await fetch('/api/keys', {
+        method: 'POST',
+        headers: adminHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          label: document.getElementById('keyLabel').value.trim() || 'Customer App',
+          customer_email: document.getElementById('keyEmail').value.trim(),
+          plan: document.getElementById('keyPlan').value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'Admin key required'); return; }
+      if (data.api_key) {
+        document.getElementById('newKeyValue').textContent = data.api_key;
+        document.getElementById('newKeyBanner').style.display = 'block';
+      }
+      loadKeys();
+    }
+
+    async function topupKey(id) {
+      await fetch('/api/keys/topup', {
+        method: 'POST',
+        headers: adminHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ id, extra_requests: 1000, extra_tokens: 100000, extend_days: 30 })
+      });
+      loadKeys();
+    }
+
+    async function revokeApiKey(id) {
+      await fetch('/api/keys?id=' + encodeURIComponent(id), { method: 'DELETE', headers: adminHeaders() });
+      loadKeys();
+    }
+
+    async function loadPolicy() {
+      const res = await fetch('/api/policy', { headers: adminHeaders() });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'Admin key required'); return; }
+      document.getElementById('polPersona').value = data.system_persona || '';
+      document.getElementById('polWeb').checked = !!data.allow_web_search;
+      document.getElementById('polEvolve').checked = !!data.allow_tenant_evolution;
+      const ul = document.getElementById('companyRulesList');
+      ul.innerHTML = (data.company_rules || []).map((r, i) => `
+        <li style="margin-bottom:6px;">${r} <button class="mini-btn" onclick="deleteCompanyRule(${i})">Remove</button></li>
+      `).join('') || '<li>No rules yet.</li>';
+    }
+
+    async function savePolicySettings() {
+      await fetch('/api/policy', {
+        method: 'POST',
+        headers: adminHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          system_persona: document.getElementById('polPersona').value,
+          allow_web_search: document.getElementById('polWeb').checked,
+          allow_tenant_evolution: document.getElementById('polEvolve').checked
+        })
+      });
+      loadPolicy();
+    }
+
+    async function addCompanyRule() {
+      const txt = document.getElementById('newCompanyRule').value.trim();
+      if (!txt) return;
+      document.getElementById('newCompanyRule').value = '';
+      await fetch('/api/policy', {
+        method: 'POST',
+        headers: adminHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ add_rule: txt })
+      });
+      loadPolicy();
+    }
+
+    async function deleteCompanyRule(idx) {
+      await fetch('/api/policy?index=' + idx, { method: 'DELETE', headers: adminHeaders() });
+      loadPolicy();
+    }
+
+    function copyNewKey() {
+      navigator.clipboard.writeText(document.getElementById('newKeyValue').textContent);
+    }
+
+    async function loadPlans() {
+      const res = await fetch('/api/plans');
+      const data = await res.json();
+      const grid = document.getElementById('plansGrid');
+      grid.innerHTML = (data.plans || []).map(p => `
+        <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;">
+          <strong style="color:#c4b5fd;">${p.name}</strong>
+          <div style="font-size:13px;margin:4px 0 8px;">${p.price} · ${p.rpm_limit} RPM · ${p.quota_requests > 0 ? p.quota_requests + ' req' : 'Unlimited'}</div>
+          <ul class="rules">${(p.features || []).map(f => `<li>${f}</li>`).join('')}</ul>
+        </div>
+      `).join('');
+      const origin = window.location.origin;
+      document.getElementById('sdkSnippet').textContent =
+`# 1) Python OpenAI SDK (Complex Coding / Tasks):
+from openai import OpenAI
+client = OpenAI(base_url="${origin}/v1", api_key="ds-hina-YOUR_KEY")
+resp = client.chat.completions.create(
+    model="hina-pro",
+    messages=[{"role": "user", "content": "Write a Python FastAPI CRUD service"}]
+)
+print(resp.choices[0].message.content)
+
+# 2) Image Generation API:
+curl ${origin}/v1/images/generations \\
+  -H "Authorization: Bearer ds-hina-YOUR_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"prompt":"futuristic cyberpunk developer studio, 4k","size":"512x512"}'`;
+    }
+
+    async function createTrialKey() {
+      const res = await fetch('/api/keys/trial', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          label: document.getElementById('trialLabel').value.trim() || 'GitHub Tester',
+          customer_email: document.getElementById('trialEmail').value.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'Could not create trial key'); return; }
+      if (data.api_key) {
+        document.getElementById('trialKeyValue').textContent = data.api_key;
+        document.getElementById('trialKeyBanner').style.display = 'block';
+      }
+    }
+
+    refreshStats();
+    appendMessage('hina', "Hello! I'm H.I.N.A v3.2 by DynamicalStudios Pvt Ltd. Ask me to write complex code, type '/imagine ...' to generate pictures on RTX 3060, or open 'Try & Buy' for a free API key.", { backend: 'hina-studio' });
+  </script>
+</body>
+</html>

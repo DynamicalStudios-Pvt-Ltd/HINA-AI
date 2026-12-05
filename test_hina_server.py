@@ -12,6 +12,7 @@ import urllib.error
 import urllib.request
 
 from hina_auth import HinaAccountManager
+from hina_docs import create_document, read_document
 from hina_jarvis import HinaJarvis, HinaTenantHub
 from hina_keys import HinaKeyManager
 from hina_policy import HinaPolicyEngine
@@ -370,6 +371,51 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 st_list, ch_list = _http_json(base + "/api/chats", headers=sess_hdr)
                 self.assertEqual(st_list, 200)
                 self.assertEqual(len(ch_list["chats"]), 1)
+                saved_cid = ch_list["chats"][0]["id"]
+
+                # 4. Share chat requires allow_link_sharing toggle -> share -> revoke
+                st_sh_no, _ = _http_json(base + "/api/chats/share", method="POST", headers=sess_hdr, body={"id": saved_cid})
+                self.assertEqual(st_sh_no, 400)
+                _http_json(base + "/api/settings", method="POST", headers=sess_hdr, body={"data_controls": {"allow_link_sharing": True}})
+                st_sh_ok, sh_res = _http_json(base + "/api/chats/share", method="POST", headers=sess_hdr, body={"id": saved_cid})
+                self.assertEqual(st_sh_ok, 201)
+                with urllib.request.urlopen(base + sh_res["url"], timeout=10) as sr:
+                    self.assertEqual(sr.status, 200)
+                    self.assertIn("DynamicalStudios", sr.read().decode("utf-8"))
+                st_rev, _ = _http_json(base + f"/api/chats/shared?id={sh_res['id']}", method="DELETE", headers=sess_hdr)
+                self.assertEqual(st_rev, 200)
+
+                # 5. Soft delete chat -> deleted list -> restore chat -> storage & password change
+                st_del, _ = _http_json(base + f"/api/chats?id={saved_cid}", method="DELETE", headers=sess_hdr)
+                self.assertEqual(st_del, 200)
+                st_trh, trh = _http_json(base + "/api/chats/deleted", headers=sess_hdr)
+                self.assertEqual(st_trh, 200)
+                self.assertEqual(len(trh["deleted"]), 1)
+                st_res, _ = _http_json(base + "/api/chats/restore", method="POST", headers=sess_hdr, body={"id": saved_cid})
+                self.assertEqual(st_res, 200)
+                self.assertEqual(len(_http_json(base + "/api/chats", headers=sess_hdr)[1]["chats"]), 1)
+
+                st_sto, sto = _http_json(base + "/api/storage")
+                self.assertEqual(st_sto, 200)
+                self.assertIn("used_mb", sto)
+
+                st_pw, _ = _http_json(base + "/api/auth/password", method="POST", headers=sess_hdr, body={"old_password": "secret123", "new_password": "newsecret456"})
+                self.assertEqual(st_pw, 200)
+                st_li2, _ = _http_json(base + "/api/auth/login", method="POST", body={"email": "alex.dev@gmail.com", "password": "newsecret456"})
+                self.assertEqual(st_li2, 200)
+
+                # 6. Built-in Document Skills (docx, pdf, pptx, xlsx) roundtrip
+                for fmt, body_txt in (
+                    ("docx", "HINA Docx Report"),
+                    ("pdf", "HINA Searchable PDF"),
+                    ("pptx", "Slide One\nBullet point"),
+                    ("xlsx", "Model,Engine\nHINA,RTX3060"),
+                ):
+                    dpath = os.path.join(tmp, f"out.{fmt}")
+                    info = create_document(fmt=fmt, title="Skill Test", content=body_txt, out_path=dpath)
+                    self.assertTrue(os.path.exists(info["path"]))
+                    extracted = read_document(info["path"])
+                    self.assertGreater(len(extracted), 5)
             finally:
                 srv.shutdown()
                 srv.server_close()

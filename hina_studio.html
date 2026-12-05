@@ -531,7 +531,8 @@
         <span id="activeContextBadge" style="font-size:12px;color:var(--muted);"></span>
       </div>
       <div class="top-right">
-        <button class="top-pill" onclick="openSettings('account')">🤖 <span id="topBotLabel">H.I.N.A Pro</span></button>
+        <button class="top-pill" id="shareBtn" style="display:none;" onclick="shareActiveChat()">🔗 Share</button>
+        <button class="top-pill" onclick="openSettings('account')">🤖 <span id="topBotLabel">H.I.N.A Bot</span></button>
         <button class="top-pill" id="privateBtn" onclick="togglePrivate()">🕶️ Private</button>
         <button class="icon-btn" title="Settings" onclick="openSettings('appearance')">⊞</button>
       </div>
@@ -728,6 +729,7 @@
       if (proj) parts.push('Project: ' + proj.name);
       document.getElementById('activeContextBadge').textContent = parts.join(' · ');
       document.getElementById('topBotLabel').textContent = bot ? bot.name : 'H.I.N.A Bot';
+      document.getElementById('shareBtn').style.display = (STATE.user && STATE.activeChatId && !STATE.privateMode) ? 'inline-flex' : 'none';
     }
 
     function applyVisualSettings() {
@@ -839,6 +841,7 @@
       document.getElementById('chatScroll').style.display = 'none';
       document.getElementById('composerDock').style.display = 'none';
       document.getElementById('heroEmpty').style.display = 'flex';
+      updateContextBadge();
       renderSidebarLists();
     }
 
@@ -853,7 +856,18 @@
       const scroll = document.getElementById('chatScroll');
       scroll.innerHTML = '';
       (chat.messages || []).forEach(m => appendMessage(m.role === 'user' ? 'user' : 'hina', m.text, m));
+      updateContextBadge();
       renderSidebarLists();
+    }
+
+    async function shareActiveChat() {
+      if (!STATE.activeChatId) return;
+      const res = await fetch('/api/chats/share', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: STATE.activeChatId }) });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'Enable Link Sharing in Settings -> Data Controls first.'); return; }
+      const fullUrl = window.location.origin + data.url;
+      navigator.clipboard?.writeText(fullUrl);
+      alert('Read-only share link created & copied:\n' + fullUrl);
     }
 
     async function deleteChat(chatId) {
@@ -954,6 +968,7 @@
       const data = await res.json();
       thinkingEl.remove();
       if (data.chat_id) STATE.activeChatId = data.chat_id;
+      updateContextBadge();
       appendMessage('hina', data.reply || data.error || 'No response.', data);
       speakIfEnabled(data.reply);
       if (STATE.user && !STATE.privateMode) refreshSidebarCollections();
@@ -1151,7 +1166,21 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
                   <div class="avatar">${u.name[0].toUpperCase()}</div>
                   <div><strong>${u.name}</strong><div class="set-sub">${u.email} · Key: <code>${u.api_key_prefix || 'none'}</code></div></div>
                 </div>
-                <button class="btn-dark" onclick="signOut()">Sign Out</button>
+                <div style="display:flex;gap:8px;">
+                  <button class="btn-dark" onclick="document.getElementById('acctManageBox').style.display=document.getElementById('acctManageBox').style.display==='none'?'block':'none'">Manage Account</button>
+                  <button class="btn-dark" onclick="signOut()">Sign Out</button>
+                </div>
+              </div>
+              <div id="acctManageBox" style="display:none;padding:12px;border-bottom:1px solid var(--border);background:#18181b;">
+                <div style="display:grid;gap:8px;">
+                  <input id="updName" class="field-inp" value="${u.name}" placeholder="Display Name" />
+                  <button class="btn-dark" onclick="saveSettingPatch({name:document.getElementById('updName').value}).then(()=>bootstrap()).then(()=>switchSettingsTab('account'))">Update Display Name</button>
+                  <div style="display:flex;gap:8px;">
+                    <input id="oldPw" type="password" class="field-inp" placeholder="Current password" />
+                    <input id="newPw" type="password" class="field-inp" placeholder="New password" />
+                    <button class="btn-white" onclick="changeUserPassword()">Save</button>
+                  </div>
+                </div>
               </div>
             ` : `
               <div class="set-row">
@@ -1162,89 +1191,265 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
                 </div>
               </div>
             `}
+            <div class="set-row"><div>Google Account</div><button class="btn-dark" onclick="googleOAuth()">${STATE.googleOAuthEnabled?'Connect':'Connect'}</button></div>
             <div class="set-row"><div>Birth Year</div><input class="field-inp" style="width:90px;padding:5px 8px;" value="${st.account?.birth_year||''}" onchange="saveSettingPatch({account:{birth_year:this.value}})" /></div>
           </div>
+          <div style="font-size:12px;color:var(--muted);">App</div>
           <div class="set-group">
             <div class="set-row"><div>Language</div><select class="sel-dark" onchange="saveSettingPatch({account:{language:this.value}})"><option ${st.account?.language==='English'?'selected':''}>English</option><option ${st.account?.language==='Hindi'?'selected':''}>Hindi</option></select></div>
-            <div class="set-row"><div>Plan: <strong>${(u?.plan||'free').toUpperCase()}</strong></div><button class="btn-white" onclick="closeSettings();openView('upgrade')">Upgrade</button></div>
+          </div>
+          <div style="font-size:12px;color:var(--muted);">Plan</div>
+          <div class="set-group">
+            <div class="set-row"><div><strong>${(u?.plan||'free').toUpperCase()}</strong></div><button class="btn-dark" onclick="closeSettings();openView('upgrade')">Upgrade</button></div>
           </div>`;
       } else if (tab === 'appearance') {
         const ap = st.appearance || {};
         body.innerHTML = `
           <div class="set-hdr"><h2>Appearance</h2></div>
           <div class="set-group">
-            <div class="set-row"><div>Theme</div><select class="sel-dark" onchange="saveSettingPatch({appearance:{theme:this.value}})"><option value="dark" ${ap.theme==='dark'?'selected':''}>Obsidian Dark</option><option value="midnight" ${ap.theme==='midnight'?'selected':''}>Midnight</option></select></div>
-            <div class="set-row"><div>Wrap Long Code Blocks<div class="set-sub">Wrap long lines inside code snippets</div></div><label class="switch"><input type="checkbox" ${ap.wrap_code_blocks!==false?'checked':''} onchange="saveSettingPatch({appearance:{wrap_code_blocks:this.checked}})" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Theme</div><select class="sel-dark" onchange="saveSettingPatch({appearance:{theme:this.value}})"><option value="dark" ${ap.theme==='dark'?'selected':''}>System</option><option value="dark" ${ap.theme==='dark'?'selected':''}>Obsidian Dark</option><option value="midnight" ${ap.theme==='midnight'?'selected':''}>Midnight</option></select></div>
+            <div class="set-row"><div>Wrap Long Code Blocks<div class="set-sub">Wrap long lines in code blocks by default</div></div><label class="switch"><input type="checkbox" ${ap.wrap_code_blocks!==false?'checked':''} onchange="saveSettingPatch({appearance:{wrap_code_blocks:this.checked}})" /><span class="slider"></span></label></div>
             <div class="set-row"><div>Reduce motion</div><label class="switch"><input type="checkbox" ${ap.reduce_motion?'checked':''} onchange="saveSettingPatch({appearance:{reduce_motion:this.checked}})" /><span class="slider"></span></label></div>
-            <div class="set-row"><div>Show suggestions<div class="set-sub">Starter prompts on empty chats</div></div><label class="switch"><input type="checkbox" ${ap.show_suggestions!==false?'checked':''} onchange="saveSettingPatch({appearance:{show_suggestions:this.checked}})" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Show suggestions<div class="set-sub">Starter prompts on new chats and follow-ups under replies</div></div><label class="switch"><input type="checkbox" ${ap.show_suggestions!==false?'checked':''} onchange="saveSettingPatch({appearance:{show_suggestions:this.checked}})" /><span class="slider"></span></label></div>
           </div>`;
       } else if (tab === 'behavior') {
         const bh = st.behavior || {};
         body.innerHTML = `
           <div class="set-hdr"><h2>Behavior</h2></div>
+          <div style="font-size:12px;color:var(--muted);">Sending</div>
           <div class="set-group">
             <div class="set-row"><div>Require Ctrl+Enter to Submit</div><label class="switch"><input type="checkbox" ${bh.ctrl_enter_submit?'checked':''} onchange="saveSettingPatch({behavior:{ctrl_enter_submit:this.checked}})" /><span class="slider"></span></label></div>
-            <div class="set-row"><div>Auto-Scroll</div><label class="switch"><input type="checkbox" ${bh.auto_scroll!==false?'checked':''} onchange="saveSettingPatch({behavior:{auto_scroll:this.checked}})" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Auto-Scroll<div class="set-sub">Follow each reply to the bottom as it streams.</div></div><label class="switch"><input type="checkbox" ${bh.auto_scroll!==false?'checked':''} onchange="saveSettingPatch({behavior:{auto_scroll:this.checked}})" /><span class="slider"></span></label></div>
           </div>
+          <div style="font-size:12px;color:var(--muted);">Voice</div>
           <div class="set-group">
-            <div class="set-row"><div>Speak Replies Out Loud (Female Browser TTS)</div><label class="switch"><input type="checkbox" ${STATE.speakOut?'checked':''} onchange="STATE.speakOut=this.checked" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Voice</div><select class="sel-dark" onchange="saveSettingPatch({behavior:{voice:this.value}})"><option ${bh.voice==='Microsoft Zira'?'selected':''}>Microsoft Zira</option><option ${bh.voice==='Browser Female'?'selected':''}>Browser Female</option></select></div>
+            <div class="set-row"><div>Speak Replies Out Loud</div><label class="switch"><input type="checkbox" ${STATE.speakOut?'checked':''} onchange="STATE.speakOut=this.checked" /><span class="slider"></span></label></div>
             <div class="set-row"><div>Speed</div><select class="sel-dark" onchange="saveSettingPatch({behavior:{speed:this.value}})"><option ${bh.speed==='Normal'?'selected':''}>Normal</option><option ${bh.speed==='Fast'?'selected':''}>Fast</option><option ${bh.speed==='Slow'?'selected':''}>Slow</option></select></div>
             <div class="set-row"><div>Personality</div><select class="sel-dark" onchange="saveSettingPatch({behavior:{personality:this.value}})"><option ${bh.personality==='Warm & Witty'?'selected':''}>Warm &amp; Witty</option><option ${bh.personality==='Assistant'?'selected':''}>Assistant</option><option ${bh.personality==='Formal'?'selected':''}>Formal</option><option ${bh.personality==='Playful'?'selected':''}>Playful</option></select></div>
+            <div class="set-row"><div>Dictation Refinement<div class="set-sub">How much H.I.N.A refines speech-to-text transcriptions</div></div><select class="sel-dark" onchange="saveSettingPatch({behavior:{dictation_refinement:this.value}})"><option ${bh.dictation_refinement==='Tidy up'?'selected':''}>Tidy up</option><option ${bh.dictation_refinement==='Raw'?'selected':''}>Raw</option></select></div>
           </div>`;
       } else if (tab === 'notifications') {
         const nf = st.notifications || {};
         body.innerHTML = `
           <div class="set-hdr"><h2>Notifications</h2></div>
           <div class="set-group">
-            <div class="set-row"><div>Browser Notifications<div class="set-sub">Notify when code generation or image renders finish</div></div><label class="switch"><input type="checkbox" ${nf.browser_notifications?'checked':''} onchange="if(this.checked&&'Notification'in window)Notification.requestPermission();saveSettingPatch({notifications:{browser_notifications:this.checked}})" /><span class="slider"></span></label></div>
-            <div class="set-row"><div>Product Updates</div><select class="sel-dark" onchange="saveSettingPatch({notifications:{product_updates:this.value==='On'}})"><option ${nf.product_updates!==false?'selected':''}>On</option><option ${nf.product_updates===false?'selected':''}>Off</option></select></div>
+            <div class="set-row"><div>Browser Notifications<div class="set-sub">When a long answer or image finishes and when H.I.N.A finishes a task</div></div><label class="switch"><input type="checkbox" ${nf.browser_notifications?'checked':''} onchange="if(this.checked&&'Notification'in window)Notification.requestPermission();saveSettingPatch({notifications:{browser_notifications:this.checked}})" /><span class="slider"></span></label></div>
+          </div>
+          <div style="font-size:12px;color:var(--muted);">Email</div>
+          <div class="set-group">
+            <div class="set-row"><div>Product Updates<div class="set-sub">New features, tips, and model updates.</div></div><select class="sel-dark" onchange="saveSettingPatch({notifications:{product_updates:this.value==='On'}})"><option ${nf.product_updates!==false?'selected':''}>On</option><option ${nf.product_updates===false?'selected':''}>Off</option></select></div>
           </div>`;
       } else if (tab === 'customize') {
         const cu = st.customize || {};
         body.innerHTML = `
-          <div class="set-hdr"><h2>Customize H.I.N.A &amp; Company Rules</h2></div>
+          <div class="set-hdr"><h2>Customize</h2></div>
           <div class="set-group">
-            <div class="set-row"><div>Nickname (Call me)</div><input class="field-inp" style="width:180px;padding:6px 9px;" value="${cu.nickname||''}" onchange="saveSettingPatch({customize:{nickname:this.value}})" /></div>
-            <div class="set-row"><div>Response Style</div><select class="sel-dark" onchange="saveSettingPatch({customize:{response_style:this.value}})"><option ${cu.response_style==='Default'?'selected':''}>Default</option><option ${cu.response_style==='Concise'?'selected':''}>Concise</option><option ${cu.response_style==='Detailed'?'selected':''}>Detailed</option></select></div>
+            <div class="set-row"><div>Customize H.I.N.A's Response<div class="set-sub">Personalize how H.I.N.A responds to you.</div></div><select class="sel-dark" onchange="saveSettingPatch({customize:{response_style:this.value}})"><option ${cu.response_style==='Default'?'selected':''}>Default</option><option ${cu.response_style==='Concise'?'selected':''}>Concise</option><option ${cu.response_style==='Detailed'?'selected':''}>Detailed</option></select></div>
+            <div class="set-row"><div>Nickname (Call user as)</div><input class="field-inp" style="width:180px;padding:6px 9px;" value="${cu.nickname||''}" onchange="saveSettingPatch({customize:{nickname:this.value}})" /></div>
           </div>
-          <div><div class="set-sub" style="margin-bottom:6px;">Personal System Instructions</div><textarea class="field-inp" rows="3" onchange="saveSettingPatch({customize:{custom_instructions:this.value}})">${cu.custom_instructions||''}</textarea></div>
+          <div><div class="set-sub" style="margin-bottom:6px;">Personal Custom Instructions</div><textarea class="field-inp" rows="3" onchange="saveSettingPatch({customize:{custom_instructions:this.value}})">${cu.custom_instructions||''}</textarea></div>
           <div class="set-group">
             <div class="set-row"><div><strong>Admin Global Company Rules</strong><div class="set-sub">Manage global rules &amp; web lookup via X-Admin-Key</div></div><button class="btn-dark" onclick="loadCompanyPolicyInline()">Load / Edit</button></div>
             <div id="companyPolBox" style="padding:12px;display:none;"></div>
           </div>`;
       } else if (tab === 'apps') {
+        const appsCatalog = [
+          { id: 'gmail', name: 'Gmail', cat: 'Google', desc: 'Connect via GOOGLE_CLIENT_ID / IMAP bridge' },
+          { id: 'google_drive', name: 'Google Drive', cat: 'Google', desc: 'Find files & docs via OAuth scopes' },
+          { id: 'google_calendar', name: 'Google Calendar', cat: 'Google', desc: 'Check schedules & events' },
+          { id: 'github', name: 'GitHub', cat: 'Developer', desc: 'Code, issues & DynamicalStudios repos' },
+          { id: 'notion', name: 'Notion', cat: 'Productivity', desc: 'Search workspace pages via token' },
+          { id: 'developer_api', name: 'Developer API', cat: 'Developer', desc: 'ds-hina-... OpenAI-compatible SDK' },
+          { id: 'web_search', name: 'Live Web Search', cat: 'Apps', desc: 'DuckDuckGo & Wikipedia lookup' },
+          { id: 'webhook', name: 'Custom Webhook', cat: 'Developer', desc: 'Connect external company REST endpoints' },
+        ];
+        const ca = st.connected_apps || {};
+        const connCount = Object.values(ca).filter(v => (typeof v === 'object' ? v.connected : !!v)).length;
         body.innerHTML = `
-          <div class="set-hdr"><h2>Connect Apps</h2></div>
-          <div class="apps-grid">
-            <div class="app-tile"><div><strong>Developer API</strong><div class="set-sub">ds-hina-... OpenAI SDK</div></div><button class="btn-dark" onclick="closeSettings();openView('upgrade')">Manage</button></div>
-            <div class="app-tile"><div><strong>Google Sign-In</strong><div class="set-sub">${STATE.googleOAuthEnabled?'Configured':'Needs GOOGLE_CLIENT_ID'}</div></div><button class="btn-dark" onclick="closeSettings();openAuthModal('signup')">Auth</button></div>
-            <div class="app-tile"><div><strong>GitHub Repo</strong><div class="set-sub">DynamicalStudios-Pvt-Ltd</div></div><a class="btn-dark" style="text-decoration:none;" href="https://github.com/DynamicalStudios-Pvt-Ltd/HINA-AI" target="_blank">Open</a></div>
-            <div class="app-tile"><div><strong>Live Web Search</strong><div class="set-sub">Instant lookup active</div></div><span style="color:var(--ok);font-size:12px;">Active</span></div>
+          <div class="set-hdr"><h2>Connect Apps</h2><span style="font-size:12px;color:var(--muted);">${connCount} connected</span></div>
+          <input id="appSearchInp" class="field-inp" placeholder="🔍 Search apps" oninput="filterAppsGrid()" />
+          <div style="display:flex;gap:6px;flex-wrap:wrap;" id="appCatRow">
+            ${['All','Google','Developer','Productivity','Apps'].map((c,i)=>`<button class="btn-dark ${i===0?'btn-white':''}" style="padding:4px 10px;font-size:11.5px;" onclick="setAppCat('${c}',this)">${c}</button>`).join('')}
+          </div>
+          <div class="apps-grid" id="appsGrid">
+            ${appsCatalog.map(a => {
+              const entry = ca[a.id];
+              const isConn = typeof entry === 'object' ? !!entry.connected : !!entry;
+              return `<div class="app-tile" data-name="${a.name.toLowerCase()}" data-cat="${a.cat}">
+                <div><strong>${a.name}</strong><div class="set-sub">${a.desc}</div></div>
+                <button class="${isConn?'btn-white':'btn-dark'}" onclick="connectApp('${a.id}','${a.name}')">${isConn?'Connected':'Connect'}</button>
+              </div>`;
+            }).join('')}
           </div>`;
       } else if (tab === 'skills') {
-        const sk = st.skills || [];
+        const sk = (st.skills || []).filter(s => !s.builtin);
         body.innerHTML = `
-          <div class="set-hdr"><h2>Skills</h2><button class="btn-dark" onclick="addPersonalSkill()">+ New Skill</button></div>
+          <div class="set-hdr"><h2>Skills</h2></div>
+          <div style="font-size:12px;color:var(--muted);">Personal</div>
+          <div class="panel-card" style="text-align:center;">
+            <div style="font-size:13px;color:var(--muted);margin-bottom:10px;">Teach H.I.N.A a repeatable task it follows whenever a request matches.</div>
+            <button class="btn-dark" onclick="addPersonalSkill()">New Skill</button>
+          </div>
+          ${sk.length ? `<div class="set-group">${sk.map(s=>`<div class="set-row"><div><strong>${s.name}</strong><div class="set-sub">${s.description}</div></div><button class="btn-dark" onclick="closeSettings();quickPrompt('${(s.prompt||s.description).replace(/'/g,"\\'")}')">Run</button></div>`).join('')}</div>` : ''}
+          <div style="font-size:12px;color:var(--muted);">Built-in</div>
           <div class="set-group">
-            ${sk.map((s,i) => `<div class="set-row"><div><strong>${s.name}</strong><div class="set-sub">${s.description}</div></div><button class="btn-dark" onclick="closeSettings();quickPrompt('${(s.prompt||s.description).replace(/'/g,"\\'")}')">Run</button></div>`).join('')}
+            <div class="set-row"><div><strong>docx</strong><div class="set-sub">Create, read, and edit Word documents (.docx)</div></div><button class="btn-dark" onclick="createDocQuick('docx')">Create</button></div>
+            <div class="set-row"><div><strong>pdf</strong><div class="set-sub">Create, merge, split, and extract from PDFs</div></div><button class="btn-dark" onclick="createDocQuick('pdf')">Create</button></div>
+            <div class="set-row"><div><strong>pptx</strong><div class="set-sub">Create, read, and edit PowerPoint presentations (.pptx)</div></div><button class="btn-dark" onclick="createDocQuick('pptx')">Create</button></div>
+            <div class="set-row"><div><strong>xlsx</strong><div class="set-sub">Create, read, and edit spreadsheet files (.xlsx, .csv)</div></div><button class="btn-dark" onclick="createDocQuick('xlsx')">Create</button></div>
           </div>`;
       } else if (tab === 'automations') {
         const au = st.automations || [];
         body.innerHTML = `
-          <div class="set-hdr"><h2>Automations</h2><button class="btn-dark" onclick="addAutomation()">+ Custom</button></div>
-          <div class="set-group">
-            ${au.map(a => `<div class="set-row"><div><strong>${a.name}</strong><div class="set-sub">${a.prompt}</div></div><button class="btn-dark" onclick="closeSettings();quickPrompt('${a.prompt.replace(/'/g,"\\'")}')">Run Now</button></div>`).join('')}
+          <div class="set-hdr"><h2>Automations</h2><input id="autoSearchInp" class="field-inp" style="width:200px;padding:5px 9px;" placeholder="🔍 Search automations" oninput="filterAutosGrid()" /></div>
+          <div style="display:flex;gap:12px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--border);padding-bottom:6px;">
+            ${['All','News','Productivity','Research','Lifestyle'].map((c,i)=>`<span style="cursor:pointer;${i===0?'color:#fff;font-weight:600;':''}" onclick="filterAutoCat('${c}',this)">${c}</span>`).join('')}
+          </div>
+          <div class="apps-grid" id="autosGrid">
+            <div class="app-tile" data-name="custom" data-cat="All"><div><strong>＋ Custom</strong><div class="set-sub">Create your own automation prompt</div></div><button class="btn-dark" onclick="addAutomation()">Add</button></div>
+            ${au.map((a,idx) => `<div class="app-tile" data-name="${a.name.toLowerCase()}" data-cat="${a.category||'All'}">
+              <div><strong>${a.name}</strong><div class="set-sub">${a.prompt.slice(0,55)}...</div></div>
+              <div style="display:flex;gap:6px;">
+                <button class="btn-dark" onclick="toggleAutomation(${idx})">${a.enabled?'Added':'Add'}</button>
+                <button class="btn-white" style="padding:5px 10px;" onclick="closeSettings();quickPrompt('${a.prompt.replace(/'/g,"\\'")}')">Run</button>
+              </div>
+            </div>`).join('')}
           </div>`;
       } else if (tab === 'data') {
         const dc = st.data_controls || {};
         body.innerHTML = `
           <div class="set-hdr"><h2>Data Controls</h2></div>
+          <div style="font-size:12px;color:var(--muted);">Personalization</div>
           <div class="set-group">
-            <div class="set-row"><div>Improve the Model<div class="set-sub">Allow QLoRA feedback training on approved chats</div></div><label class="switch"><input type="checkbox" ${dc.improve_model?'checked':''} onchange="saveSettingPatch({data_controls:{improve_model:this.checked}})" /><span class="slider"></span></label></div>
-            <div class="set-row"><div>Personalize With Conversation History<div class="set-sub">Private chats are never stored</div></div><label class="switch"><input type="checkbox" ${dc.personalize_history!==false?'checked':''} onchange="saveSettingPatch({data_controls:{personalize_history:this.checked}})" /><span class="slider"></span></label></div>
-            <div class="set-row"><div>Neural Brain Stats<div class="set-sub">Custom Transformer: ${STATE.appStats?.model_stats?.parameters||0} params · Loss: ${STATE.appStats?.model_stats?.last_loss||'-'}</div></div><span style="color:var(--ok);font-size:12px;">${STATE.appStats?.pro_llm_ready?'RTX 3060 Ready':'Native'}</span></div>
-          </div>`;
+            <div class="set-row"><div>Improve the Model<div class="set-sub">By allowing approved data for QLoRA fine-tuning, you help improve H.I.N.A.</div></div><label class="switch"><input type="checkbox" ${dc.improve_model?'checked':''} onchange="saveSettingPatch({data_controls:{improve_model:this.checked}})" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Personalize With Conversation History<div class="set-sub">Allow H.I.N.A to remember previous conversations. Private chats are never stored.</div></div><label class="switch"><input type="checkbox" ${dc.personalize_history!==false?'checked':''} onchange="saveSettingPatch({data_controls:{personalize_history:this.checked}})" /><span class="slider"></span></label></div>
+          </div>
+          <div style="font-size:12px;color:var(--muted);">Sharing</div>
+          <div class="set-group">
+            <div class="set-row"><div>Allow Chat Link Sharing<div class="set-sub">Allow creating read-only links for saved chats.</div></div><label class="switch"><input type="checkbox" ${dc.allow_link_sharing?'checked':''} onchange="saveSettingPatch({data_controls:{allow_link_sharing:this.checked}});updateContextBadge()" /><span class="slider"></span></label></div>
+          </div>
+          <div style="font-size:12px;color:var(--muted);">Account Data</div>
+          <div class="set-group">
+            <div class="set-row" style="cursor:pointer;" onclick="loadStorageSummary()"><div><strong>File Storage</strong><div class="set-sub" id="storageSub">Calculating storage...</div></div><span>›</span></div>
+            <div class="set-row" style="cursor:pointer;" onclick="openSharedLinksPanel()"><div><strong>Shared Links</strong><div class="set-sub">View and revoke shared chat links</div></div><span>›</span></div>
+            <div class="set-row" style="cursor:pointer;" onclick="openDeletedChatsPanel()"><div><strong>Deleted Conversations</strong><div class="set-sub">View and restore deleted chats</div></div><span>›</span></div>
+          </div>
+          <div id="dataSubPanel" style="display:none;" class="set-group"></div>`;
+        loadStorageSummary();
       }
+    }
+
+    async function changeUserPassword() {
+      const res = await fetch('/api/auth/password', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ old_password: document.getElementById('oldPw').value, new_password: document.getElementById('newPw').value })
+      });
+      const data = await res.json();
+      alert(data.message || data.error || 'Done');
+    }
+
+    let ACTIVE_APP_CAT = 'All';
+    function setAppCat(cat, btn) {
+      ACTIVE_APP_CAT = cat;
+      document.querySelectorAll('#appCatRow button').forEach(b => b.classList.remove('btn-white'));
+      btn.classList.add('btn-white');
+      filterAppsGrid();
+    }
+    function filterAppsGrid() {
+      const q = (document.getElementById('appSearchInp')?.value || '').toLowerCase();
+      document.querySelectorAll('#appsGrid .app-tile').forEach(el => {
+        const matchQ = !q || el.dataset.name.includes(q);
+        const matchC = ACTIVE_APP_CAT === 'All' || el.dataset.cat === ACTIVE_APP_CAT;
+        el.style.display = (matchQ && matchC) ? 'flex' : 'none';
+      });
+    }
+    async function connectApp(id, name) {
+      if (id === 'developer_api') { closeSettings(); openView('upgrade'); return; }
+      if (id.startsWith('google') || id === 'gmail') {
+        if (STATE.googleOAuthEnabled) { window.location.href = '/api/auth/google/start'; return; }
+        alert(`${name} OAuth requires GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in .env.`);
+        return;
+      }
+      const val = prompt(`Enter ${name} token / URL (leave blank to disconnect):`);
+      if (val === null) return;
+      const ca = { ...(STATE.settings.connected_apps || {}) };
+      ca[id] = { connected: !!val.trim(), detail: val.trim() ? 'Configured' : '' };
+      await saveSettingPatch({ connected_apps: ca });
+      switchSettingsTab('apps');
+    }
+
+    async function createDocQuick(fmt) {
+      const title = prompt(`Title for new .${fmt.toUpperCase()} document:`, `DynamicalStudios Report`);
+      if (!title) return;
+      const content = prompt('Body text (separate slides with --- for pptx, comma rows for xlsx):', 'Created by H.I.N.A AI Studio') || title;
+      const res = await fetch('/api/docs/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ format: fmt, title, content }) });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'Document creation failed'); return; }
+      window.open(data.url, '_blank');
+    }
+
+    let ACTIVE_AUTO_CAT = 'All';
+    function filterAutoCat(cat, el) {
+      ACTIVE_AUTO_CAT = cat;
+      el.parentElement.querySelectorAll('span').forEach(s => { s.style.color = 'var(--muted)'; s.style.fontWeight = '400'; });
+      el.style.color = '#fff'; el.style.fontWeight = '600';
+      filterAutosGrid();
+    }
+    function filterAutosGrid() {
+      const q = (document.getElementById('autoSearchInp')?.value || '').toLowerCase();
+      document.querySelectorAll('#autosGrid .app-tile').forEach(el => {
+        const matchQ = !q || el.dataset.name.includes(q);
+        const matchC = ACTIVE_AUTO_CAT === 'All' || el.dataset.cat === 'All' || el.dataset.cat === ACTIVE_AUTO_CAT;
+        el.style.display = (matchQ && matchC) ? 'flex' : 'none';
+      });
+    }
+    async function toggleAutomation(idx) {
+      const au = [...(STATE.settings.automations || [])];
+      if (!au[idx]) return;
+      au[idx] = { ...au[idx], enabled: !au[idx].enabled };
+      await saveSettingPatch({ automations: au });
+      switchSettingsTab('automations');
+    }
+
+    async function loadStorageSummary() {
+      const res = await fetch('/api/storage');
+      const d = await res.json();
+      const el = document.getElementById('storageSub');
+      if (el) el.textContent = `${d.used_mb} MB used of ${d.limit_gb} GB`;
+    }
+    async function openSharedLinksPanel() {
+      const box = document.getElementById('dataSubPanel');
+      const res = await fetch('/api/chats/shared');
+      const d = await res.json();
+      box.style.display = 'block';
+      box.innerHTML = (d.shared || []).map(s => `
+        <div class="set-row">
+          <div><a href="${s.url}" target="_blank" style="color:#fff;">${s.title}</a><div class="set-sub">${s.created_at}</div></div>
+          <button class="btn-dark" onclick="revokeSharedLink('${s.id}')">Revoke</button>
+        </div>
+      `).join('') || '<div class="set-row"><span class="set-sub">No shared links yet. Enable Link Sharing and click Share in a saved chat.</span></div>';
+    }
+    async function revokeSharedLink(id) {
+      await fetch('/api/chats/shared?id=' + encodeURIComponent(id), { method: 'DELETE' });
+      openSharedLinksPanel();
+    }
+    async function openDeletedChatsPanel() {
+      const box = document.getElementById('dataSubPanel');
+      const res = await fetch('/api/chats/deleted');
+      const d = await res.json();
+      box.style.display = 'block';
+      box.innerHTML = (d.deleted || []).map(c => `
+        <div class="set-row">
+          <div><strong>${c.title}</strong><div class="set-sub">Deleted ${c.deleted_at||''}</div></div>
+          <button class="btn-white" onclick="restoreDeletedChat('${c.id}')">Restore</button>
+        </div>
+      `).join('') || '<div class="set-row"><span class="set-sub">No deleted conversations in Trash.</span></div>';
+    }
+    async function restoreDeletedChat(id) {
+      await fetch('/api/chats/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+      await refreshSidebarCollections();
+      openDeletedChatsPanel();
     }
 
     async function loadCompanyPolicyInline() {

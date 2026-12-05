@@ -403,6 +403,7 @@ class HinaProEngine:
         rules_block = "\n".join(f"- {r}" for r in (company_rules + evolved_rules)[-12:]) or "- Be direct, accurate, and practical."
         tools_list = [
             'generate_image(prompt, save_to=""): Generate a picture on GPU and return its image URL (and optionally copy to save_to in workspace).',
+            'create_doc(format, title, content): Create a real .docx, .pdf, .pptx, or .xlsx document and return its download URL.',
             'calc(expression): Evaluate mathematical calculations accurately.',
             'datetime(): Check current local date and time.',
             'pc_stats(): Inspect local RAM, Disk C/D free space, and CUDA GPU VRAM.',
@@ -491,6 +492,19 @@ class HinaProEngine:
                     info["workspace_path"] = dest
                     return f"Image generated at {info['url']} and copied to {dest} ({info['elapsed_sec']}s).", info
             return f"Image generated successfully at {info['url']} ({info['elapsed_sec']}s).", info
+
+        if t == "create_doc":
+            try:
+                from hina_docs import create_document
+                info = create_document(
+                    fmt=str(args.get("format", "docx")),
+                    title=str(args.get("title", "H.I.N.A Document")),
+                    content=str(args.get("content", "")),
+                    rows=args.get("rows") if isinstance(args.get("rows"), list) else None,
+                )
+                return f"Created {info['format'].upper()} document ({info['bytes']} bytes) -> {info['url']}", None
+            except Exception as exc:
+                return f"Document creation error: {exc}", None
 
         if t == "calc":
             return _safe_calc(str(args.get("expression", args.get("expr", "")))), None

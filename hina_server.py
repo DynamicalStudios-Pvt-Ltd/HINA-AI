@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
 from hina_auth import DEFAULT_USERS_PATH, HinaAccountManager, default_user_settings
+from hina_docs import DOCS_DIR, create_document
 from hina_jarvis import HinaJarvis, HinaTenantHub, PRO_IMAGE_READY, PRO_LLM_READY, get_shared_pro_engine
 from hina_keys import DEFAULT_KEYS_PATH, HinaKeyManager, PLAN_PRESETS
 from hina_policy import HinaPolicyEngine
@@ -367,6 +368,65 @@ def make_handler(ctx: HinaServerContext):
                 self.end_headers()
                 return
 
+            if path.startswith("/docs/"):
+                fname = path[len("/docs/"):]
+                if not re.fullmatch(r"[a-zA-Z0-9_\-]+\.(?:docx|pdf|pptx|xlsx)", fname):
+                    self._send_json(400, {"error": "Invalid document filename"})
+                    return
+                fpath = os.path.join(DOCS_DIR, fname)
+                if not os.path.isfile(fpath):
+                    self._send_json(404, {"error": "Document not found"})
+                    return
+                with open(fpath, "rb") as df:
+                    d_bytes = df.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+                self.send_header("Content-Length", str(len(d_bytes)))
+                self.end_headers()
+                self.wfile.write(d_bytes)
+                return
+
+            if path.startswith("/share/"):
+                sid = path[len("/share/"):]
+                srec = ctx.accounts.get_shared_link(sid) if re.fullmatch(r"[a-zA-Z0-9_\-]+", sid) else None
+                if not srec:
+                    self._send_json(404, {"error": "Shared chat link not found or revoked"})
+                    return
+                msgs_html = "".join(
+                    f'<div style="padding:10px 14px;border-radius:12px;margin:8px 0;background:{"#262629" if m.get("role")=="user" else "#161618"};border:1px solid #2c2c30;">'
+                    f'<strong style="font-size:11px;color:#8e8e93;">{"USER" if m.get("role")=="user" else "H.I.N.A"}</strong><div>{str(m.get("text","")).replace("<","&lt;")}</div></div>'
+                    for m in srec.get("messages", [])
+                )
+                html = f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>{srec["title"]} — H.I.N.A Shared Chat</title></head><body style="background:#141414;color:#f3f4f6;font-family:system-ui,sans-serif;max-width:740px;margin:32px auto;padding:0 16px;"><h2>{srec["title"]}</h2><p style="color:#8e8e93;font-size:12px;">Shared by {srec.get("owner_name","User")} · {srec.get("created_at","")}</p>{msgs_html}</body></html>'.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(html)))
+                self.end_headers()
+                self.wfile.write(html)
+                return
+
+            if path == "/api/storage":
+                total_b = 0
+                for dpath in (GENERATED_DIR, DOCS_DIR):
+                    if os.path.isdir(dpath):
+                        for fn in os.listdir(dpath):
+                            fp = os.path.join(dpath, fn)
+                            if os.path.isfile(fp):
+                                total_b += os.path.getsize(fp)
+                self._send_json(200, {"used_bytes": total_b, "used_mb": round(total_b / (1024 * 1024), 2), "limit_gb": 1.0})
+                return
+
+            if path == "/api/chats/deleted":
+                u = self._current_user()
+                self._send_json(200, {"deleted": ctx.accounts.list_deleted_chats(u["id"]) if u else []})
+                return
+
+            if path == "/api/chats/shared":
+                u = self._current_user()
+                self._send_json(200, {"shared": ctx.accounts.list_shared_links(u["id"]) if u else []})
+                return
+
             if path == "/api/chats":
                 u = self._current_user()
                 if not u:
@@ -569,7 +629,8 @@ def make_handler(ctx: HinaServerContext):
                     cust_inst = (u.get("settings", {}).get("customize", {}).get("custom_instructions") or "").strip()
                     if cust_inst:
                         extra_ctx.append(f"[User Instructions: {cust_inst}]")
-                    if extra_ctx and not prompt.startswith("/"):
+                    wants_pro_ctx = runner.enable_pro or ((req_model or "").lower() in ("hina-pro", "hina-coder", "hina-agent"))
+                    if extra_ctx and wants_pro_ctx and not prompt.startswith("/"):
                         effective_prompt = "\n".join(extra_ctx) + "\nUser request: " + prompt
                     if chat_id and not is_private:
                         existing_chat = ctx.accounts.get_chat(u["id"], chat_id)
@@ -649,6 +710,45 @@ def make_handler(ctx: HinaServerContext):
                     customer_email=email,
                 )
                 self._send_json(201, created)
+                return
+
+            if path == "/api/auth/password":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in required"})
+                    return
+                ok, msg = ctx.accounts.change_password(u["id"], str(body.get("old_password", "")), str(body.get("new_password", "")))
+                self._send_json(200 if ok else 400, {"updated": ok, "message": msg} if ok else {"error": msg})
+                return
+
+            if path == "/api/docs/create":
+                fmt = str(body.get("format", "docx")).strip().lower()
+                title = str(body.get("title", "H.I.N.A Document")).strip()
+                content = str(body.get("content", "")).strip()
+                try:
+                    info = create_document(fmt=fmt, title=title, content=content)
+                    self._send_json(201, info)
+                except Exception as exc:
+                    self._send_json(400, {"error": str(exc)})
+                return
+
+            if path == "/api/chats/restore":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in required"})
+                    return
+                cid = str(body.get("id", "")).strip()
+                ok = ctx.accounts.restore_chat(u["id"], cid)
+                self._send_json(200 if ok else 404, {"restored": ok, "chats": ctx.accounts.list_chats(u["id"])})
+                return
+
+            if path == "/api/chats/share":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in required"})
+                    return
+                ok, info = ctx.accounts.create_shared_link(u["id"], str(body.get("id", "")).strip())
+                self._send_json(201 if ok else 400, info)
                 return
 
             if path == "/api/keys/trial":
@@ -837,6 +937,16 @@ def make_handler(ctx: HinaServerContext):
         def do_DELETE(self) -> None:
             parsed = urlparse(self.path)
             qs = parse_qs(parsed.query)
+            if parsed.path == "/api/chats/shared":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                sid = (qs.get("id") or [""])[0]
+                ok = ctx.accounts.revoke_shared_link(u["id"], sid)
+                self._send_json(200 if ok else 404, {"revoked": ok, "shared": ctx.accounts.list_shared_links(u["id"])})
+                return
+
             if parsed.path in ("/api/chats", "/api/bots", "/api/projects"):
                 u = self._current_user()
                 if not u:

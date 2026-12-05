@@ -17,6 +17,7 @@ hina_users.json
 company_rules.json
 tenants/
 generated_images/
+generated_docs/
 hf_cache/
 models/hina_coder_lora/
 .env

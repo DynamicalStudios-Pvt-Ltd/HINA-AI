@@ -56,11 +56,23 @@ def default_user_settings() -> Dict[str, Any]:
             {"id": "skill_web", "name": "Live Web Search", "description": "Fetch verified summaries online.", "builtin": True},
         ],
         "automations": [
-            {"id": "auto_news", "name": "AI News Digest", "prompt": "Search online for latest open-source AI model releases and summarize cleanly.", "enabled": False},
-            {"id": "auto_tasks", "name": "Task Extractor", "prompt": "Review recent chat messages and extract a prioritized action checklist.", "enabled": False},
-            {"id": "auto_code", "name": "Code Reviewer", "prompt": "Audit code snippets for security, edge cases, and cleaner structure.", "enabled": False},
+            {"id": "auto_news", "category": "News", "name": "AI News Digest", "prompt": "Search online for latest open-source AI model releases and summarize cleanly.", "enabled": False},
+            {"id": "auto_brief", "category": "News", "name": "Morning Brief", "prompt": "Summarize today's date, latest tech/AI headlines, and my top project goals.", "enabled": False},
+            {"id": "auto_tasks", "category": "Productivity", "name": "Task Extractor", "prompt": "Review recent chat messages and extract a prioritized action checklist.", "enabled": False},
+            {"id": "auto_planner", "category": "Productivity", "name": "Daily Planner", "prompt": "Build a focused hourly work schedule for software & AI development today.", "enabled": False},
+            {"id": "auto_code", "category": "Research", "name": "Code Reviewer", "prompt": "Audit code snippets for security, edge cases, and cleaner structure.", "enabled": False},
+            {"id": "auto_week", "category": "Lifestyle", "name": "Weekly Review", "prompt": "Summarize progress across projects and suggest next week's milestones.", "enabled": False},
         ],
-        "connected_apps": {"github": False, "web_search": True, "developer_api": True},
+        "connected_apps": {
+            "developer_api": {"connected": True, "detail": "ds-hina-... OpenAI SDK"},
+            "web_search": {"connected": True, "detail": "DuckDuckGo & Wikipedia"},
+            "github": {"connected": False, "detail": ""},
+            "notion": {"connected": False, "detail": ""},
+            "gmail": {"connected": False, "detail": ""},
+            "google_drive": {"connected": False, "detail": ""},
+            "google_calendar": {"connected": False, "detail": ""},
+            "webhook": {"connected": False, "detail": ""},
+        },
     }
 
 
@@ -83,6 +95,7 @@ class HinaAccountManager:
         self._lock = threading.RLock()
         self.users: Dict[str, Dict[str, Any]] = {}  # keyed by user_id
         self.sessions: Dict[str, Dict[str, Any]] = {}  # token -> {user_id, created_at}
+        self.shared_links: Dict[str, Dict[str, Any]] = {}  # share_id -> snapshot
         self.load()
 
     def load(self) -> None:
@@ -94,16 +107,18 @@ class HinaAccountManager:
                     if isinstance(data, dict):
                         self.users = data.get("users", {}) or {}
                         self.sessions = data.get("sessions", {}) or {}
+                        self.shared_links = data.get("shared_links", {}) or {}
                         return
                 except Exception:
                     pass
             self.users = {}
             self.sessions = {}
+            self.shared_links = {}
 
     def _save_unlocked(self) -> None:
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         with open(self.path, "w", encoding="utf-8") as f:
-            json.dump({"version": 1, "users": self.users, "sessions": self.sessions}, f, indent=2)
+            json.dump({"version": 2, "users": self.users, "sessions": self.sessions, "shared_links": self.shared_links}, f, indent=2)
 
     def _find_by_email_unlocked(self, email: str) -> Optional[Dict[str, Any]]:
         low = email.strip().lower()
@@ -330,12 +345,114 @@ class HinaAccountManager:
             u = self.users.get(user_id)
             if not u:
                 return False
-            before = len(u.get("chats", []))
-            u["chats"] = [c for c in u.get("chats", []) if c["id"] != chat_id]
-            changed = len(u["chats"]) != before
-            if changed:
-                self._save_unlocked()
-            return changed
+            kept = []
+            removed = None
+            for c in u.get("chats", []):
+                if c["id"] == chat_id and removed is None:
+                    removed = dict(c)
+                    removed["deleted_at"] = datetime.now().isoformat(timespec="seconds")
+                else:
+                    kept.append(c)
+            if removed is None:
+                return False
+            u["chats"] = kept
+            trash = u.setdefault("deleted_chats", [])
+            trash.insert(0, removed)
+            u["deleted_chats"] = trash[:40]
+            self._save_unlocked()
+            return True
+
+    def list_deleted_chats(self, user_id: str) -> List[Dict[str, Any]]:
+        with self._lock:
+            u = self.users.get(user_id)
+            if not u:
+                return []
+            return [
+                {"id": c["id"], "title": c["title"], "deleted_at": c.get("deleted_at"), "count": len(c.get("messages", []))}
+                for c in u.get("deleted_chats", [])
+            ]
+
+    def restore_chat(self, user_id: str, chat_id: str) -> bool:
+        with self._lock:
+            u = self.users.get(user_id)
+            if not u:
+                return False
+            restored = None
+            rem_trash = []
+            for c in u.get("deleted_chats", []):
+                if c["id"] == chat_id and restored is None:
+                    restored = dict(c)
+                    restored.pop("deleted_at", None)
+                else:
+                    rem_trash.append(c)
+            if restored is None:
+                return False
+            u["deleted_chats"] = rem_trash
+            u.setdefault("chats", []).insert(0, restored)
+            self._save_unlocked()
+            return True
+
+    def create_shared_link(self, user_id: str, chat_id: str) -> Tuple[bool, Dict[str, Any]]:
+        with self._lock:
+            u = self.users.get(user_id)
+            if not u:
+                return False, {"error": "User not found"}
+            if not u.get("settings", {}).get("data_controls", {}).get("allow_link_sharing", False):
+                return False, {"error": "Enable 'Allow Chat Link Sharing' in Data Controls first."}
+            chat = None
+            for c in u.get("chats", []):
+                if c["id"] == chat_id:
+                    chat = c
+                    break
+            if chat is None:
+                return False, {"error": "Chat not found."}
+            sid = f"shr_{secrets.token_urlsafe(8)}"
+            rec = {
+                "id": sid,
+                "user_id": user_id,
+                "owner_name": u["name"],
+                "title": chat["title"],
+                "messages": list(chat.get("messages", [])),
+                "created_at": datetime.now().isoformat(timespec="seconds"),
+            }
+            self.shared_links[sid] = rec
+            self._save_unlocked()
+            return True, {"id": sid, "url": f"/share/{sid}", "title": rec["title"], "created_at": rec["created_at"]}
+
+    def list_shared_links(self, user_id: str) -> List[Dict[str, Any]]:
+        with self._lock:
+            return [
+                {"id": s["id"], "url": f"/share/{s['id']}", "title": s["title"], "created_at": s["created_at"]}
+                for s in self.shared_links.values() if s.get("user_id") == user_id
+            ]
+
+    def revoke_shared_link(self, user_id: str, share_id: str) -> bool:
+        with self._lock:
+            rec = self.shared_links.get(share_id)
+            if not rec or rec.get("user_id") != user_id:
+                return False
+            self.shared_links.pop(share_id, None)
+            self._save_unlocked()
+            return True
+
+    def get_shared_link(self, share_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            return self.shared_links.get(share_id)
+
+    def change_password(self, user_id: str, old_pw: str, new_pw: str) -> Tuple[bool, str]:
+        if len(new_pw or "") < 6:
+            return False, "New password must be at least 6 characters."
+        with self._lock:
+            u = self.users.get(user_id)
+            if not u:
+                return False, "Account not found."
+            if not _verify_password(old_pw or "", u.get("salt", ""), u.get("pw_hash", "")):
+                return False, "Current password is incorrect."
+            s, h = _hash_password(new_pw)
+            u["salt"] = s
+            u["pw_hash"] = h
+            self._save_unlocked()
+            return True, "Password updated."
 
     def manage_collection(
         self,

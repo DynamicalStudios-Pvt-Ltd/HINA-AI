@@ -34,7 +34,7 @@ except Exception:  # pragma: no cover
     GENERATED_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "generated_images")
 
 PUBLIC_PLANS = [
-    {"id": "free", "name": "Sandbox Trial", "price": "\$0 / 7 days", "rpm_limit": 10, "quota_requests": 25, "features": ["hina-pro Coding", "SD 1.5 Images", "Isolated Memory"]},
+    {"id": "free", "name": "Sandbox Trial", "price": "$0 / 7 days", "rpm_limit": 10, "quota_requests": 25, "features": ["hina-pro Coding", "SD 1.5 Images", "Isolated Memory"]},
     {"id": "starter", "name": "Starter", "price": "Commercial", "rpm_limit": 60, "quota_requests": 5000, "features": ["hina-pro + hina-v3", "Streaming SSE", "Custom System Rules"]},
     {"id": "pro", "name": "Pro Studio", "price": "Commercial", "rpm_limit": 240, "quota_requests": 50000, "features": ["Priority GPU Queue", "HD Image Generation", "Multi-Step Tools"]},
     {"id": "enterprise", "name": "Enterprise Dedicated", "price": "Custom", "rpm_limit": 1000, "quota_requests": 0, "features": ["Unlimited Quota", "Custom QLoRA Weights", "Private Deployment"]},

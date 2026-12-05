@@ -18,6 +18,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -372,6 +373,21 @@ class HinaProEngine:
             return text, int(new_ids.shape[0])
 
     @staticmethod
+    def _resolve_workspace_path(raw_path: str, workspace_root: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+        """Resolve a user/tool path strictly within `workspace_root` when scoped."""
+        root = os.path.abspath(workspace_root or BASE_DIR)
+        rel = (raw_path or ".").strip() or "."
+        candidate = os.path.abspath(rel if os.path.isabs(rel) else os.path.join(root, rel))
+        if workspace_root:
+            try:
+                common = os.path.commonpath([root, candidate])
+            except ValueError:
+                return None, f"Path '{raw_path}' is outside workspace '{root}'."
+            if common != root:
+                return None, f"Access denied outside active workspace '{root}': {candidate}"
+        return candidate, None
+
+    @staticmethod
     def _build_system_prompt(
         company_name: str,
         assistant_name: str,
@@ -381,48 +397,68 @@ class HinaProEngine:
         evolved_rules: List[str],
         allow_shell: bool,
         allow_web: bool,
+        allow_pc_control: bool = False,
+        workspace_root: Optional[str] = None,
     ) -> str:
         rules_block = "\n".join(f"- {r}" for r in (company_rules + evolved_rules)[-12:]) or "- Be direct, accurate, and practical."
         tools_list = [
-            'generate_image(prompt): Generate a high-quality picture locally on GPU and return its image URL.',
+            'generate_image(prompt, save_to=""): Generate a picture on GPU and return its image URL (and optionally copy to save_to in workspace).',
             'calc(expression): Evaluate mathematical calculations accurately.',
             'datetime(): Check current local date and time.',
+            'pc_stats(): Inspect local RAM, Disk C/D free space, and CUDA GPU VRAM.',
         ]
         if allow_web:
             tools_list.append('web_search(query): Fetch live factual summary from the web.')
         if allow_shell:
             tools_list.extend([
-                'list_dir(path): List files in a folder.',
-                'read_file(path): Read a text or code file.',
-                'write_file(path, content): Create or update a file.',
-                'run_python(code): Execute a Python snippet locally and capture stdout/stderr.',
+                'list_dir(path="."): List files and folders inside the workspace.',
+                'search_files(pattern, path="."): Search file contents for a regex or text pattern.',
+                'read_file(path, start_line=1, end_line=200): Read lines from a workspace file.',
+                'write_file(path, content): Create or overwrite a file in the workspace.',
+                'edit_file(path, target, replacement): Replace exact text inside an existing file.',
+                'run_python(code): Execute Python inside the workspace and capture stdout/stderr.',
+                'run_command(command): Run a PowerShell command inside the workspace and return output.',
+            ])
+        if allow_shell and allow_pc_control:
+            tools_list.extend([
+                'launch_app(target): Launch a Windows app (notepad, calc, paint, explorer, cmd, powershell, taskmgr, code) or https:// URL.',
+                'desktop_gui(action, ...): Inspect or control GUI via PyAutoGUI — actions: "screen_info", "screenshot", "move" (x,y), "click" (x,y), "double_click" (x,y), "type_text" (text), "hotkey" (keys), "scroll" (clicks).',
             ])
         tools_doc = "\n".join(f"  * {t}" for t in tools_list)
 
+        ws_note = f"Active Workspace Folder: {workspace_root}\n" if workspace_root else ""
         addr = preferences.get("address_user_as", "there")
         addr_note = f"Address the user as '{addr}' when natural." if addr and addr != "there" else ""
         return (
-            f"You are {assistant_name}, an intelligent female AI software engineer, creator, and assistant built by {company_name}.\n"
+            f"You are {assistant_name}, an autonomous female AI software engineer, creator, and desktop assistant built by {company_name}.\n"
             f"{system_persona}\n"
+            f"{ws_note}"
             f"Tone preference: {preferences.get('tone', 'warm_witty')}. Verbosity: {preferences.get('verbosity', 'balanced')}. {addr_note}\n\n"
             f"Company & User Rules (ALWAYS obey strictly):\n{rules_block}\n\n"
-            f"When writing complex code, write clean, complete, production-ready code with clear explanations and no placeholders.\n"
-            f"Available Tools (call ONLY when needed by outputting a single block `<TOOL_CALL>{{\"tool\": \"name\", \"args\": {{...}}}}</TOOL_CALL>` and nothing else):\n"
+            f"When solving coding or multi-step workspace tasks: inspect files first, make clean edits, verify by running tests or scripts, and report observed outputs honestly.\n"
+            f"Available Tools (call ONE tool at a time ONLY when needed by outputting `<TOOL_CALL>{{\"tool\": \"name\", \"args\": {{...}}}}</TOOL_CALL>`):\n"
             f"{tools_doc}\n"
-            f"Otherwise, respond directly to the user cleanly."
+            f"When the task is finished or no tool is needed, reply clearly to the user."
         )
 
     @staticmethod
     def _parse_tool_call(text: str) -> Optional[Dict[str, Any]]:
+        candidates: List[str] = []
         m = re.search(r"<TOOL_CALL>\s*(\{.*?\})\s*</TOOL_CALL>", text, flags=re.DOTALL)
-        if not m:
-            return None
-        try:
-            obj = json.loads(m.group(1))
-            if isinstance(obj, dict) and isinstance(obj.get("tool"), str):
-                return obj
-        except Exception:
-            return None
+        if m:
+            candidates.append(m.group(1))
+        else:
+            for fm in re.finditer(r"```(?:json)?\s*(\{.*?\})\s*```", text, flags=re.DOTALL):
+                if '"tool"' in fm.group(1):
+                    candidates.append(fm.group(1))
+                    break
+        for raw_json in candidates:
+            try:
+                obj = json.loads(raw_json)
+                if isinstance(obj, dict) and isinstance(obj.get("tool"), str):
+                    return obj
+            except Exception:
+                continue
         return None
 
     def _run_tool(
@@ -432,6 +468,8 @@ class HinaProEngine:
         allow_shell: bool,
         allow_web: bool,
         web_lookup_fn: Optional[Callable[[str], Optional[str]]],
+        workspace_root: Optional[str] = None,
+        allow_pc_control: bool = False,
     ) -> Tuple[str, Optional[Dict[str, Any]]]:
         t = tool_name.strip().lower()
         if t == "generate_image":
@@ -444,6 +482,14 @@ class HinaProEngine:
                 height=int(args.get("height", 512)),
                 steps=int(args.get("steps", 20)),
             )
+            save_to = str(args.get("save_to", "")).strip()
+            if save_to and allow_shell:
+                dest, err = self._resolve_workspace_path(save_to, workspace_root)
+                if dest and not err:
+                    os.makedirs(os.path.dirname(dest), exist_ok=True)
+                    shutil.copy2(info["path"], dest)
+                    info["workspace_path"] = dest
+                    return f"Image generated at {info['url']} and copied to {dest} ({info['elapsed_sec']}s).", info
             return f"Image generated successfully at {info['url']} ({info['elapsed_sec']}s).", info
 
         if t == "calc":
@@ -452,6 +498,17 @@ class HinaProEngine:
         if t == "datetime":
             return datetime.now().strftime("%Y-%m-%d %H:%M:%S"), None
 
+        if t == "pc_stats":
+            parts: List[str] = []
+            for drv in ("C:\\", "D:\\"):
+                if os.path.exists(drv):
+                    du = shutil.disk_usage(drv)
+                    parts.append(f"Drive {drv[0]} free: {du.free / (1024 ** 3):.1f} GB")
+            st = self.status()
+            if st.get("cuda"):
+                parts.append(f"GPU: {st.get('gpu_name')} ({st.get('vram_free_mb')}/{st.get('vram_total_mb')} MiB free)")
+            return "; ".join(parts) or "Telemetry unavailable.", None
+
         if t == "web_search":
             if not allow_web or not web_lookup_fn:
                 return "Live web search is disabled by company policy.", None
@@ -459,41 +516,225 @@ class HinaProEngine:
             return res or "No instant web result found.", None
 
         if not allow_shell:
-            return f"Tool '{t}' requires local shell permission (--allow-shell); disabled in Safe Mode.", None
+            return f"Tool '{t}' requires local Workspace permission (disabled in remote Safe Mode).", None
+
+        eff_cwd = os.path.abspath(workspace_root) if workspace_root else BASE_DIR
 
         if t == "list_dir":
-            target = os.path.abspath(str(args.get("path", BASE_DIR)))
+            target, err = self._resolve_workspace_path(str(args.get("path", ".")), workspace_root)
+            if err or target is None:
+                return err or "Invalid path", None
             if not os.path.isdir(target):
                 return f"Directory not found: {target}", None
-            items = sorted(os.listdir(target))[:80]
-            return json.dumps(items), None
+            entries = []
+            for name in sorted(os.listdir(target))[:120]:
+                if name in ("__pycache__", ".git", "node_modules", "hf_cache", ".venv"):
+                    continue
+                full = os.path.join(target, name)
+                entries.append(f"{name}/" if os.path.isdir(full) else name)
+            return json.dumps(entries), None
+
+        if t == "search_files":
+            pattern = str(args.get("pattern", "")).strip()
+            if not pattern:
+                return "Error: missing search pattern.", None
+            target, err = self._resolve_workspace_path(str(args.get("path", ".")), workspace_root)
+            if err or target is None or not os.path.isdir(target):
+                return err or f"Directory not found: {target}", None
+            try:
+                rx = re.compile(pattern, re.IGNORECASE)
+            except re.error:
+                rx = re.compile(re.escape(pattern), re.IGNORECASE)
+            hits: List[str] = []
+            scanned = 0
+            for root_dir, dirs, files in os.walk(target):
+                dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git", "node_modules", "hf_cache", ".venv", "generated_images")]
+                for fname in files:
+                    if scanned >= 250 or len(hits) >= 40:
+                        break
+                    if not fname.endswith((".py", ".js", ".ts", ".html", ".css", ".json", ".jsonl", ".md", ".txt", ".yml", ".yaml", ".ps1", ".bat")):
+                        continue
+                    scanned += 1
+                    fpath = os.path.join(root_dir, fname)
+                    try:
+                        with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
+                            for lno, line in enumerate(f, 1):
+                                if rx.search(line):
+                                    relp = os.path.relpath(fpath, eff_cwd)
+                                    hits.append(f"{relp}:{lno}: {line.strip()[:120]}")
+                                    if len(hits) >= 40:
+                                        break
+                    except Exception:
+                        pass
+            return "\n".join(hits) if hits else f"No matches for '{pattern}'.", None
 
         if t == "read_file":
-            target = os.path.abspath(str(args.get("path", "")))
+            target, err = self._resolve_workspace_path(str(args.get("path", "")), workspace_root)
+            if err or target is None:
+                return err or "Invalid path", None
             if not os.path.isfile(target):
                 return f"File not found: {target}", None
+            start_l = max(1, int(args.get("start_line", 1)))
+            end_l = max(start_l, min(start_l + 249, int(args.get("end_line", start_l + 199))))
             with open(target, "r", encoding="utf-8", errors="replace") as f:
-                return f.read(8000), None
+                lines = f.readlines()
+            selected = [f"{i}: {ln.rstrip()}" for i, ln in enumerate(lines[start_l - 1 : end_l], start_l)]
+            return ("\n".join(selected))[:8000] or "(empty file)", None
 
         if t == "write_file":
-            target = os.path.abspath(str(args.get("path", "")))
+            target, err = self._resolve_workspace_path(str(args.get("path", "")), workspace_root)
+            if err or target is None:
+                return err or "Invalid path", None
             content = str(args.get("content", ""))
             os.makedirs(os.path.dirname(target), exist_ok=True)
             with open(target, "w", encoding="utf-8") as f:
                 f.write(content)
-            return f"Wrote {len(content)} chars to {target}.", None
+            return f"Wrote {len(content)} chars to {os.path.relpath(target, eff_cwd)}.", None
+
+        if t == "edit_file":
+            target, err = self._resolve_workspace_path(str(args.get("path", "")), workspace_root)
+            if err or target is None:
+                return err or "Invalid path", None
+            if not os.path.isfile(target):
+                return f"File not found: {target}", None
+            find_txt = str(args.get("target", ""))
+            rep_txt = str(args.get("replacement", ""))
+            if not find_txt:
+                return "Error: 'target' cannot be empty in edit_file.", None
+            with open(target, "r", encoding="utf-8") as f:
+                body = f.read()
+            if find_txt not in body:
+                return f"Target text not found in {os.path.relpath(target, eff_cwd)}.", None
+            updated = body.replace(find_txt, rep_txt, 1)
+            with open(target, "w", encoding="utf-8") as f:
+                f.write(updated)
+            return f"Edited {os.path.relpath(target, eff_cwd)} cleanly.", None
 
         if t == "run_python":
             code = str(args.get("code", ""))
             proc = subprocess.run(
                 [sys.executable, "-c", code],
-                cwd=BASE_DIR,
+                cwd=eff_cwd,
                 capture_output=True,
                 text=True,
-                timeout=20,
+                timeout=25,
             )
             out = (proc.stdout or "") + (f"\nSTDERR:\n{proc.stderr}" if proc.stderr else "")
             return (out.strip() or f"Exited with code {proc.returncode}")[:4000], None
+
+        if t == "run_command":
+            cmd = str(args.get("command", args.get("cmd", ""))).strip()
+            if not cmd:
+                return "Error: empty command.", None
+            low_cmd = cmd.lower()
+            blocked_danger = ("format ", "del /s", "rd /s", "rmdir /s", "remove-item -recurse c:\\", "shutdown", "bcdedit", "diskpart", "reg delete")
+            if any(b in low_cmd for b in blocked_danger):
+                return f"Safety guardrail blocked potentially destructive system command: `{cmd}`", None
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", cmd],
+                cwd=eff_cwd,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            out = (proc.stdout or "") + (f"\nSTDERR:\n{proc.stderr}" if proc.stderr else "")
+            return f"[rc={proc.returncode}] {(out.strip() or '(no output)')[:4000]}", None
+
+        if t in ("launch_app", "desktop_gui"):
+            if not allow_pc_control:
+                return f"Tool '{t}' requires 'PC App & GUI Control' enabled in the local Desktop App.", None
+
+        if t == "launch_app":
+            target_app = str(args.get("target", args.get("app", ""))).strip()
+            low_app = target_app.lower()
+            app_map = {
+                "notepad": ["notepad.exe"],
+                "calc": ["calc.exe"],
+                "calculator": ["calc.exe"],
+                "paint": ["mspaint.exe"],
+                "explorer": ["explorer.exe"],
+                "cmd": ["cmd.exe"],
+                "powershell": ["powershell.exe"],
+                "taskmgr": ["taskmgr.exe"],
+                "task manager": ["taskmgr.exe"],
+                "code": ["code"],
+            }
+            if low_app in app_map:
+                subprocess.Popen(app_map[low_app])
+                return f"Launched application: {target_app}", None
+            if target_app.startswith(("http://", "https://")):
+                os.startfile(target_app)  # type: ignore[attr-defined]
+                return f"Opened URL: {target_app}", None
+            return f"Allowed apps: {', '.join(sorted(app_map))} or http(s):// URL.", None
+
+        if t == "desktop_gui":
+            try:
+                import pyautogui  # type: ignore
+                pyautogui.FAILSAFE = True
+                pyautogui.PAUSE = 0.08
+            except Exception as exc:
+                return f"PyAutoGUI unavailable: {exc}", None
+
+            act = str(args.get("action", "screen_info")).strip().lower()
+            if act == "screen_info":
+                sz = pyautogui.size()
+                pos = pyautogui.position()
+                win_title = ""
+                try:
+                    aw = pyautogui.getActiveWindow()
+                    win_title = str(aw.title) if aw else ""
+                except Exception:
+                    pass
+                return json.dumps({"screen": [sz.width, sz.height], "mouse": [pos.x, pos.y], "active_window": win_title}), None
+
+            if act == "screenshot":
+                os.makedirs(self.generated_dir, exist_ok=True)
+                fname = f"desktop_{int(time.time())}_{uuid.uuid4().hex[:6]}.png"
+                fpath = os.path.join(self.generated_dir, fname)
+                shot = pyautogui.screenshot()
+                shot.save(fpath)
+                info = {
+                    "filename": fname,
+                    "path": fpath,
+                    "url": f"/generated/{fname}",
+                    "prompt": "Desktop screenshot",
+                    "width": shot.width,
+                    "height": shot.height,
+                    "steps": 0,
+                    "elapsed_sec": 0.0,
+                    "model": "desktop_screenshot",
+                }
+                return f"Captured desktop screenshot ({shot.width}x{shot.height}) -> {info['url']}", info
+
+            if act == "move":
+                pyautogui.moveTo(int(args["x"]), int(args["y"]))
+                return f"Moved mouse to ({args['x']}, {args['y']}).", None
+            if act == "click":
+                pyautogui.click(int(args["x"]), int(args["y"]))
+                return f"Clicked at ({args['x']}, {args['y']}).", None
+            if act == "double_click":
+                pyautogui.doubleClick(int(args["x"]), int(args["y"]))
+                return f"Double-clicked at ({args['x']}, {args['y']}).", None
+            if act == "right_click":
+                pyautogui.rightClick(int(args["x"]), int(args["y"]))
+                return f"Right-clicked at ({args['x']}, {args['y']}).", None
+            if act == "type_text":
+                txt = str(args.get("text", ""))
+                pyautogui.write(txt, interval=0.02)
+                if bool(args.get("press_enter", False)):
+                    pyautogui.press("enter")
+                return f"Typed {len(txt)} characters.", None
+            if act == "hotkey":
+                keys = args.get("keys", [])
+                if isinstance(keys, str):
+                    keys = [k.strip() for k in keys.split("+") if k.strip()]
+                pyautogui.hotkey(*[str(k) for k in keys])
+                return f"Pressed hotkey: {'+'.join(str(k) for k in keys)}.", None
+            if act == "scroll":
+                clicks = int(args.get("clicks", 3))
+                pyautogui.scroll(clicks)
+                return f"Scrolled {clicks} clicks.", None
+            return f"Unknown desktop_gui action: {act}", None
 
         return f"Unknown tool: {tool_name}", None
 
@@ -511,10 +752,15 @@ class HinaProEngine:
         allow_web: bool = True,
         web_lookup_fn: Optional[Callable[[str], Optional[str]]] = None,
         max_new_tokens: int = 900,
+        workspace_root: Optional[str] = None,
+        allow_pc_control: bool = False,
+        max_steps: int = 10,
+        progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> Dict[str, Any]:
-        """Handle complex coding, image generation, and multi-step tool tasks."""
+        """Handle complex coding, image generation, and multi-step workspace/PC tasks."""
         images: List[Dict[str, Any]] = []
         tool_trace: List[str] = []
+        steps_log: List[Dict[str, Any]] = []
 
         # Fast-path explicit image generation requests directly to RTX 3060 Stable Diffusion
         img_req = _looks_like_image_request(prompt)
@@ -522,11 +768,13 @@ class HinaProEngine:
             info = self.generate_image(prompt=img_req)
             images.append(info)
             tool_trace.append(f"generate_image({img_req[:60]}) -> {info['url']}")
+            steps_log.append({"step": 1, "tool": "generate_image", "args": {"prompt": img_req}, "result": info["url"]})
             return {
                 "backend": f"hina_pro_diffusion:{self.image_model_id}",
                 "reply": f"Generated your image for \"{img_req}\" in {info['elapsed_sec']}s -> {info['url']}",
                 "images": images,
                 "tool_trace": tool_trace,
+                "steps_log": steps_log,
                 "tokens_generated": 0,
             }
 
@@ -539,6 +787,8 @@ class HinaProEngine:
             evolved_rules=evolved_rules or [],
             allow_shell=allow_shell,
             allow_web=allow_web,
+            allow_pc_control=allow_pc_control,
+            workspace_root=workspace_root,
         )
         msgs: List[Dict[str, str]] = [{"role": "system", "content": sys_msg}]
         if history:
@@ -551,7 +801,8 @@ class HinaProEngine:
 
         total_gen_tokens = 0
         final_reply = ""
-        for _step in range(4):
+        n_steps_limit = max(1, min(14, int(max_steps)))
+        for step_idx in range(1, n_steps_limit + 1):
             reply_txt, n_toks = self._chat_generate(msgs, max_new_tokens=max_new_tokens, temperature=0.22)
             total_gen_tokens += n_toks
             tc = self._parse_tool_call(reply_txt)
@@ -561,20 +812,36 @@ class HinaProEngine:
 
             t_name = str(tc.get("tool", ""))
             t_args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
-            obs, img_info = self._run_tool(t_name, t_args, allow_shell=allow_shell, allow_web=allow_web, web_lookup_fn=web_lookup_fn)
+            obs, img_info = self._run_tool(
+                t_name,
+                t_args,
+                allow_shell=allow_shell,
+                allow_web=allow_web,
+                web_lookup_fn=web_lookup_fn,
+                workspace_root=workspace_root,
+                allow_pc_control=allow_pc_control,
+            )
             if img_info is not None:
                 images.append(img_info)
             tool_trace.append(f"{t_name} -> {obs[:120]}")
+            step_rec = {"step": step_idx, "tool": t_name, "args": t_args, "result": obs[:500]}
+            steps_log.append(step_rec)
+            if progress_cb is not None:
+                try:
+                    progress_cb(step_rec)
+                except Exception:
+                    pass
             msgs.append({"role": "assistant", "content": reply_txt})
-            msgs.append({"role": "user", "content": f"<TOOL_RESULT tool=\"{t_name}\">{obs}</TOOL_RESULT>\nSummarize or continue completing the task for the user."})
+            msgs.append({"role": "user", "content": f"<TOOL_RESULT tool=\"{t_name}\">{obs}</TOOL_RESULT>\nContinue completing the task, or provide the concise final answer if done."})
         else:
-            final_reply = final_reply or "Task completed."
+            final_reply = final_reply or "Task steps completed."
 
         return {
             "backend": f"hina_pro_coder:{self.coder_model_id} ({self._llm_quant})",
             "reply": final_reply,
             "images": images,
             "tool_trace": tool_trace,
+            "steps_log": steps_log,
             "tokens_generated": total_gen_tokens,
         }
 

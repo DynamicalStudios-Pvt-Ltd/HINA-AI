@@ -34,7 +34,11 @@ pip install -r requirements-pro.txt
 python hina_server.py
 ```
 
-Open **http://127.0.0.1:8787/** for **H.I.N.A AI Studio** (**Chat**, **Try & Buy**, **Admin Keys**, **Rules**), or run the interactive voice CLI:
+Open **http://127.0.0.1:8787/** for **H.I.N.A AI Studio** (**Chat**, **Try & Buy**, **Admin Keys**, **Rules**), launch the **Antigravity-Style Desktop Workspace & PC Task App** (`pywebview`):
+```powershell
+python hina_desktop_app.py
+```
+*(or double-click `Launch_HINA_Desktop.bat` for local workspace file editing, project terminal execution, RTX 3060 image assets, and Windows app/GUI automation while keeping public HTTP servers strictly sandboxed in Safe Mode)*, or run the interactive voice CLI:
 ```powershell
 python hina_jarvis.py --interactive --pro
 ```

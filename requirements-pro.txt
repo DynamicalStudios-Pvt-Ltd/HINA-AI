@@ -10,3 +10,5 @@ bitsandbytes>=0.44
 safetensors>=0.4
 huggingface_hub>=0.26
 pyttsx3>=2.90
+pywebview>=5.0
+pyautogui>=0.9.54

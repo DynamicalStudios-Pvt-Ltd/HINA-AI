@@ -979,6 +979,9 @@ class HinaJarvis:
         allow_shell: Optional[bool] = None,
         conversation_history: Optional[List[Dict[str, str]]] = None,
         requested_model: Optional[str] = None,
+        workspace_root: Optional[str] = None,
+        allow_pc_control: bool = False,
+        progress_cb: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """Process a user prompt cleanly under thread lock: enforce policy, evolve, execute tools/LLM, style & speak."""
         with self._handle_lock:
@@ -1044,6 +1047,7 @@ class HinaJarvis:
             task_res = self.execute_pc_task(prompt, allow_shell=allow_shell)
             images_out: List[Dict[str, Any]] = []
             tool_trace_out: List[str] = []
+            steps_log_out: List[Dict[str, Any]] = []
             preserve_structured = False
             if task_res is not None:
                 backend, raw_reply = task_res
@@ -1063,11 +1067,15 @@ class HinaJarvis:
                     allow_shell=can_shell_eff,
                     allow_web=bool(self.policy.data.get("allow_web_search", True)),
                     web_lookup_fn=_live_web_lookup,
+                    workspace_root=workspace_root,
+                    allow_pc_control=bool(can_shell_eff and allow_pc_control),
+                    progress_cb=progress_cb,
                 )
                 backend = pro_res["backend"]
                 raw_reply = pro_res["reply"]
                 images_out = pro_res.get("images", [])
                 tool_trace_out = pro_res.get("tool_trace", [])
+                steps_log_out = pro_res.get("steps_log", [])
                 preserve_structured = True
             else:
                 local = self.brain.respond(prompt)
@@ -1099,6 +1107,7 @@ class HinaJarvis:
                 "evolved": evolved,
                 "images": images_out,
                 "tool_trace": tool_trace_out,
+                "steps_log": steps_log_out,
                 "preferences": dict(self.memory.data.get("preferences", {})),
                 "model_stats": self.brain.stats(),
                 "reply": reply,

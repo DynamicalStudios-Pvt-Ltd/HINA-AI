@@ -434,6 +434,8 @@
       font-size: 12.5px;
       font-weight: 600;
       cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .btn-dark {
       background: #2b2b30;
@@ -444,6 +446,8 @@
       font-size: 12px;
       font-weight: 500;
       cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .btn-dark:hover { background: #36363d; }
     .switch { position: relative; width: 38px; height: 22px; display: inline-block; flex-shrink: 0; }
@@ -642,7 +646,10 @@
       <div class="set-body" id="settingsBody"></div>
       <div class="set-footer">
         <span style="color:var(--muted);">✦ <strong style="color:#fff;">H.I.N.A Pro</strong> &nbsp;Fewer rate limits, higher quotas &amp; GPU image generation</span>
-        <button class="btn-white" onclick="closeSettings(); openView('upgrade');">Upgrade</button>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="btn-dark" onclick="closeSettings()">Close</button>
+          <button class="btn-white" onclick="closeSettings(); openView('upgrade');">Upgrade</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1109,6 +1116,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       switchSettingsTab(tab);
     }
     function closeSettings() { document.getElementById('settingsBackdrop').classList.remove('open'); }
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeSettings(); closeAuthModal(); } });
     function filterSettingsTabs(q) {
       const low = q.toLowerCase();
       document.querySelectorAll('.set-tab').forEach(b => {

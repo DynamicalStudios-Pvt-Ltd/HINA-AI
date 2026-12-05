@@ -13,6 +13,7 @@ hina_ckpt_gpu.pt
 hina_ckpt_v2_backup.json
 hina_memory.json
 hina_keys.json
+hina_users.json
 company_rules.json
 tenants/
 generated_images/

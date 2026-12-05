@@ -6,627 +6,1276 @@
   <title>H.I.N.A AI Studio — DynamicalStudios Pvt Ltd</title>
   <style>
     :root {
-      --bg: #0b0d14;
-      --panel: #131724;
-      --panel-2: #191f31;
-      --border: #26304a;
-      --text: #eef2ff;
-      --muted: #9aa6c9;
-      --accent: #8b5cf6;
-      --accent-2: #ec4899;
+      --bg: #141414;
+      --sidebar: #101010;
+      --surface: #1d1d1f;
+      --surface-2: #262629;
+      --hover: #2a2a2e;
+      --border: #2c2c30;
+      --text: #f3f4f6;
+      --muted: #8e8e93;
+      --accent: #ffffff;
+      --accent-ink: #111111;
+      --blue: #3b82f6;
       --ok: #22c55e;
       --bad: #ef4444;
     }
+    body.theme-midnight {
+      --bg: #08090f;
+      --sidebar: #05060b;
+      --surface: #111420;
+      --surface-2: #191d2e;
+      --hover: #21263b;
+      --border: #242942;
+    }
+    body.reduce-motion * { transition: none !important; animation: none !important; }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-      background: radial-gradient(circle at top right, #1b1736 0%, var(--bg) 55%);
-      color: var(--text);
       height: 100vh;
-      display: grid;
-      grid-template-columns: 320px 1fr;
+      display: flex;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
       overflow: hidden;
     }
-    aside {
-      background: rgba(19, 23, 36, 0.96);
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #333338; border-radius: 6px; }
+
+    /* Left Sidebar */
+    aside#sidebar {
+      width: 248px;
+      min-width: 248px;
+      background: var(--sidebar);
       border-right: 1px solid var(--border);
-      padding: 18px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      padding: 10px;
+      gap: 8px;
+      transition: width 0.2s ease, min-width 0.2s ease, padding 0.2s ease;
+    }
+    aside#sidebar.collapsed {
+      width: 0;
+      min-width: 0;
+      padding: 0;
+      border-right: 0;
+      overflow: hidden;
+    }
+    .sb-top { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px; }
+    .icon-btn {
+      background: transparent;
+      border: 0;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 6px;
+      border-radius: 8px;
+      font-size: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .icon-btn:hover { background: var(--surface); color: var(--text); }
+    .pill-new {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .pill-new:hover { background: var(--surface-2); }
+    .sb-nav {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      color: var(--text);
+      font-size: 13px;
+      cursor: pointer;
+      border: 0;
+      background: transparent;
+      width: 100%;
+      text-align: left;
+    }
+    .sb-nav:hover, .sb-nav.active { background: var(--surface); }
+    .sb-section {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      padding: 10px 10px 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .sb-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+    .chat-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      color: #d4d4d8;
+      cursor: pointer;
+      gap: 6px;
+    }
+    .chat-row:hover, .chat-row.active { background: var(--surface); color: #fff; }
+    .chat-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .chat-del { opacity: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; }
+    .chat-row:hover .chat-del { opacity: 1; }
+    .sb-footer { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+    .upgrade-pill {
+      width: 100%;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .upgrade-pill:hover { background: var(--surface); }
+    .acct-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 6px;
+      border-radius: 10px;
+    }
+    .acct-btn {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      background: transparent;
+      border: 0;
+      color: var(--text);
+      cursor: pointer;
+      padding: 4px;
+      border-radius: 8px;
+      flex: 1;
+      text-align: left;
+      min-width: 0;
+    }
+    .acct-btn:hover { background: var(--surface); }
+    .avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #2f2f36;
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: #fff;
+      flex-shrink: 0;
+    }
+
+    /* Main Shell */
+    main { flex: 1; display: flex; flex-direction: column; position: relative; min-width: 0; }
+    .topbar {
+      height: 52px;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .top-left, .top-right { display: flex; align-items: center; gap: 8px; }
+    .top-pill {
+      background: transparent;
+      border: 1px solid transparent;
+      color: #d4d4d8;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .top-pill:hover { background: var(--surface); border-color: var(--border); }
+    .top-pill.on { background: rgba(59, 130, 246, 0.16); border-color: rgba(59, 130, 246, 0.45); color: #93c5fd; }
+
+    /* Hero Empty State + Docked Chat */
+    .stage { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+    .hero-empty {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      gap: 22px;
+    }
+    .hero-empty h1 { font-size: 32px; font-weight: 600; margin: 0; letter-spacing: -0.02em; text-align: center; }
+    .composer-shell { width: 100%; max-width: 720px; }
+    .composer-dock { padding: 12px 24px 20px; display: none; justify-content: center; }
+    .pill-box {
+      width: 100%;
+      max-width: 760px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      padding: 8px 10px 8px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    }
+    .pill-box:focus-within { border-color: #4b4b54; }
+    .pill-box input {
+      flex: 1;
+      background: transparent;
+      border: 0;
+      color: var(--text);
+      font-size: 14.5px;
+      outline: none;
+      min-width: 0;
+    }
+    .pill-box select {
+      background: transparent;
+      color: var(--text);
+      border: 0;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      outline: none;
+      padding: 4px 6px;
+      border-radius: 8px;
+    }
+    .pill-box select option { background: #1e1e22; color: #fff; }
+    .send-wave {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 0;
+      background: #2b3548;
+      color: #60a5fa;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      font-size: 15px;
+      flex-shrink: 0;
+    }
+    .send-wave:hover { background: #3b4b68; color: #fff; }
+    .suggestions { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 700px; padding-left: 12px; }
+    .sug-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 13.5px;
+      cursor: pointer;
+      padding: 5px 8px;
+      border-radius: 8px;
+      width: fit-content;
+    }
+    .sug-item:hover { background: var(--surface); color: var(--text); }
+
+    /* Messages */
+    .chat-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 24px;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+    }
+    .msg-wrap { width: 100%; max-width: 760px; display: flex; flex-direction: column; }
+    .msg-wrap.user { align-items: flex-end; }
+    .msg-bubble {
+      padding: 12px 16px;
+      border-radius: 18px;
+      font-size: 14px;
+      line-height: 1.55;
+      max-width: 88%;
+      word-break: break-word;
+    }
+    .msg-wrap.user .msg-bubble { background: var(--surface-2); border: 1px solid var(--border); }
+    .msg-wrap.hina .msg-bubble { background: transparent; padding: 6px 2px; max-width: 100%; width: 100%; }
+    .msg-meta { display: flex; gap: 10px; align-items: center; margin-top: 6px; font-size: 11px; color: var(--muted); }
+    .mini-act { background: var(--surface); border: 1px solid var(--border); color: var(--muted); border-radius: 999px; padding: 2px 9px; font-size: 11px; cursor: pointer; }
+    .mini-act:hover { color: #fff; border-color: #4a4a52; }
+    pre.code-block {
+      background: #0d0d10;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      overflow-x: auto;
+      font-family: Consolas, "Cascadia Code", monospace;
+      font-size: 12.5px;
+      color: #e2e8f0;
+      margin: 8px 0;
+    }
+    body.wrap-code pre.code-block { white-space: pre-wrap; }
+
+    /* Subviews (Library / Upgrade API) */
+    .subview { flex: 1; overflow-y: auto; padding: 24px 36px; display: none; }
+    .subview.active { display: block; }
+    .container { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .panel-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+    .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+    .lib-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .lib-card img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+
+    /* Centered Modal Shell (Settings + Auth) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.68);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .settings-modal {
+      width: 100%;
+      max-width: 780px;
+      height: 560px;
+      max-height: 90vh;
+      background: #1a1a1c;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      display: grid;
+      grid-template-columns: 205px 1fr;
+      grid-template-rows: 1fr 52px;
+      overflow: hidden;
+      box-shadow: 0 24px 70px rgba(0,0,0,0.65);
+    }
+    .set-nav {
+      grid-row: 1;
+      border-right: 1px solid var(--border);
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      background: #161618;
       overflow-y: auto;
     }
-    .brand { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-    .avatar {
-      width: 38px; height: 38px; border-radius: 12px;
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      display: grid; place-items: center; font-weight: 700; font-size: 18px;
+    .set-search {
+      width: 100%;
+      background: #222226;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 12.5px;
+      margin-bottom: 8px;
+      outline: none;
     }
-    .brand h1 { font-size: 15px; margin: 0; }
-    .brand p { font-size: 11px; color: var(--muted); margin: 2px 0 0; }
-    .nav-tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
-    .nav-tab {
-      background: var(--panel-2); color: var(--muted); border: 1px solid var(--border);
-      border-radius: 8px; padding: 7px 4px; cursor: pointer; font-size: 11px; font-weight: 600;
+    .set-tab {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 0;
+      background: transparent;
+      color: #b4b4bc;
+      font-size: 13px;
+      cursor: pointer;
+      text-align: left;
     }
-    .nav-tab.active {
-      background: linear-gradient(135deg, rgba(139,92,246,0.28), rgba(236,72,153,0.22));
-      color: var(--text); border-color: var(--accent);
+    .set-tab:hover, .set-tab.active { background: #26262b; color: #fff; }
+    .set-body {
+      grid-row: 1;
+      padding: 20px 24px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
     }
-    .card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
-    .card h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 10px; }
-    .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; }
-    .stat-item span { display: block; color: var(--muted); font-size: 10px; }
-    .stat-item strong { font-size: 13px; }
-    label { display: block; font-size: 11px; color: var(--muted); margin: 8px 0 4px; }
-    input, select, textarea, button { font-family: inherit; }
-    .field {
-      width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
-      border-radius: 7px; padding: 7px 9px; font-size: 12px;
+    .set-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
+    .set-hdr h2 { margin: 0; font-size: 16px; font-weight: 600; }
+    .set-group { background: #212124; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .set-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+      font-size: 13px;
     }
-    .btn {
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      color: white; border: none; border-radius: 8px; padding: 8px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+    .set-row:last-child { border-bottom: 0; }
+    .set-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .set-footer {
+      grid-column: 1 / -1;
+      border-top: 1px solid var(--border);
+      background: #141416;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
     }
-    .btn-ghost {
-      background: var(--bg); color: var(--text); border: 1px solid var(--border);
-      border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer;
+    .btn-white {
+      background: #fff;
+      color: #111;
+      border: 0;
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
     }
-    .btn-row { display: flex; gap: 6px; margin-top: 10px; }
-    main { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-    header {
-      padding: 14px 22px; border-bottom: 1px solid var(--border);
-      display: flex; justify-content: space-between; align-items: center; background: rgba(11, 13, 20, 0.72);
+    .btn-dark {
+      background: #2b2b30;
+      color: #fff;
+      border: 1px solid #3c3c44;
+      border-radius: 999px;
+      padding: 6px 13px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
     }
-    .pill { font-size: 11px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--muted); }
-    .view { display: none; flex: 1; flex-direction: column; overflow: hidden; }
-    .view.active { display: flex; }
-    #chatLog { flex: 1; overflow-y: auto; padding: 20px 26px; display: flex; flex-direction: column; gap: 14px; }
-    .msg { max-width: 78%; display: flex; flex-direction: column; gap: 6px; }
-    .msg.user { align-self: flex-end; align-items: flex-end; }
-    .msg.hina { align-self: flex-start; align-items: flex-start; }
-    .bubble { padding: 12px 15px; border-radius: 14px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
-    .msg.user .bubble { background: linear-gradient(135deg, #4f46e5, #7c3aed); border-bottom-right-radius: 4px; }
-    .msg.hina .bubble { background: var(--panel); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
-    .meta-row { display: flex; gap: 8px; align-items: center; font-size: 11px; color: var(--muted); flex-wrap: wrap; }
-    .mini-btn { background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 6px; padding: 2px 7px; font-size: 11px; cursor: pointer; }
-    .mini-btn:hover { color: var(--text); border-color: var(--accent); }
-    .composer { padding: 14px 22px; border-top: 1px solid var(--border); display: flex; gap: 10px; background: rgba(11, 13, 20, 0.85); }
-    .composer input { flex: 1; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; color: var(--text); font-size: 14px; }
-    .api-pane { padding: 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+    .btn-dark:hover { background: #36363d; }
+    .switch { position: relative; width: 38px; height: 22px; display: inline-block; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; inset: 0; background: #3a3a42; border-radius: 999px; cursor: pointer; transition: 0.2s; }
+    .slider:before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: 0.2s; }
+    .switch input:checked + .slider { background: #fff; }
+    .switch input:checked + .slider:before { transform: translateX(16px); background: #111; }
+    .field-inp {
+      width: 100%;
+      background: #141417;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 9px;
+      padding: 9px 11px;
+      font-size: 13px;
+      outline: none;
+    }
+    .sel-dark {
+      background: #2a2a30;
+      color: #fff;
+      border: 1px solid #3c3c44;
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12.5px;
+    }
+    .apps-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .app-tile { background: #212124; border: 1px solid var(--border); border-radius: 12px; padding: 11px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .auth-card { width: 100%; max-width: 410px; background: #1a1a1c; border: 1px solid var(--border); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 24px 60px rgba(0,0,0,0.65); }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 600; font-size: 11px; }
-    code, pre { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 12px; color: #c4b5fd; overflow-x: auto; }
-    .secret-banner { background: rgba(34, 197, 94, 0.12); border: 1px solid rgba(34, 197, 94, 0.45); border-radius: 10px; padding: 12px; font-size: 12px; display: none; }
-    ul.rules { margin: 6px 0 0; padding-left: 16px; font-size: 12px; color: var(--muted); }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); }
+    @media (max-width: 780px) {
+      aside#sidebar { position: fixed; z-index: 40; height: 100vh; }
+      .settings-modal { grid-template-columns: 1fr; height: auto; }
+      .set-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+      .apps-grid { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
-  <aside>
-    <div class="brand">
-      <div class="avatar">H</div>
-      <div>
-        <h1>H.I.N.A v3.2</h1>
-        <p>DynamicalStudios Pvt Ltd</p>
+  <aside id="sidebar">
+    <div class="sb-top">
+      <button class="icon-btn" title="Toggle Sidebar" onclick="toggleSidebar()">◧</button>
+      <button class="icon-btn" title="Search Chats" onclick="filterChatsPrompt()">🔍</button>
+    </div>
+
+    <button class="pill-new" onclick="startNewChat()">＋ &nbsp;New chat</button>
+    <button class="sb-nav" id="navLibrary" onclick="openView('library')">📚 &nbsp;Library</button>
+
+    <div class="sb-section"><span>H.I.N.A Bots</span></div>
+    <button class="sb-nav" onclick="createBotPrompt()">＋ &nbsp;Create a bot</button>
+    <div id="botsList"></div>
+
+    <div class="sb-section"><span>Projects</span></div>
+    <button class="sb-nav" onclick="createProjectPrompt()">＋ &nbsp;New Project</button>
+    <div id="projectsList"></div>
+
+    <div class="sb-section"><span>Chats</span></div>
+    <div id="chatsList" class="sb-list"></div>
+
+    <div class="sb-footer">
+      <button class="upgrade-pill" onclick="openView('upgrade')">🚀 &nbsp;Upgrade to Pro &amp; API Keys</button>
+      <div class="acct-bar">
+        <button class="acct-btn" onclick="openAccountOrAuth()">
+          <div class="avatar" id="sbAvatar">G</div>
+          <div style="min-width:0;">
+            <div id="sbUserName" style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Sign in / Gmail</div>
+            <div id="sbUserSub" style="font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Guest session</div>
+          </div>
+        </button>
+        <button class="icon-btn" title="Settings" onclick="openSettings('account')">⚙️</button>
       </div>
-    </div>
-
-    <div class="nav-tabs">
-      <button class="nav-tab active" onclick="switchTab('chat', this)">Chat</button>
-      <button class="nav-tab" onclick="switchTab('sandbox', this)">Try &amp; Buy</button>
-      <button class="nav-tab" onclick="switchTab('keys', this)">Admin Keys</button>
-      <button class="nav-tab" onclick="switchTab('policy', this)">Rules</button>
-    </div>
-
-    <div class="card">
-      <h2>Neural Brain Telemetry</h2>
-      <div class="stat-grid">
-        <div class="stat-item"><span>Architecture</span><strong id="stArch">-</strong></div>
-        <div class="stat-item"><span>Parameters</span><strong id="stParams">-</strong></div>
-        <div class="stat-item"><span>Vocab Size</span><strong id="stVocab">-</strong></div>
-        <div class="stat-item"><span>Train Steps</span><strong id="stSteps">-</strong></div>
-        <div class="stat-item"><span>Last Loss</span><strong id="stLoss">-</strong></div>
-        <div class="stat-item"><span>Feedback</span><strong id="stFeedback">-</strong></div>
-      </div>
-      <div class="btn-row">
-        <button class="btn" style="flex:1" onclick="triggerEvolve()">Evolve Weights Now</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>Preference Molding</h2>
-      <label>Call User As</label>
-      <input id="prefName" class="field" placeholder="e.g. Boss or Alice" />
-      <label>Verbosity</label>
-      <select id="prefVerbosity" class="field">
-        <option value="concise">Concise</option>
-        <option value="balanced">Balanced</option>
-        <option value="detailed">Detailed</option>
-      </select>
-      <label>Tone</label>
-      <select id="prefTone" class="field">
-        <option value="warm_witty">Warm & Witty</option>
-        <option value="formal">Formal</option>
-        <option value="playful">Playful</option>
-      </select>
-      <div class="btn-row">
-        <button class="btn-ghost" style="flex:1" onclick="savePreferences()">Apply Preferences</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>Admin Auth (Online Hosting)</h2>
-      <input id="adminKeyInput" type="password" class="field" placeholder="X-Admin-Key (if public server)" onchange="saveAdminKey()" />
-    </div>
-
-    <div class="card">
-      <h2>User Evolved Rules</h2>
-      <ul id="rulesList" class="rules"><li>None yet.</li></ul>
     </div>
   </aside>
 
   <main>
-    <header>
-      <div>
-        <strong>H.I.N.A AI Studio</strong>
-        <span style="color:var(--muted);font-size:12px;margin-left:8px;">DynamicalStudios Commercial GPU &amp; Custom Transformer Engine</span>
+    <div class="topbar">
+      <div class="top-left">
+        <button class="icon-btn" id="reopenSbBtn" style="display:none;" onclick="toggleSidebar()">◧</button>
+        <span id="activeContextBadge" style="font-size:12px;color:var(--muted);"></span>
       </div>
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-        <select id="modelSelect" class="field" style="width:auto;padding:5px 8px;font-size:12px;">
-          <option value="hina-pro">hina-pro (Coding + Images + Tasks)</option>
-          <option value="hina-v3">hina-v3 (Fast Custom Brain)</option>
-        </select>
-        <label style="margin:0;display:flex;align-items:center;gap:5px;cursor:pointer;">
-          <input type="checkbox" id="voiceToggle" /> Female Browser Voice
-        </label>
-        <span class="pill" id="safeBadge">Safe Mode</span>
+      <div class="top-right">
+        <button class="top-pill" onclick="openSettings('account')">🤖 <span id="topBotLabel">H.I.N.A Pro</span></button>
+        <button class="top-pill" id="privateBtn" onclick="togglePrivate()">🕶️ Private</button>
+        <button class="icon-btn" title="Settings" onclick="openSettings('appearance')">⊞</button>
       </div>
-    </header>
+    </div>
 
-    <section id="viewChat" class="view active">
-      <div id="chatLog"></div>
-      <form class="composer" onsubmit="sendChat(event)">
-        <button class="btn-ghost" type="button" id="micBtn" title="Speak with Microphone" onclick="toggleMic()">🎙️</button>
-        <input id="promptInput" placeholder="Ask H.I.N.A to write code, '/imagine a cybernetic dragon', or ask anything..." autocomplete="off" />
-        <button class="btn" type="submit">Send</button>
-      </form>
-    </section>
-
-    <section id="viewSandbox" class="view">
-      <div class="api-pane">
-        <div class="card">
-          <h2>Test H.I.N.A Live — Get a Free Trial API Key</h2>
-          <p style="font-size:12px;color:var(--muted);margin:0 0 10px;">
-            Anyone testing from GitHub or our website can mint an instant isolated sandbox key (25 free requests, 10 RPM, 7 days) to test coding, streaming, and image generation via our OpenAI-compatible API.
-          </p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <input id="trialLabel" class="field" style="flex:1;min-width:160px;" placeholder="Your Name / Project" />
-            <input id="trialEmail" class="field" style="flex:1;min-width:160px;" placeholder="Email (optional)" />
-            <button class="btn" onclick="createTrialKey()">Get Free Trial Key</button>
-          </div>
-          <div id="trialKeyBanner" class="secret-banner" style="margin-top:12px;">
-            <strong>Your Trial API Key is active (copy now — shown once):</strong>
-            <div style="margin-top:6px;display:flex;gap:8px;align-items:center;">
-              <code id="trialKeyValue" style="flex:1;"></code>
-              <button class="btn-ghost" onclick="navigator.clipboard.writeText(document.getElementById('trialKeyValue').textContent)">Copy</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <h2>Commercial API Plans (Self-Hosted &amp; Cloud)</h2>
-          <div id="plansGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;"></div>
-        </div>
-
-        <div class="card">
-          <h2>Quick Start Snippets (OpenAI-Compatible Chat + Image API)</h2>
-          <pre id="sdkSnippet"></pre>
-        </div>
-      </div>
-    </section>
-
-    <section id="viewKeys" class="view">
-      <div class="api-pane">
-        <div class="card">
-          <h2>Mint Commercial Customer API Key (ds-hina-...)</h2>
-          <p style="font-size:12px;color:var(--muted);margin:0 0 10px;">
-            Each key isolates customer memory & weights under a unique <code>tenant_id</code> with plan rate-limits, monthly request/token quotas, and expiry.
-          </p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <input id="keyLabel" class="field" style="flex:2;min-width:160px;" placeholder="Customer / App Name" />
-            <input id="keyEmail" class="field" style="flex:1;min-width:150px;" placeholder="Customer Email" />
-            <select id="keyPlan" class="field" style="width:140px;">
-              <option value="free">Free (100 req)</option>
-              <option value="starter">Starter (5k req)</option>
-              <option value="pro" selected>Pro (50k req)</option>
-              <option value="enterprise">Enterprise (Unlim)</option>
+    <!-- Main Chat Stage -->
+    <div id="viewChat" class="stage">
+      <div id="heroEmpty" class="hero-empty">
+        <h1>What's on the agenda today?</h1>
+        <div class="composer-shell">
+          <div class="pill-box">
+            <button class="icon-btn" title="Quick Skills" onclick="openSettings('skills')">＋</button>
+            <input id="promptHero" placeholder="Ask, create images, or build anything..." autocomplete="off" onkeydown="handleKey(event, 'hero')" />
+            <select id="modelHero" onchange="syncModels(this.value)">
+              <option value="hina-pro">Pro ▾</option>
+              <option value="hina-v3">Fast ▾</option>
             </select>
-            <button class="btn" onclick="createApiKey()">Mint API Key</button>
-          </div>
-          <div id="newKeyBanner" class="secret-banner" style="margin-top:12px;">
-            <strong>Copy customer API key now (plaintext shown once):</strong>
-            <div style="margin-top:6px;display:flex;gap:8px;align-items:center;">
-              <code id="newKeyValue" style="flex:1;"></code>
-              <button class="btn-ghost" onclick="copyNewKey()">Copy</button>
-            </div>
+            <button class="icon-btn" onclick="toggleMic('hero')" title="Voice Dictation">🎙️</button>
+            <button class="send-wave" onclick="submitPrompt('hero')" title="Send">✦</button>
           </div>
         </div>
+        <div id="suggestionsBox" class="suggestions">
+          <div class="sug-item" onclick="quickPrompt('/imagine futuristic neon cyberpunk studio, clean 4k digital art')">🖼️ &nbsp;Create an image</div>
+          <div class="sug-item" onclick="quickPrompt('Write a clean, thread-safe Python LRU cache class with unit tests.')">💻 &nbsp;Build complex code</div>
+          <div class="sug-item" onclick="quickPrompt('search online for DynamicalStudios AI transformers')">🌐 &nbsp;Search the web</div>
+        </div>
+      </div>
 
-        <div class="card">
-          <h2>Customer API Keys & Quotas</h2>
-          <table>
-            <thead>
-              <tr><th>Key / Tenant</th><th>Prefix</th><th>Label</th><th>Plan</th><th>Requests</th><th>Tokens</th><th>Expires</th><th>Status</th><th>Actions</th></tr>
-            </thead>
-            <tbody id="keysTable"></tbody>
+      <div id="chatScroll" class="chat-scroll"></div>
+      <div id="composerDock" class="composer-dock">
+        <div class="pill-box">
+          <button class="icon-btn" title="Quick Skills" onclick="openSettings('skills')">＋</button>
+          <input id="promptDock" placeholder="Ask, create images, or build anything..." autocomplete="off" onkeydown="handleKey(event, 'dock')" />
+          <select id="modelDock" onchange="syncModels(this.value)">
+            <option value="hina-pro">Pro ▾</option>
+            <option value="hina-v3">Fast ▾</option>
+          </select>
+          <button class="icon-btn" onclick="toggleMic('dock')" title="Voice Dictation">🎙️</button>
+          <button class="send-wave" onclick="submitPrompt('dock')" title="Send">➤</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Library Subview -->
+    <div id="viewLibrary" class="subview">
+      <div class="container">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <h2 style="margin:0;">Library — Generated Images &amp; Creations</h2>
+          <button class="btn-dark" onclick="openView('chat')">Back to Chat</button>
+        </div>
+        <div id="libraryGrid" class="lib-grid"></div>
+      </div>
+    </div>
+
+    <!-- Upgrade / Commercial API Keys Subview -->
+    <div id="viewUpgrade" class="subview">
+      <div class="container">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <h2 style="margin:0;">DynamicalStudios Plans &amp; Self-Hosted API Keys</h2>
+          <button class="btn-dark" onclick="openView('chat')">Back to Chat</button>
+        </div>
+        <div id="plansCards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:12px;"></div>
+        <div class="panel-card">
+          <h3 style="margin:0 0 8px;">Instant Free Sandbox Trial Key (25 Requests · 7 Days)</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="trialName" class="field-inp" style="flex:1;min-width:160px;" placeholder="Project / App Name" />
+            <input id="trialMail" class="field-inp" style="flex:1;min-width:160px;" placeholder="Gmail / Email (optional)" />
+            <button class="btn-white" onclick="mintTrialKey()">Get Free Trial Key</button>
+          </div>
+          <div id="trialOut" style="display:none;margin-top:10px;background:#102216;border:1px solid #22c55e66;padding:10px;border-radius:10px;font-size:12.5px;">
+            <strong>Copy API Key (shown once):</strong> <code id="trialKeyCode"></code>
+          </div>
+        </div>
+        <div class="panel-card">
+          <h3 style="margin:0 0 8px;">OpenAI-Compatible SDK &amp; Image API</h3>
+          <pre id="apiSnippets" class="code-block"></pre>
+        </div>
+        <div class="panel-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h3 style="margin:0;">Admin Key Manager</h3>
+            <div style="display:flex;gap:8px;">
+              <input id="adminKeyInp" type="password" class="field-inp" style="width:210px;padding:6px 10px;" placeholder="X-Admin-Key" onchange="saveAdminKey(this.value)" />
+              <button class="btn-dark" onclick="loadAdminKeys()">Load Keys</button>
+              <button class="btn-white" onclick="adminCreateKey()">+ Mint Pro Key</button>
+            </div>
+          </div>
+          <div id="adminKeyOut" style="display:none;margin-top:8px;font-size:12px;color:#86efac;"></div>
+          <table style="margin-top:10px;">
+            <thead><tr><th>Prefix</th><th>Label</th><th>Plan</th><th>Usage</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody id="adminKeysTbody"><tr><td colspan="6" style="color:var(--muted);">Enter X-Admin-Key (if remote) and click Load Keys.</td></tr></tbody>
           </table>
         </div>
-
-        <div class="card">
-          <h2>Customer Streaming Integration</h2>
-          <pre id="curlExample"></pre>
-        </div>
       </div>
-    </section>
-
-    <section id="viewPolicy" class="view">
-      <div class="api-pane">
-        <div class="card">
-          <h2>DynamicalStudios Global Policy & Custom Rules</h2>
-          <p style="font-size:12px;color:var(--muted);margin:0 0 10px;">
-            Configure H.I.N.A's unfiltered company rules, system persona, and online web lookup permissions globally across all API customers.
-          </p>
-          <label>System Persona</label>
-          <textarea id="polPersona" class="field" rows="3"></textarea>
-          <div style="display:flex;gap:18px;margin:10px 0;">
-            <label style="display:flex;gap:6px;align-items:center;margin:0;cursor:pointer;">
-              <input type="checkbox" id="polWeb" /> Allow Live Online Web Search
-            </label>
-            <label style="display:flex;gap:6px;align-items:center;margin:0;cursor:pointer;">
-              <input type="checkbox" id="polEvolve" /> Allow Tenant Weight Evolution
-            </label>
-          </div>
-          <button class="btn" onclick="savePolicySettings()">Save Policy Settings</button>
-        </div>
-
-        <div class="card">
-          <h2>Company Rules List</h2>
-          <div style="display:flex;gap:8px;margin-bottom:12px;">
-            <input id="newCompanyRule" class="field" placeholder="Add a custom company rule (e.g. Always prioritize DynamicalStudios documentation)" />
-            <button class="btn" onclick="addCompanyRule()">Add Rule</button>
-          </div>
-          <ul id="companyRulesList" class="rules"></ul>
-        </div>
-      </div>
-    </section>
+    </div>
   </main>
 
+  <!-- Centered 9-Tab Settings Modal -->
+  <div id="settingsBackdrop" class="modal-backdrop" onclick="if(event.target===this) closeSettings()">
+    <div class="settings-modal">
+      <div class="set-nav">
+        <input class="set-search" id="settingsSearch" placeholder="🔍 Search settings" oninput="filterSettingsTabs(this.value)" />
+        <button class="set-tab active" data-tab="account" onclick="switchSettingsTab('account')">👤 Account</button>
+        <button class="set-tab" data-tab="appearance" onclick="switchSettingsTab('appearance')">🎨 Appearance</button>
+        <button class="set-tab" data-tab="behavior" onclick="switchSettingsTab('behavior')">⚡ Behavior</button>
+        <button class="set-tab" data-tab="notifications" onclick="switchSettingsTab('notifications')">🔔 Notifications</button>
+        <button class="set-tab" data-tab="customize" onclick="switchSettingsTab('customize')">🎛️ Customize</button>
+        <button class="set-tab" data-tab="apps" onclick="switchSettingsTab('apps')">🔌 Connect Apps</button>
+        <button class="set-tab" data-tab="skills" onclick="switchSettingsTab('skills')">📚 Skills</button>
+        <button class="set-tab" data-tab="automations" onclick="switchSettingsTab('automations')">⏱️ Automations</button>
+        <button class="set-tab" data-tab="data" onclick="switchSettingsTab('data')">🛡️ Data Controls</button>
+      </div>
+      <div class="set-body" id="settingsBody"></div>
+      <div class="set-footer">
+        <span style="color:var(--muted);">✦ <strong style="color:#fff;">H.I.N.A Pro</strong> &nbsp;Fewer rate limits, higher quotas &amp; GPU image generation</span>
+        <button class="btn-white" onclick="closeSettings(); openView('upgrade');">Upgrade</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gmail / Email Auth Modal -->
+  <div id="authBackdrop" class="modal-backdrop" onclick="if(event.target===this) closeAuthModal()">
+    <div class="auth-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h2 id="authTitle" style="margin:0;font-size:18px;">Sign in to H.I.N.A</h2>
+        <button class="icon-btn" onclick="closeAuthModal()">✕</button>
+      </div>
+      <p style="margin:0;font-size:12.5px;color:var(--muted);">Save your chats, projects, custom bots, personal settings, and your own <code>ds-hina-...</code> API key.</p>
+      <div id="authNameWrap" style="display:none;">
+        <input id="authName" class="field-inp" placeholder="Display Name (e.g. Alex)" />
+      </div>
+      <input id="authEmail" type="email" class="field-inp" placeholder="Gmail or Email (e.g. name@gmail.com)" />
+      <input id="authPass" type="password" class="field-inp" placeholder="Password (min 6 chars)" />
+      <div id="authErr" style="display:none;color:#f87171;font-size:12px;"></div>
+      <button class="btn-white" style="padding:10px;" onclick="submitAuth()">Continue</button>
+      <button class="btn-dark" style="padding:9px;" onclick="googleOAuth()">G &nbsp;Continue with Google</button>
+      <div style="text-align:center;font-size:12px;color:var(--muted);">
+        <span id="authSwitchTxt">Don't have an account?</span>
+        <a href="#" style="color:#fff;" onclick="toggleAuthMode(event)" id="authSwitchLink">Sign up with Gmail</a>
+      </div>
+    </div>
+  </div>
+
   <script>
+    const STATE = {
+      user: null,
+      googleOAuthEnabled: false,
+      settings: null,
+      chats: [],
+      bots: [],
+      projects: [],
+      activeChatId: null,
+      activeBotId: null,
+      activeProjectId: null,
+      privateMode: false,
+      model: 'hina-pro',
+      authMode: 'signup',
+      settingsTab: 'account',
+      appStats: {},
+    };
+
     function adminHeaders(extra = {}) {
       const k = sessionStorage.getItem('hina_admin_key') || '';
       return k ? { ...extra, 'X-Admin-Key': k } : extra;
     }
-    function saveAdminKey() {
-      sessionStorage.setItem('hina_admin_key', document.getElementById('adminKeyInput').value.trim());
-    }
-    document.getElementById('adminKeyInput').value = sessionStorage.getItem('hina_admin_key') || '';
+    function saveAdminKey(v) { sessionStorage.setItem('hina_admin_key', v.trim()); }
 
-    function switchTab(name, btn) {
-      document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      document.getElementById('viewChat').classList.toggle('active', name === 'chat');
-      document.getElementById('viewSandbox').classList.toggle('active', name === 'sandbox');
-      document.getElementById('viewKeys').classList.toggle('active', name === 'keys');
-      document.getElementById('viewPolicy').classList.toggle('active', name === 'policy');
-      if (name === 'sandbox') loadPlans();
-      if (name === 'keys') loadKeys();
-      if (name === 'policy') loadPolicy();
+    function toggleSidebar() {
+      const sb = document.getElementById('sidebar');
+      sb.classList.toggle('collapsed');
+      document.getElementById('reopenSbBtn').style.display = sb.classList.contains('collapsed') ? 'inline-flex' : 'none';
     }
 
-    function toggleMic() {
-      const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!Rec) { alert('Speech recognition requires Chrome or Edge.'); return; }
-      const rec = new Rec();
-      rec.lang = 'en-US';
-      const btn = document.getElementById('micBtn');
-      btn.textContent = '🔴';
-      rec.onresult = (ev) => {
-        const txt = ev.results[0][0].transcript;
-        document.getElementById('promptInput').value = txt;
-        btn.textContent = '🎙️';
-      };
-      rec.onerror = () => { btn.textContent = '🎙️'; };
-      rec.onend = () => { btn.textContent = '🎙️'; };
-      rec.start();
+    function syncModels(val) {
+      STATE.model = val;
+      document.getElementById('modelHero').value = val;
+      document.getElementById('modelDock').value = val;
     }
 
-    function speakBrowser(text) {
-      if (!document.getElementById('voiceToggle').checked || !('speechSynthesis' in window)) return;
+    function togglePrivate() {
+      STATE.privateMode = !STATE.privateMode;
+      document.getElementById('privateBtn').classList.toggle('on', STATE.privateMode);
+      updateContextBadge();
+    }
+
+    function updateContextBadge() {
+      const parts = [];
+      if (STATE.privateMode) parts.push('Private Chat (not saved)');
+      const bot = STATE.bots.find(b => b.id === STATE.activeBotId);
+      if (bot) parts.push('Bot: ' + bot.name);
+      const proj = STATE.projects.find(p => p.id === STATE.activeProjectId);
+      if (proj) parts.push('Project: ' + proj.name);
+      document.getElementById('activeContextBadge').textContent = parts.join(' · ');
+      document.getElementById('topBotLabel').textContent = bot ? bot.name : 'H.I.N.A Bot';
+    }
+
+    function applyVisualSettings() {
+      const st = STATE.settings || {};
+      const app = st.appearance || {};
+      document.body.classList.toggle('theme-midnight', app.theme === 'midnight');
+      document.body.classList.toggle('wrap-code', app.wrap_code_blocks !== false);
+      document.body.classList.toggle('reduce-motion', !!app.reduce_motion);
+      document.getElementById('suggestionsBox').style.display = (app.show_suggestions === false) ? 'none' : 'flex';
+    }
+
+    async function bootstrap() {
+      const [meRes, stRes] = await Promise.all([fetch('/api/auth/me'), fetch('/api/stats')]);
+      const me = await meRes.json();
+      STATE.appStats = await stRes.json();
+      STATE.user = me.user;
+      STATE.googleOAuthEnabled = !!me.google_oauth_enabled;
+      STATE.settings = (me.user && me.user.settings) ? me.user.settings : me.guest_settings;
+      applyVisualSettings();
+      renderUserProfile();
+      if (STATE.user) {
+        await refreshSidebarCollections();
+      } else {
+        STATE.chats = []; STATE.bots = []; STATE.projects = [];
+        renderSidebarLists();
+      }
+    }
+
+    function renderUserProfile() {
+      const av = document.getElementById('sbAvatar');
+      const nm = document.getElementById('sbUserName');
+      const sub = document.getElementById('sbUserSub');
+      if (STATE.user) {
+        av.textContent = (STATE.user.name || STATE.user.email || 'U')[0].toUpperCase();
+        nm.textContent = STATE.user.name;
+        sub.textContent = STATE.user.email;
+      } else {
+        av.textContent = 'G';
+        nm.textContent = 'Sign up / Gmail';
+        sub.textContent = 'Guest session';
+      }
+    }
+
+    async function refreshSidebarCollections() {
+      const [cR, bR, pR] = await Promise.all([fetch('/api/chats'), fetch('/api/bots'), fetch('/api/projects')]);
+      STATE.chats = (await cR.json()).chats || [];
+      STATE.bots = (await bR.json()).bots || [];
+      STATE.projects = (await pR.json()).projects || [];
+      renderSidebarLists();
+    }
+
+    function renderSidebarLists(filterTxt = '') {
+      const f = filterTxt.toLowerCase();
+      document.getElementById('botsList').innerHTML = STATE.bots.map(b =>
+        `<div class="chat-row ${STATE.activeBotId===b.id?'active':''}" onclick="selectBot('${b.id}')"><span>🤖 ${b.name}</span><button class="chat-del" onclick="event.stopPropagation();delCollection('bots','${b.id}')">✕</button></div>`
+      ).join('');
+      document.getElementById('projectsList').innerHTML = STATE.projects.map(p =>
+        `<div class="chat-row ${STATE.activeProjectId===p.id?'active':''}" onclick="selectProject('${p.id}')"><span>📁 ${p.name}</span><button class="chat-del" onclick="event.stopPropagation();delCollection('projects','${p.id}')">✕</button></div>`
+      ).join('');
+      document.getElementById('chatsList').innerHTML = STATE.chats
+        .filter(c => !f || c.title.toLowerCase().includes(f))
+        .map(c => `<div class="chat-row ${STATE.activeChatId===c.id?'active':''}" onclick="loadChat('${c.id}')"><span>${c.title}</span><button class="chat-del" onclick="event.stopPropagation();deleteChat('${c.id}')">✕</button></div>`)
+        .join('') || (STATE.user ? '<div style="font-size:11.5px;color:var(--muted);padding:6px 10px;">No saved chats yet</div>' : '<div style="font-size:11.5px;color:var(--muted);padding:6px 10px;">Sign in to save chats</div>');
+    }
+
+    function selectBot(id) { STATE.activeBotId = (STATE.activeBotId === id ? null : id); updateContextBadge(); renderSidebarLists(); }
+    function selectProject(id) { STATE.activeProjectId = (STATE.activeProjectId === id ? null : id); updateContextBadge(); renderSidebarLists(); }
+
+    async function createBotPrompt() {
+      if (!STATE.user) { openAuthModal('signup'); return; }
+      const name = prompt('Bot Name (e.g. Game UI Designer):');
+      if (!name) return;
+      const sys = prompt('Bot Instructions (e.g. Write clean Unity C# scripts):') || '';
+      await fetch('/api/bots', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, system_prompt: sys }) });
+      refreshSidebarCollections();
+    }
+    async function createProjectPrompt() {
+      if (!STATE.user) { openAuthModal('signup'); return; }
+      const name = prompt('Project Name:');
+      if (!name) return;
+      const desc = prompt('Project Context / Stack (e.g. Python + PyTorch + React):') || '';
+      await fetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, system_prompt: desc }) });
+      refreshSidebarCollections();
+    }
+    async function delCollection(kind, id) {
+      await fetch(`/api/${kind}?id=` + encodeURIComponent(id), { method: 'DELETE' });
+      if (kind === 'bots' && STATE.activeBotId === id) STATE.activeBotId = null;
+      if (kind === 'projects' && STATE.activeProjectId === id) STATE.activeProjectId = null;
+      updateContextBadge();
+      refreshSidebarCollections();
+    }
+    function filterChatsPrompt() {
+      const q = prompt('Search chats by title:');
+      if (q !== null) renderSidebarLists(q);
+    }
+
+    function openView(name) {
+      document.getElementById('viewChat').style.display = (name === 'chat') ? 'flex' : 'none';
+      document.getElementById('viewLibrary').classList.toggle('active', name === 'library');
+      document.getElementById('viewUpgrade').classList.toggle('active', name === 'upgrade');
+      if (name === 'library') loadLibrary();
+      if (name === 'upgrade') loadUpgradeView();
+    }
+
+    function startNewChat() {
+      openView('chat');
+      STATE.activeChatId = null;
+      document.getElementById('chatScroll').innerHTML = '';
+      document.getElementById('chatScroll').style.display = 'none';
+      document.getElementById('composerDock').style.display = 'none';
+      document.getElementById('heroEmpty').style.display = 'flex';
+      renderSidebarLists();
+    }
+
+    async function loadChat(chatId) {
+      openView('chat');
+      const res = await fetch('/api/chats?id=' + encodeURIComponent(chatId));
+      if (!res.ok) return;
+      const data = await res.json();
+      const chat = data.chat;
+      STATE.activeChatId = chat.id;
+      showActiveThread();
+      const scroll = document.getElementById('chatScroll');
+      scroll.innerHTML = '';
+      (chat.messages || []).forEach(m => appendMessage(m.role === 'user' ? 'user' : 'hina', m.text, m));
+      renderSidebarLists();
+    }
+
+    async function deleteChat(chatId) {
+      await fetch('/api/chats?id=' + encodeURIComponent(chatId), { method: 'DELETE' });
+      if (STATE.activeChatId === chatId) startNewChat();
+      else refreshSidebarCollections();
+    }
+
+    function showActiveThread() {
+      document.getElementById('heroEmpty').style.display = 'none';
+      document.getElementById('chatScroll').style.display = 'flex';
+      document.getElementById('composerDock').style.display = 'flex';
+    }
+
+    function formatReplyHtml(text) {
+      const esc = (s) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      const parts = String(text || '').split(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g);
+      let html = '';
+      for (let i = 0; i < parts.length; i += 3) {
+        if (parts[i]) html += esc(parts[i]).replace(/\n/g, '<br>');
+        if (i + 2 < parts.length) html += `<pre class="code-block">${esc(parts[i + 2].trim())}</pre>`;
+      }
+      return html;
+    }
+
+    function appendMessage(role, text, meta) {
+      const scroll = document.getElementById('chatScroll');
+      const wrap = document.createElement('div');
+      wrap.className = 'msg-wrap ' + role;
+      const b = document.createElement('div');
+      b.className = 'msg-bubble';
+      if (role === 'user') b.textContent = text;
+      else b.innerHTML = formatReplyHtml(text);
+
+      if (meta && Array.isArray(meta.images) && meta.images.length) {
+        meta.images.forEach(im => {
+          const img = document.createElement('img');
+          img.src = im.url;
+          img.alt = im.prompt || 'Generated Image';
+          img.style.cssText = 'display:block;max-width:380px;width:100%;border-radius:12px;margin-top:10px;border:1px solid var(--border);';
+          b.appendChild(img);
+        });
+      }
+      wrap.appendChild(b);
+
+      if (role === 'hina' && meta) {
+        const m = document.createElement('div');
+        m.className = 'msg-meta';
+        m.innerHTML = `<span>${meta.backend || 'hina'}</span>`;
+        const bGood = document.createElement('button');
+        bGood.className = 'mini-act'; bGood.textContent = '👍 Good';
+        bGood.onclick = () => sendFeedback('positive');
+        const bFix = document.createElement('button');
+        bFix.className = 'mini-act'; bFix.textContent = '✏️ Rule';
+        bFix.onclick = () => { const r = prompt('Teach H.I.N.A a rule:'); if (r) sendFeedback('correction', r); };
+        m.appendChild(bGood); m.appendChild(bFix);
+        wrap.appendChild(m);
+      }
+      scroll.appendChild(wrap);
+      if (!STATE.settings || STATE.settings.behavior?.auto_scroll !== false) scroll.scrollTop = scroll.scrollHeight;
+      return wrap;
+    }
+
+    function handleKey(e, where) {
+      const needCtrl = STATE.settings?.behavior?.ctrl_enter_submit;
+      if (e.key === 'Enter' && (!needCtrl || e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        submitPrompt(where);
+      }
+    }
+
+    function quickPrompt(txt) {
+      document.getElementById('promptHero').value = txt;
+      submitPrompt('hero');
+    }
+
+    async function submitPrompt(where) {
+      const inp = document.getElementById(where === 'hero' ? 'promptHero' : 'promptDock');
+      const text = inp.value.trim();
+      if (!text) return;
+      inp.value = '';
+      showActiveThread();
+      appendMessage('user', text);
+
+      const thinkingEl = appendMessage('hina', 'Thinking on RTX 3060...', { backend: STATE.model });
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: text,
+          model: STATE.model,
+          private: STATE.privateMode,
+          chat_id: STATE.activeChatId,
+          bot_id: STATE.activeBotId,
+          project_id: STATE.activeProjectId,
+        })
+      });
+      const data = await res.json();
+      thinkingEl.remove();
+      if (data.chat_id) STATE.activeChatId = data.chat_id;
+      appendMessage('hina', data.reply || data.error || 'No response.', data);
+      speakIfEnabled(data.reply);
+      if (STATE.user && !STATE.privateMode) refreshSidebarCollections();
+      if (STATE.settings?.notifications?.browser_notifications && 'Notification' in window && Notification.permission === 'granted') {
+        new Notification('H.I.N.A replied', { body: (data.reply || '').slice(0, 90) });
+      }
+    }
+
+    async function sendFeedback(kind, rule) {
+      const res = await fetch('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, rule: rule || '' }) });
+      const data = await res.json();
+      appendMessage('hina', data.reply, data);
+    }
+
+    function speakIfEnabled(text) {
+      if (!text || !('speechSynthesis' in window)) return;
+      const beh = STATE.settings?.behavior || {};
+      if (!STATE.speakOut) return;
       const u = new SpeechSynthesisUtterance(text);
       const voices = speechSynthesis.getVoices();
-      const female = voices.find(v => /zira|female|aria|jenny/i.test(v.name));
-      if (female) u.voice = female;
+      const fem = voices.find(v => /zira|female|aria|jenny/i.test(v.name));
+      if (fem) u.voice = fem;
+      u.rate = beh.speed === 'Fast' ? 1.2 : (beh.speed === 'Slow' ? 0.9 : 1.0);
       speechSynthesis.cancel();
       speechSynthesis.speak(u);
     }
 
-    function appendMessage(role, text, meta) {
-      const log = document.getElementById('chatLog');
-      const wrap = document.createElement('div');
-      wrap.className = 'msg ' + role;
-      const bubble = document.createElement('div');
-      bubble.className = 'bubble';
-      bubble.style.whiteSpace = 'pre-wrap';
-      bubble.textContent = text;
-      if (meta && Array.isArray(meta.images) && meta.images.length) {
-        meta.images.forEach(im => {
-          const imgEl = document.createElement('img');
-          imgEl.src = im.url;
-          imgEl.alt = im.prompt || 'Generated image';
-          imgEl.style.cssText = 'display:block;max-width:340px;width:100%;border-radius:10px;margin-top:10px;border:1px solid var(--border);';
-          bubble.appendChild(imgEl);
-        });
-      }
-      wrap.appendChild(bubble);
-
-      if (role === 'hina' && meta) {
-        const row = document.createElement('div');
-        row.className = 'meta-row';
-        row.innerHTML = `<span>${meta.backend || 'hina'}</span>`;
-        if (meta.evolved && meta.evolved.length) {
-          row.innerHTML += `<span style="color:#a78bfa;">evolved: ${meta.evolved.join(', ')}</span>`;
-        }
-        const bGood = document.createElement('button');
-        bGood.className = 'mini-btn';
-        bGood.textContent = '👍 Good';
-        bGood.onclick = () => sendFeedback('positive');
-        const bFix = document.createElement('button');
-        bFix.className = 'mini-btn';
-        bFix.textContent = '✏️ Teach Rule';
-        bFix.onclick = () => {
-          const rule = prompt('What rule should H.I.N.A follow from now on?');
-          if (rule) sendFeedback('correction', rule);
-        };
-        row.appendChild(bGood);
-        row.appendChild(bFix);
-        wrap.appendChild(row);
-      }
-      log.appendChild(wrap);
-      log.scrollTop = log.scrollHeight;
+    function toggleMic(where) {
+      const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Rec) { alert('Speech dictation requires Chrome or Edge.'); return; }
+      const rec = new Rec(); rec.lang = 'en-US';
+      rec.onresult = (ev) => {
+        document.getElementById(where === 'hero' ? 'promptHero' : 'promptDock').value = ev.results[0][0].transcript;
+      };
+      rec.start();
     }
 
-    async function refreshStats() {
-      const res = await fetch('/api/stats');
+    /* Library & Upgrade Views */
+    async function loadLibrary() {
+      const res = await fetch('/api/library');
       const data = await res.json();
-      const s = data.model_stats || {};
-      const p = data.preferences || {};
-      const fb = data.feedback || {};
-      document.getElementById('stArch').textContent = `${s.layers || 0}L / ${s.heads || 0}H / ${s.d_model || 0}d`;
-      document.getElementById('stParams').textContent = s.parameters ?? '-';
-      document.getElementById('stVocab').textContent = s.vocab_size ?? '-';
-      document.getElementById('stSteps').textContent = s.training_steps ?? '-';
-      document.getElementById('stLoss').textContent = s.last_loss ?? '-';
-      document.getElementById('stFeedback').textContent = `+${fb.positive || 0} / -${fb.corrections || 0}`;
-      document.getElementById('prefName').value = p.address_user_as || 'there';
-      document.getElementById('prefVerbosity').value = p.verbosity || 'balanced';
-      document.getElementById('prefTone').value = p.tone || 'warm_witty';
-      document.getElementById('safeBadge').textContent = data.safe_mode ? 'Safe Mode On' : 'Shell Unlocked';
-      const rules = data.evolved_rules || [];
-      document.getElementById('rulesList').innerHTML = rules.length ? rules.map(r => `<li>${r}</li>`).join('') : '<li>None yet.</li>';
+      const grid = document.getElementById('libraryGrid');
+      grid.innerHTML = (data.items || []).map(it => `
+        <div class="lib-card">
+          <a href="${it.url}" target="_blank"><img src="${it.url}" alt="Creation" /></a>
+          <div style="padding:10px;font-size:12px;color:var(--muted);">${it.prompt || 'Generated artwork'}</div>
+        </div>
+      `).join('') || '<div style="color:var(--muted);">No generated images yet. Try "Create an image" in Chat!</div>';
     }
 
-    async function sendChat(e) {
-      e.preventDefault();
-      const inp = document.getElementById('promptInput');
-      const text = inp.value.trim();
-      if (!text) return;
-      inp.value = '';
-      appendMessage('user', text);
-      const model = document.getElementById('modelSelect').value;
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: text, model })
+    async function loadUpgradeView() {
+      const res = await fetch('/api/plans');
+      const data = await res.json();
+      document.getElementById('plansCards').innerHTML = (data.plans || []).map(p => `
+        <div class="panel-card">
+          <div style="font-weight:700;font-size:14px;">${p.name}</div>
+          <div style="font-size:12.5px;color:var(--muted);margin:4px 0 10px;">${p.price} · ${p.rpm_limit} RPM</div>
+          <div style="font-size:12px;line-height:1.6;">${(p.features||[]).map(f=>'• '+f).join('<br>')}</div>
+        </div>
+      `).join('');
+      const org = window.location.origin;
+      document.getElementById('apiSnippets').textContent =
+`from openai import OpenAI
+client = OpenAI(base_url="${org}/v1", api_key="ds-hina-YOUR_KEY")
+print(client.chat.completions.create(model="hina-pro", messages=[{"role":"user","content":"Build a Python CLI tool"}]).choices[0].message.content)
+
+# Generate Image API:
+curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H "Content-Type: application/json" -d '{"prompt":"cyberpunk glass studio"}'`;
+    }
+
+    async function mintTrialKey() {
+      const res = await fetch('/api/keys/trial', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label: document.getElementById('trialName').value || 'Studio Trial', customer_email: document.getElementById('trialMail').value })
       });
       const data = await res.json();
-      appendMessage('hina', data.reply, data);
-      speakBrowser(data.reply);
-      refreshStats();
+      if (!res.ok) { alert(data.error || 'Failed'); return; }
+      document.getElementById('trialKeyCode').textContent = data.api_key;
+      document.getElementById('trialOut').style.display = 'block';
     }
 
-    async function sendFeedback(kind, rule) {
-      const res = await fetch('/api/feedback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind, rule: rule || '' })
-      });
-      const data = await res.json();
-      appendMessage('hina', data.reply, data);
-      refreshStats();
-    }
-
-    async function triggerEvolve() {
-      const res = await fetch('/api/evolve', { method: 'POST' });
-      const data = await res.json();
-      appendMessage('hina', data.reply, data);
-      refreshStats();
-    }
-
-    async function savePreferences() {
-      const res = await fetch('/api/preferences', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          address_user_as: document.getElementById('prefName').value,
-          verbosity: document.getElementById('prefVerbosity').value,
-          tone: document.getElementById('prefTone').value
-        })
-      });
-      const data = await res.json();
-      appendMessage('hina', data.reply, data);
-      refreshStats();
-    }
-
-    async function loadKeys() {
+    async function loadAdminKeys() {
       const res = await fetch('/api/keys', { headers: adminHeaders() });
       const data = await res.json();
       if (!res.ok) { alert(data.error || 'Admin key required'); return; }
-      const tbody = document.getElementById('keysTable');
-      tbody.innerHTML = (data.keys || []).map(k => {
-        const qReq = k.quota_requests > 0 ? k.quota_requests : '∞';
-        const qTok = k.quota_tokens > 0 ? k.quota_tokens : '∞';
-        const exp = k.expires_at ? k.expires_at.slice(0, 10) : 'Never';
-        return `
+      document.getElementById('adminKeysTbody').innerHTML = (data.keys || []).map(k => `
         <tr>
-          <td><code>${k.id}</code><br><span style="color:var(--muted);font-size:10px;">${k.tenant_id || ''}</span></td>
-          <td><code>${k.prefix}</code></td>
-          <td>${k.label}<br><span style="color:var(--muted);font-size:10px;">${k.customer_email || ''}</span></td>
-          <td>${(k.plan || 'pro').toUpperCase()}</td>
-          <td>${k.requests} / ${qReq}</td>
-          <td>${k.tokens_used || 0} / ${qTok}</td>
-          <td>${exp}</td>
-          <td style="color:${k.revoked ? 'var(--bad)' : 'var(--ok)'}">${k.revoked ? 'Revoked' : 'Active'}</td>
-          <td>${k.revoked ? '-' : `<button class="mini-btn" onclick="topupKey('${k.id}')">+1k Req</button> <button class="mini-btn" onclick="revokeApiKey('${k.id}')">Revoke</button>`}</td>
-        </tr>`;
-      }).join('');
-      const origin = window.location.origin;
-      document.getElementById('curlExample').textContent =
-`curl ${origin}/v1/chat/completions \\
-  -H "Authorization: Bearer ds-hina-YOUR_KEY" \\
-  -H "Content-Type: application/json" \\
-  -d '{"model":"hina-v3","stream":true,"messages":[{"role":"user","content":"Who are you?"}]}'`;
+          <td><code>${k.prefix}</code></td><td>${k.label}</td><td>${k.plan}</td>
+          <td>${k.requests}/${k.quota_requests||'∞'}</td>
+          <td style="color:${k.revoked?'var(--bad)':'var(--ok)'}">${k.revoked?'Revoked':'Active'}</td>
+          <td>${k.revoked?'-':`<button class="mini-act" onclick="revokeKey('${k.id}')">Revoke</button>`}</td>
+        </tr>
+      `).join('');
     }
-
-    async function createApiKey() {
-      const res = await fetch('/api/keys', {
-        method: 'POST',
-        headers: adminHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-          label: document.getElementById('keyLabel').value.trim() || 'Customer App',
-          customer_email: document.getElementById('keyEmail').value.trim(),
-          plan: document.getElementById('keyPlan').value
-        })
-      });
+    async function adminCreateKey() {
+      const lbl = prompt('Customer Label:') || 'Pro Buyer';
+      const res = await fetch('/api/keys', { method: 'POST', headers: adminHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ label: lbl, plan: 'pro' }) });
       const data = await res.json();
-      if (!res.ok) { alert(data.error || 'Admin key required'); return; }
-      if (data.api_key) {
-        document.getElementById('newKeyValue').textContent = data.api_key;
-        document.getElementById('newKeyBanner').style.display = 'block';
-      }
-      loadKeys();
+      if (!res.ok) { alert(data.error || 'Admin auth required'); return; }
+      const out = document.getElementById('adminKeyOut');
+      out.textContent = 'Created key (save once): ' + data.api_key;
+      out.style.display = 'block';
+      loadAdminKeys();
     }
-
-    async function topupKey(id) {
-      await fetch('/api/keys/topup', {
-        method: 'POST',
-        headers: adminHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ id, extra_requests: 1000, extra_tokens: 100000, extend_days: 30 })
-      });
-      loadKeys();
-    }
-
-    async function revokeApiKey(id) {
+    async function revokeKey(id) {
       await fetch('/api/keys?id=' + encodeURIComponent(id), { method: 'DELETE', headers: adminHeaders() });
-      loadKeys();
+      loadAdminKeys();
     }
 
-    async function loadPolicy() {
+    /* Auth Modal */
+    function openAccountOrAuth() {
+      if (STATE.user) openSettings('account');
+      else openAuthModal('signup');
+    }
+    function openAuthModal(mode = 'signup') {
+      STATE.authMode = mode;
+      document.getElementById('authTitle').textContent = mode === 'signup' ? 'Create H.I.N.A Account (Gmail / Email)' : 'Sign in to H.I.N.A';
+      document.getElementById('authNameWrap').style.display = mode === 'signup' ? 'block' : 'none';
+      document.getElementById('authSwitchTxt').textContent = mode === 'signup' ? 'Already have an account?' : "Don't have an account?";
+      document.getElementById('authSwitchLink').textContent = mode === 'signup' ? 'Sign in' : 'Sign up with Gmail';
+      document.getElementById('authErr').style.display = 'none';
+      document.getElementById('authBackdrop').classList.add('open');
+    }
+    function closeAuthModal() { document.getElementById('authBackdrop').classList.remove('open'); }
+    function toggleAuthMode(e) { e.preventDefault(); openAuthModal(STATE.authMode === 'signup' ? 'login' : 'signup'); }
+
+    async function submitAuth() {
+      const ep = STATE.authMode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
+      const payload = {
+        name: document.getElementById('authName').value.trim(),
+        email: document.getElementById('authEmail').value.trim(),
+        password: document.getElementById('authPass').value,
+      };
+      const res = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const data = await res.json();
+      const err = document.getElementById('authErr');
+      if (!res.ok) { err.textContent = data.error || 'Authentication failed'; err.style.display = 'block'; return; }
+      closeAuthModal();
+      await bootstrap();
+      if (data.api_key) {
+        alert(`Welcome ${data.name}! Your personal API key (save now):\n${data.api_key}`);
+      }
+    }
+    async function googleOAuth() {
+      if (STATE.googleOAuthEnabled) { window.location.href = '/api/auth/google/start'; return; }
+      const err = document.getElementById('authErr');
+      err.textContent = 'Google 1-click button needs GOOGLE_CLIENT_ID in .env — enter your Gmail & password above to sign up immediately!';
+      err.style.display = 'block';
+    }
+    async function signOut() {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      closeSettings();
+      await bootstrap();
+      startNewChat();
+    }
+
+    /* 9-Tab Settings Modal */
+    function openSettings(tab = 'account') {
+      document.getElementById('settingsBackdrop').classList.add('open');
+      switchSettingsTab(tab);
+    }
+    function closeSettings() { document.getElementById('settingsBackdrop').classList.remove('open'); }
+    function filterSettingsTabs(q) {
+      const low = q.toLowerCase();
+      document.querySelectorAll('.set-tab').forEach(b => {
+        b.style.display = (!low || b.textContent.toLowerCase().includes(low)) ? 'flex' : 'none';
+      });
+    }
+    async function saveSettingPatch(patch) {
+      Object.keys(patch).forEach(k => {
+        if (typeof patch[k] === 'object' && !Array.isArray(patch[k])) STATE.settings[k] = { ...(STATE.settings[k] || {}), ...patch[k] };
+        else STATE.settings[k] = patch[k];
+      });
+      applyVisualSettings();
+      if (STATE.user) {
+        await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+      }
+    }
+
+    function switchSettingsTab(tab) {
+      STATE.settingsTab = tab;
+      document.querySelectorAll('.set-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      const body = document.getElementById('settingsBody');
+      const st = STATE.settings || {};
+
+      if (tab === 'account') {
+        const u = STATE.user;
+        body.innerHTML = `
+          <div class="set-hdr"><h2>Account</h2></div>
+          <div class="set-group">
+            ${u ? `
+              <div class="set-row">
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <div class="avatar">${u.name[0].toUpperCase()}</div>
+                  <div><strong>${u.name}</strong><div class="set-sub">${u.email} · Key: <code>${u.api_key_prefix || 'none'}</code></div></div>
+                </div>
+                <button class="btn-dark" onclick="signOut()">Sign Out</button>
+              </div>
+            ` : `
+              <div class="set-row">
+                <div><strong>Guest Session</strong><div class="set-sub">Sign up with Gmail/Email to save chats, bots, and personal API keys.</div></div>
+                <div style="display:flex;gap:8px;">
+                  <button class="btn-dark" onclick="closeSettings();openAuthModal('login')">Sign In</button>
+                  <button class="btn-white" onclick="closeSettings();openAuthModal('signup')">Sign Up</button>
+                </div>
+              </div>
+            `}
+            <div class="set-row"><div>Birth Year</div><input class="field-inp" style="width:90px;padding:5px 8px;" value="${st.account?.birth_year||''}" onchange="saveSettingPatch({account:{birth_year:this.value}})" /></div>
+          </div>
+          <div class="set-group">
+            <div class="set-row"><div>Language</div><select class="sel-dark" onchange="saveSettingPatch({account:{language:this.value}})"><option ${st.account?.language==='English'?'selected':''}>English</option><option ${st.account?.language==='Hindi'?'selected':''}>Hindi</option></select></div>
+            <div class="set-row"><div>Plan: <strong>${(u?.plan||'free').toUpperCase()}</strong></div><button class="btn-white" onclick="closeSettings();openView('upgrade')">Upgrade</button></div>
+          </div>`;
+      } else if (tab === 'appearance') {
+        const ap = st.appearance || {};
+        body.innerHTML = `
+          <div class="set-hdr"><h2>Appearance</h2></div>
+          <div class="set-group">
+            <div class="set-row"><div>Theme</div><select class="sel-dark" onchange="saveSettingPatch({appearance:{theme:this.value}})"><option value="dark" ${ap.theme==='dark'?'selected':''}>Obsidian Dark</option><option value="midnight" ${ap.theme==='midnight'?'selected':''}>Midnight</option></select></div>
+            <div class="set-row"><div>Wrap Long Code Blocks<div class="set-sub">Wrap long lines inside code snippets</div></div><label class="switch"><input type="checkbox" ${ap.wrap_code_blocks!==false?'checked':''} onchange="saveSettingPatch({appearance:{wrap_code_blocks:this.checked}})" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Reduce motion</div><label class="switch"><input type="checkbox" ${ap.reduce_motion?'checked':''} onchange="saveSettingPatch({appearance:{reduce_motion:this.checked}})" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Show suggestions<div class="set-sub">Starter prompts on empty chats</div></div><label class="switch"><input type="checkbox" ${ap.show_suggestions!==false?'checked':''} onchange="saveSettingPatch({appearance:{show_suggestions:this.checked}})" /><span class="slider"></span></label></div>
+          </div>`;
+      } else if (tab === 'behavior') {
+        const bh = st.behavior || {};
+        body.innerHTML = `
+          <div class="set-hdr"><h2>Behavior</h2></div>
+          <div class="set-group">
+            <div class="set-row"><div>Require Ctrl+Enter to Submit</div><label class="switch"><input type="checkbox" ${bh.ctrl_enter_submit?'checked':''} onchange="saveSettingPatch({behavior:{ctrl_enter_submit:this.checked}})" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Auto-Scroll</div><label class="switch"><input type="checkbox" ${bh.auto_scroll!==false?'checked':''} onchange="saveSettingPatch({behavior:{auto_scroll:this.checked}})" /><span class="slider"></span></label></div>
+          </div>
+          <div class="set-group">
+            <div class="set-row"><div>Speak Replies Out Loud (Female Browser TTS)</div><label class="switch"><input type="checkbox" ${STATE.speakOut?'checked':''} onchange="STATE.speakOut=this.checked" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Speed</div><select class="sel-dark" onchange="saveSettingPatch({behavior:{speed:this.value}})"><option ${bh.speed==='Normal'?'selected':''}>Normal</option><option ${bh.speed==='Fast'?'selected':''}>Fast</option><option ${bh.speed==='Slow'?'selected':''}>Slow</option></select></div>
+            <div class="set-row"><div>Personality</div><select class="sel-dark" onchange="saveSettingPatch({behavior:{personality:this.value}})"><option ${bh.personality==='Warm & Witty'?'selected':''}>Warm &amp; Witty</option><option ${bh.personality==='Assistant'?'selected':''}>Assistant</option><option ${bh.personality==='Formal'?'selected':''}>Formal</option><option ${bh.personality==='Playful'?'selected':''}>Playful</option></select></div>
+          </div>`;
+      } else if (tab === 'notifications') {
+        const nf = st.notifications || {};
+        body.innerHTML = `
+          <div class="set-hdr"><h2>Notifications</h2></div>
+          <div class="set-group">
+            <div class="set-row"><div>Browser Notifications<div class="set-sub">Notify when code generation or image renders finish</div></div><label class="switch"><input type="checkbox" ${nf.browser_notifications?'checked':''} onchange="if(this.checked&&'Notification'in window)Notification.requestPermission();saveSettingPatch({notifications:{browser_notifications:this.checked}})" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Product Updates</div><select class="sel-dark" onchange="saveSettingPatch({notifications:{product_updates:this.value==='On'}})"><option ${nf.product_updates!==false?'selected':''}>On</option><option ${nf.product_updates===false?'selected':''}>Off</option></select></div>
+          </div>`;
+      } else if (tab === 'customize') {
+        const cu = st.customize || {};
+        body.innerHTML = `
+          <div class="set-hdr"><h2>Customize H.I.N.A &amp; Company Rules</h2></div>
+          <div class="set-group">
+            <div class="set-row"><div>Nickname (Call me)</div><input class="field-inp" style="width:180px;padding:6px 9px;" value="${cu.nickname||''}" onchange="saveSettingPatch({customize:{nickname:this.value}})" /></div>
+            <div class="set-row"><div>Response Style</div><select class="sel-dark" onchange="saveSettingPatch({customize:{response_style:this.value}})"><option ${cu.response_style==='Default'?'selected':''}>Default</option><option ${cu.response_style==='Concise'?'selected':''}>Concise</option><option ${cu.response_style==='Detailed'?'selected':''}>Detailed</option></select></div>
+          </div>
+          <div><div class="set-sub" style="margin-bottom:6px;">Personal System Instructions</div><textarea class="field-inp" rows="3" onchange="saveSettingPatch({customize:{custom_instructions:this.value}})">${cu.custom_instructions||''}</textarea></div>
+          <div class="set-group">
+            <div class="set-row"><div><strong>Admin Global Company Rules</strong><div class="set-sub">Manage global rules &amp; web lookup via X-Admin-Key</div></div><button class="btn-dark" onclick="loadCompanyPolicyInline()">Load / Edit</button></div>
+            <div id="companyPolBox" style="padding:12px;display:none;"></div>
+          </div>`;
+      } else if (tab === 'apps') {
+        body.innerHTML = `
+          <div class="set-hdr"><h2>Connect Apps</h2></div>
+          <div class="apps-grid">
+            <div class="app-tile"><div><strong>Developer API</strong><div class="set-sub">ds-hina-... OpenAI SDK</div></div><button class="btn-dark" onclick="closeSettings();openView('upgrade')">Manage</button></div>
+            <div class="app-tile"><div><strong>Google Sign-In</strong><div class="set-sub">${STATE.googleOAuthEnabled?'Configured':'Needs GOOGLE_CLIENT_ID'}</div></div><button class="btn-dark" onclick="closeSettings();openAuthModal('signup')">Auth</button></div>
+            <div class="app-tile"><div><strong>GitHub Repo</strong><div class="set-sub">DynamicalStudios-Pvt-Ltd</div></div><a class="btn-dark" style="text-decoration:none;" href="https://github.com/DynamicalStudios-Pvt-Ltd/HINA-AI" target="_blank">Open</a></div>
+            <div class="app-tile"><div><strong>Live Web Search</strong><div class="set-sub">Instant lookup active</div></div><span style="color:var(--ok);font-size:12px;">Active</span></div>
+          </div>`;
+      } else if (tab === 'skills') {
+        const sk = st.skills || [];
+        body.innerHTML = `
+          <div class="set-hdr"><h2>Skills</h2><button class="btn-dark" onclick="addPersonalSkill()">+ New Skill</button></div>
+          <div class="set-group">
+            ${sk.map((s,i) => `<div class="set-row"><div><strong>${s.name}</strong><div class="set-sub">${s.description}</div></div><button class="btn-dark" onclick="closeSettings();quickPrompt('${(s.prompt||s.description).replace(/'/g,"\\'")}')">Run</button></div>`).join('')}
+          </div>`;
+      } else if (tab === 'automations') {
+        const au = st.automations || [];
+        body.innerHTML = `
+          <div class="set-hdr"><h2>Automations</h2><button class="btn-dark" onclick="addAutomation()">+ Custom</button></div>
+          <div class="set-group">
+            ${au.map(a => `<div class="set-row"><div><strong>${a.name}</strong><div class="set-sub">${a.prompt}</div></div><button class="btn-dark" onclick="closeSettings();quickPrompt('${a.prompt.replace(/'/g,"\\'")}')">Run Now</button></div>`).join('')}
+          </div>`;
+      } else if (tab === 'data') {
+        const dc = st.data_controls || {};
+        body.innerHTML = `
+          <div class="set-hdr"><h2>Data Controls</h2></div>
+          <div class="set-group">
+            <div class="set-row"><div>Improve the Model<div class="set-sub">Allow QLoRA feedback training on approved chats</div></div><label class="switch"><input type="checkbox" ${dc.improve_model?'checked':''} onchange="saveSettingPatch({data_controls:{improve_model:this.checked}})" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Personalize With Conversation History<div class="set-sub">Private chats are never stored</div></div><label class="switch"><input type="checkbox" ${dc.personalize_history!==false?'checked':''} onchange="saveSettingPatch({data_controls:{personalize_history:this.checked}})" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Neural Brain Stats<div class="set-sub">Custom Transformer: ${STATE.appStats?.model_stats?.parameters||0} params · Loss: ${STATE.appStats?.model_stats?.last_loss||'-'}</div></div><span style="color:var(--ok);font-size:12px;">${STATE.appStats?.pro_llm_ready?'RTX 3060 Ready':'Native'}</span></div>
+          </div>`;
+      }
+    }
+
+    async function loadCompanyPolicyInline() {
+      const box = document.getElementById('companyPolBox');
+      const key = prompt('Enter X-Admin-Key (leave empty on localhost):', sessionStorage.getItem('hina_admin_key') || '');
+      if (key !== null) saveAdminKey(key);
       const res = await fetch('/api/policy', { headers: adminHeaders() });
       const data = await res.json();
-      if (!res.ok) { alert(data.error || 'Admin key required'); return; }
-      document.getElementById('polPersona').value = data.system_persona || '';
-      document.getElementById('polWeb').checked = !!data.allow_web_search;
-      document.getElementById('polEvolve').checked = !!data.allow_tenant_evolution;
-      const ul = document.getElementById('companyRulesList');
-      ul.innerHTML = (data.company_rules || []).map((r, i) => `
-        <li style="margin-bottom:6px;">${r} <button class="mini-btn" onclick="deleteCompanyRule(${i})">Remove</button></li>
-      `).join('') || '<li>No rules yet.</li>';
-    }
-
-    async function savePolicySettings() {
-      await fetch('/api/policy', {
-        method: 'POST',
-        headers: adminHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-          system_persona: document.getElementById('polPersona').value,
-          allow_web_search: document.getElementById('polWeb').checked,
-          allow_tenant_evolution: document.getElementById('polEvolve').checked
-        })
-      });
-      loadPolicy();
-    }
-
-    async function addCompanyRule() {
-      const txt = document.getElementById('newCompanyRule').value.trim();
-      if (!txt) return;
-      document.getElementById('newCompanyRule').value = '';
-      await fetch('/api/policy', {
-        method: 'POST',
-        headers: adminHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ add_rule: txt })
-      });
-      loadPolicy();
-    }
-
-    async function deleteCompanyRule(idx) {
-      await fetch('/api/policy?index=' + idx, { method: 'DELETE', headers: adminHeaders() });
-      loadPolicy();
-    }
-
-    function copyNewKey() {
-      navigator.clipboard.writeText(document.getElementById('newKeyValue').textContent);
-    }
-
-    async function loadPlans() {
-      const res = await fetch('/api/plans');
-      const data = await res.json();
-      const grid = document.getElementById('plansGrid');
-      grid.innerHTML = (data.plans || []).map(p => `
-        <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;">
-          <strong style="color:#c4b5fd;">${p.name}</strong>
-          <div style="font-size:13px;margin:4px 0 8px;">${p.price} · ${p.rpm_limit} RPM · ${p.quota_requests > 0 ? p.quota_requests + ' req' : 'Unlimited'}</div>
-          <ul class="rules">${(p.features || []).map(f => `<li>${f}</li>`).join('')}</ul>
+      if (!res.ok) { alert(data.error || 'Admin auth required'); return; }
+      box.style.display = 'block';
+      box.innerHTML = `
+        <div style="display:flex;gap:8px;margin-bottom:8px;">
+          <input id="newGlobalRule" class="field-inp" placeholder="Add company rule..." />
+          <button class="btn-white" onclick="addGlobalRule()">Add</button>
         </div>
-      `).join('');
-      const origin = window.location.origin;
-      document.getElementById('sdkSnippet').textContent =
-`# 1) Python OpenAI SDK (Complex Coding / Tasks):
-from openai import OpenAI
-client = OpenAI(base_url="${origin}/v1", api_key="ds-hina-YOUR_KEY")
-resp = client.chat.completions.create(
-    model="hina-pro",
-    messages=[{"role": "user", "content": "Write a Python FastAPI CRUD service"}]
-)
-print(resp.choices[0].message.content)
-
-# 2) Image Generation API:
-curl ${origin}/v1/images/generations \\
-  -H "Authorization: Bearer ds-hina-YOUR_KEY" \\
-  -H "Content-Type: application/json" \\
-  -d '{"prompt":"futuristic cyberpunk developer studio, 4k","size":"512x512"}'`;
+        <div style="font-size:12px;color:var(--muted);">${(data.company_rules||[]).map(r=>'• '+r).join('<br>')||'No global rules set.'}</div>`;
+    }
+    async function addGlobalRule() {
+      const val = document.getElementById('newGlobalRule').value.trim();
+      if (!val) return;
+      await fetch('/api/policy', { method: 'POST', headers: adminHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ add_rule: val }) });
+      loadCompanyPolicyInline();
+    }
+    async function addPersonalSkill() {
+      const name = prompt('Skill Name:'); if (!name) return;
+      const p = prompt('Prompt template for this skill:'); if (!p) return;
+      const sk = [...(STATE.settings.skills || []), { id: 'sk_' + Date.now(), name, description: p, prompt: p }];
+      await saveSettingPatch({ skills: sk });
+      switchSettingsTab('skills');
+    }
+    async function addAutomation() {
+      const name = prompt('Automation Name:'); if (!name) return;
+      const p = prompt('Prompt to run:'); if (!p) return;
+      const au = [...(STATE.settings.automations || []), { id: 'au_' + Date.now(), name, prompt: p, enabled: true }];
+      await saveSettingPatch({ automations: au });
+      switchSettingsTab('automations');
     }
 
-    async function createTrialKey() {
-      const res = await fetch('/api/keys/trial', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          label: document.getElementById('trialLabel').value.trim() || 'GitHub Tester',
-          customer_email: document.getElementById('trialEmail').value.trim()
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) { alert(data.error || 'Could not create trial key'); return; }
-      if (data.api_key) {
-        document.getElementById('trialKeyValue').textContent = data.api_key;
-        document.getElementById('trialKeyBanner').style.display = 'block';
-      }
-    }
-
-    refreshStats();
-    appendMessage('hina', "Hello! I'm H.I.N.A v3.2 by DynamicalStudios Pvt Ltd. Ask me to write complex code, type '/imagine ...' to generate pictures on RTX 3060, or open 'Try & Buy' for a free API key.", { backend: 'hina-studio' });
+    bootstrap();
   </script>
 </body>
 </html>

@@ -13,17 +13,21 @@ from __future__ import annotations
 import argparse
 import base64
 import hmac
+import http.cookies
 import json
 import os
 import re
 import secrets
 import threading
 import time
+import urllib.parse
+import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
+from hina_auth import DEFAULT_USERS_PATH, HinaAccountManager, default_user_settings
 from hina_jarvis import HinaJarvis, HinaTenantHub, PRO_IMAGE_READY, PRO_LLM_READY, get_shared_pro_engine
 from hina_keys import DEFAULT_KEYS_PATH, HinaKeyManager, PLAN_PRESETS
 from hina_policy import HinaPolicyEngine
@@ -57,11 +61,13 @@ class HinaServerContext:
         admin_secret: Optional[str] = None,
         bind_host: str = "127.0.0.1",
         allow_remote_keys_admin: bool = False,
+        accounts: Optional[HinaAccountManager] = None,
     ) -> None:
         self.policy = policy or jarvis.policy
         self.jarvis = jarvis
         self.keys = keys
         self.tenants = tenants or HinaTenantHub(policy=self.policy)
+        self.accounts = accounts or HinaAccountManager(DEFAULT_USERS_PATH)
         env_sec = os.environ.get("HINA_ADMIN_SECRET", "").strip()
         self.admin_secret = admin_secret if admin_secret is not None else env_sec
         self.bind_host = bind_host
@@ -69,6 +75,7 @@ class HinaServerContext:
         self.allow_trial_keys = os.environ.get("HINA_ALLOW_TRIAL_KEYS", "1").strip() != "0"
         self._trial_lock = threading.Lock()
         self._trial_ips: Dict[str, List[float]] = {}
+        self._oauth_states: Dict[str, float] = {}
         self.studio_html = self._load_studio_html()
 
     @staticmethod
@@ -179,6 +186,24 @@ def make_handler(ctx: HinaServerContext):
                 return True
             return False
 
+        def _session_token(self) -> str:
+            hdr_tok = str(self.headers.get("X-Session-Token", "")).strip()
+            if hdr_tok:
+                return hdr_tok
+            raw_cookie = str(self.headers.get("Cookie", "")).strip()
+            if raw_cookie:
+                c = http.cookies.SimpleCookie()
+                try:
+                    c.load(raw_cookie)
+                    if "hina_session" in c:
+                        return c["hina_session"].value
+                except Exception:
+                    pass
+            return ""
+
+        def _current_user(self) -> Optional[Dict[str, Any]]:
+            return ctx.accounts.get_user_by_session(self._session_token())
+
         def _authorize_v1(self, required_scope: str = "chat") -> Tuple[bool, Optional[Dict[str, Any]]]:
             token = _extract_bearer(self.headers)
             if not token:
@@ -269,6 +294,121 @@ def make_handler(ctx: HinaServerContext):
                 self._send_json(200, out)
                 return
 
+            if path == "/api/auth/me":
+                u = self._current_user()
+                gid = bool(os.environ.get("GOOGLE_CLIENT_ID", "").strip() and os.environ.get("GOOGLE_CLIENT_SECRET", "").strip())
+                self._send_json(200, {
+                    "user": HinaAccountManager._public_user(u) if u else None,
+                    "google_oauth_enabled": gid,
+                    "guest_settings": default_user_settings(),
+                })
+                return
+
+            if path == "/api/auth/google/start":
+                cid = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+                csec = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+                if not cid or not csec:
+                    self._send_json(501, {
+                        "error": "Google 1-Click OAuth is not configured yet (set GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in .env). Use Gmail/Email Sign-Up right in the login modal!"
+                    })
+                    return
+                state = secrets.token_urlsafe(16)
+                ctx._oauth_states[state] = time.time()
+                host_hdr = str(self.headers.get("Host") or "127.0.0.1:8787")
+                proto = "https" if (self.headers.get("X-Forwarded-Proto") == "https" or ".trycloudflare.com" in host_hdr) else "http"
+                redir = f"{proto}://{host_hdr}/api/auth/google/callback"
+                g_url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
+                    "client_id": cid, "redirect_uri": redir, "response_type": "code",
+                    "scope": "openid email profile", "state": state, "prompt": "select_account",
+                })
+                self.send_response(302)
+                self.send_header("Location", g_url)
+                self.end_headers()
+                return
+
+            if path == "/api/auth/google/callback":
+                qs = parse_qs(parsed.query)
+                code = (qs.get("code") or [""])[0]
+                state = (qs.get("state") or [""])[0]
+                if not code or state not in ctx._oauth_states:
+                    self._send_json(400, {"error": "Invalid OAuth state or code"})
+                    return
+                ctx._oauth_states.pop(state, None)
+                cid = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+                csec = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+                host_hdr = str(self.headers.get("Host") or "127.0.0.1:8787")
+                proto = "https" if (self.headers.get("X-Forwarded-Proto") == "https" or ".trycloudflare.com" in host_hdr) else "http"
+                redir = f"{proto}://{host_hdr}/api/auth/google/callback"
+                token_data = urllib.parse.urlencode({
+                    "code": code, "client_id": cid, "client_secret": csec,
+                    "redirect_uri": redir, "grant_type": "authorization_code",
+                }).encode("utf-8")
+                req = urllib.request.Request("https://oauth2.googleapis.com/token", data=token_data, method="POST")
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    tok_json = json.loads(resp.read().decode("utf-8"))
+                ureq = urllib.request.Request(
+                    "https://openidconnect.googleapis.com/v1/userinfo",
+                    headers={"Authorization": f"Bearer {tok_json['access_token']}"},
+                )
+                with urllib.request.urlopen(ureq, timeout=10) as uresp:
+                    prof = json.loads(uresp.read().decode("utf-8"))
+                uinfo = ctx.accounts.upsert_oauth_user(
+                    email=prof["email"],
+                    name=prof.get("name", ""),
+                    provider="google",
+                    key_factory=lambda lbl, em: ctx.keys.create_key(
+                        label=f"User: {lbl}", plan="free", scopes=["chat", "image"],
+                        rpm_limit=15, quota_requests=50, quota_tokens=30_000, expires_days=30, customer_email=em,
+                    ),
+                )
+                self.send_response(302)
+                self.send_header("Set-Cookie", f"hina_session={uinfo['session_token']}; Path=/; HttpOnly; SameSite=Lax")
+                self.send_header("Location", "/")
+                self.end_headers()
+                return
+
+            if path == "/api/chats":
+                u = self._current_user()
+                if not u:
+                    self._send_json(200, {"chats": []})
+                    return
+                qs = parse_qs(parsed.query)
+                cid = (qs.get("id") or [""])[0]
+                if cid:
+                    chat = ctx.accounts.get_chat(u["id"], cid)
+                    self._send_json(200 if chat else 404, {"chat": chat} if chat else {"error": "Chat not found"})
+                else:
+                    self._send_json(200, {"chats": ctx.accounts.list_chats(u["id"])})
+                return
+
+            if path == "/api/bots":
+                u = self._current_user()
+                self._send_json(200, {"bots": list(u.get("bots", [])) if u else []})
+                return
+
+            if path == "/api/projects":
+                u = self._current_user()
+                self._send_json(200, {"projects": list(u.get("projects", [])) if u else []})
+                return
+
+            if path == "/api/settings":
+                u = self._current_user()
+                self._send_json(200, {"settings": u.get("settings", default_user_settings()) if u else default_user_settings()})
+                return
+
+            if path == "/api/library":
+                u = self._current_user()
+                if u:
+                    self._send_json(200, {"items": list(u.get("library", []))})
+                    return
+                items = []
+                if os.path.isdir(GENERATED_DIR):
+                    for fn in sorted(os.listdir(GENERATED_DIR), reverse=True)[:24]:
+                        if fn.endswith(".png"):
+                            items.append({"id": fn, "url": f"/generated/{fn}", "prompt": "Generated Studio Image"})
+                self._send_json(200, {"items": items})
+                return
+
             if path == "/api/keys":
                 if not self._is_local_admin_allowed():
                     self._send_json(403, {"error": "Admin secret (X-Admin-Key) or admin API key required"})
@@ -326,13 +466,124 @@ def make_handler(ctx: HinaServerContext):
                 self._send_json(400, {"error": "Invalid JSON body"})
                 return
 
+            if path == "/api/auth/signup":
+                email = str(body.get("email", "")).strip()
+                password = str(body.get("password", ""))
+                name = str(body.get("name", "")).strip()
+                key_info = None
+                if email:
+                    key_info = ctx.keys.create_key(
+                        label=f"User: {name or email.split('@')[0]}",
+                        plan="free",
+                        scopes=["chat", "image"],
+                        rpm_limit=15,
+                        quota_requests=50,
+                        quota_tokens=30_000,
+                        expires_days=30,
+                        customer_email=email,
+                    )
+                ok, res = ctx.accounts.signup(email=email, password=password, name=name, provider="email", api_key_info=key_info)
+                if not ok:
+                    if key_info:
+                        ctx.keys.revoke_key(key_info["id"])
+                    self._send_json(400, res)
+                    return
+                self._send_json(201, res, extra_headers={"Set-Cookie": f"hina_session={res['session_token']}; Path=/; HttpOnly; SameSite=Lax"})
+                return
+
+            if path == "/api/auth/login":
+                ok, res = ctx.accounts.login(email=str(body.get("email", "")), password=str(body.get("password", "")))
+                if not ok:
+                    self._send_json(401, res)
+                    return
+                self._send_json(200, res, extra_headers={"Set-Cookie": f"hina_session={res['session_token']}; Path=/; HttpOnly; SameSite=Lax"})
+                return
+
+            if path == "/api/auth/logout":
+                ctx.accounts.logout(self._session_token())
+                self._send_json(200, {"logged_out": True}, extra_headers={"Set-Cookie": "hina_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"})
+                return
+
+            if path == "/api/settings":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in to save personal settings across devices."})
+                    return
+                updated = ctx.accounts.update_settings(u["id"], body)
+                tj = ctx.tenants.get_tenant(u["tenant_id"])
+                cust = updated["settings"].get("customize", {})
+                beh = updated["settings"].get("behavior", {})
+                if cust.get("nickname"):
+                    tj.memory.data.setdefault("preferences", {})["address_user_as"] = cust["nickname"]
+                pers_map = {"Warm & Witty": "warm_witty", "Formal": "formal", "Playful": "playful", "Assistant": "warm_witty"}
+                if beh.get("personality") in pers_map:
+                    tj.memory.data.setdefault("preferences", {})["tone"] = pers_map[beh["personality"]]
+                tj.memory.save()
+                self._send_json(200, {"user": updated, "settings": updated["settings"]})
+                return
+
+            if path == "/api/bots":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in to create custom bots."})
+                    return
+                bots = ctx.accounts.manage_collection(u["id"], "bots", "create", body)
+                self._send_json(201, {"bots": bots})
+                return
+
+            if path == "/api/projects":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in to create projects."})
+                    return
+                projects = ctx.accounts.manage_collection(u["id"], "projects", "create", body)
+                self._send_json(201, {"projects": projects})
+                return
+
             if path == "/api/chat":
                 prompt = str(body.get("prompt", "")).strip()
                 if not prompt:
                     self._send_json(400, {"error": "Missing prompt"})
                     return
                 req_model = str(body.get("model", "")).strip() or None
-                res = ctx.jarvis.handle(prompt, speak=False, allow_shell=False, requested_model=req_model)
+                is_private = bool(body.get("private", False))
+                chat_id = str(body.get("chat_id", "")).strip() or None
+                bot_id = str(body.get("bot_id", "")).strip() or None
+                project_id = str(body.get("project_id", "")).strip() or None
+
+                u = self._current_user()
+                runner = ctx.tenants.get_tenant(u["tenant_id"]) if u else ctx.jarvis
+                hist = None
+                effective_prompt = prompt
+                if u:
+                    # Apply custom bot / project context when active
+                    extra_ctx: List[str] = []
+                    if bot_id:
+                        for b in u.get("bots", []):
+                            if b["id"] == bot_id and b.get("system_prompt"):
+                                extra_ctx.append(f"[Bot '{b['name']}': {b['system_prompt']}]")
+                    if project_id:
+                        for p in u.get("projects", []):
+                            if p["id"] == project_id and (p.get("description") or p.get("system_prompt")):
+                                extra_ctx.append(f"[Project '{p['name']}': {p.get('system_prompt') or p.get('description')}]")
+                    cust_inst = (u.get("settings", {}).get("customize", {}).get("custom_instructions") or "").strip()
+                    if cust_inst:
+                        extra_ctx.append(f"[User Instructions: {cust_inst}]")
+                    if extra_ctx and not prompt.startswith("/"):
+                        effective_prompt = "\n".join(extra_ctx) + "\nUser request: " + prompt
+                    if chat_id and not is_private:
+                        existing_chat = ctx.accounts.get_chat(u["id"], chat_id)
+                        if existing_chat:
+                            hist = [{"role": "user" if m["role"] == "user" else "assistant", "content": m["text"]} for m in existing_chat.get("messages", [])[-6:]]
+
+                res = runner.handle(effective_prompt, speak=False, allow_shell=False, conversation_history=hist, requested_model=req_model)
+                res["private"] = is_private
+                if u and not is_private and u.get("settings", {}).get("data_controls", {}).get("personalize_history", True):
+                    saved_chat = ctx.accounts.add_chat_message(
+                        u["id"], chat_id, prompt, res["reply"], meta=res, project_id=project_id, bot_id=bot_id
+                    )
+                    res["chat_id"] = saved_chat["id"]
+                    res["chat_title"] = saved_chat["title"]
                 self._send_json(200, res)
                 return
 
@@ -586,6 +837,22 @@ def make_handler(ctx: HinaServerContext):
         def do_DELETE(self) -> None:
             parsed = urlparse(self.path)
             qs = parse_qs(parsed.query)
+            if parsed.path in ("/api/chats", "/api/bots", "/api/projects"):
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                tid = (qs.get("id") or [""])[0]
+                if parsed.path == "/api/chats":
+                    ok = ctx.accounts.delete_chat(u["id"], tid)
+                    self._send_json(200 if ok else 404, {"deleted": ok, "chats": ctx.accounts.list_chats(u["id"])})
+                elif parsed.path == "/api/bots":
+                    bots = ctx.accounts.manage_collection(u["id"], "bots", "delete", {"id": tid})
+                    self._send_json(200, {"bots": bots})
+                else:
+                    projs = ctx.accounts.manage_collection(u["id"], "projects", "delete", {"id": tid})
+                    self._send_json(200, {"projects": projs})
+                return
             if parsed.path == "/api/policy":
                 if not self._is_local_admin_allowed():
                     self._send_json(403, {"error": "Admin secret (X-Admin-Key) or admin API key required"})
@@ -615,13 +882,15 @@ def create_server(
     tenants: Optional[HinaTenantHub] = None,
     policy: Optional[HinaPolicyEngine] = None,
     admin_secret: Optional[str] = None,
+    accounts: Optional[HinaAccountManager] = None,
 ) -> Tuple[ThreadingHTTPServer, HinaServerContext]:
     """Create configured HTTP server instance cleanly for production or automated tests."""
     pol = policy or (jarvis.policy if jarvis else HinaPolicyEngine())
     j = jarvis or HinaJarvis(enable_voice=False, safe_mode=True, start_daemon=False, policy=pol)
     k = keys or HinaKeyManager(DEFAULT_KEYS_PATH)
     t = tenants or HinaTenantHub(policy=pol)
-    ctx = HinaServerContext(jarvis=j, keys=k, tenants=t, policy=pol, admin_secret=admin_secret, bind_host=host)
+    acc = accounts or HinaAccountManager(DEFAULT_USERS_PATH)
+    ctx = HinaServerContext(jarvis=j, keys=k, tenants=t, policy=pol, admin_secret=admin_secret, bind_host=host, accounts=acc)
     srv = ThreadingHTTPServer((host, port), make_handler(ctx))
     return srv, ctx
 

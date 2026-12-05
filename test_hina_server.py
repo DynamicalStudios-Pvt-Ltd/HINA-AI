@@ -11,6 +11,7 @@ import unittest
 import urllib.error
 import urllib.request
 
+from hina_auth import HinaAccountManager
 from hina_jarvis import HinaJarvis, HinaTenantHub
 from hina_keys import HinaKeyManager
 from hina_policy import HinaPolicyEngine
@@ -259,6 +260,116 @@ class TestHinaServerAndKeys(unittest.TestCase):
                     body={"prompt": ""},
                 )
                 self.assertEqual(st_img_bad, 400)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_gmail_signup_login_private_chat_bots_projects_and_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pol = HinaPolicyEngine(os.path.join(tmp, "company_rules.json"))
+            jarvis = HinaJarvis(
+                ckpt_path=os.path.join(tmp, "ckpt.json"),
+                memory_path=os.path.join(tmp, "mem.json"),
+                enable_voice=False,
+                start_daemon=False,
+                safe_mode=True,
+                use_base_ckpt=True,
+                policy=pol,
+            )
+            keys = HinaKeyManager(os.path.join(tmp, "keys.json"))
+            tenants = HinaTenantHub(tenants_root=os.path.join(tmp, "tenants"), use_base_ckpt=True, policy=pol)
+            accounts = HinaAccountManager(os.path.join(tmp, "users.json"))
+            srv, _ = create_server(
+                host="127.0.0.1",
+                port=0,
+                jarvis=jarvis,
+                keys=keys,
+                tenants=tenants,
+                policy=pol,
+                accounts=accounts,
+            )
+            port = srv.server_address[1]
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                # 1. Signup with Gmail
+                st_su, su = _http_json(
+                    base + "/api/auth/signup",
+                    method="POST",
+                    body={"name": "Alex", "email": "alex.dev@gmail.com", "password": "secret123"},
+                )
+                self.assertEqual(st_su, 201)
+                self.assertEqual(su["email"], "alex.dev@gmail.com")
+                self.assertTrue(su["api_key"].startswith("ds-hina-"))
+                sess_hdr = {"X-Session-Token": su["session_token"]}
+
+                # Duplicate signup rejected
+                st_dup, _ = _http_json(
+                    base + "/api/auth/signup",
+                    method="POST",
+                    body={"name": "Alex2", "email": "alex.dev@gmail.com", "password": "secret123"},
+                )
+                self.assertEqual(st_dup, 400)
+
+                # 2. Login check + settings update
+                st_li, li = _http_json(
+                    base + "/api/auth/login",
+                    method="POST",
+                    body={"email": "alex.dev@gmail.com", "password": "secret123"},
+                )
+                self.assertEqual(st_li, 200)
+                sess_hdr = {"X-Session-Token": li["session_token"]}
+
+                st_set, set_res = _http_json(
+                    base + "/api/settings",
+                    method="POST",
+                    headers=sess_hdr,
+                    body={"appearance": {"theme": "midnight"}, "customize": {"nickname": "Founder"}},
+                )
+                self.assertEqual(st_set, 200)
+                self.assertEqual(set_res["settings"]["appearance"]["theme"], "midnight")
+
+                # 3. Create Bot & Project + normal vs private chat persistence
+                st_bot, bot_res = _http_json(
+                    base + "/api/bots",
+                    method="POST",
+                    headers=sess_hdr,
+                    body={"name": "Game Dev Bot", "system_prompt": "Keep answers game-focused."},
+                )
+                self.assertEqual(st_bot, 201)
+                bot_id = bot_res["bots"][0]["id"]
+
+                st_proj, proj_res = _http_json(
+                    base + "/api/projects",
+                    method="POST",
+                    headers=sess_hdr,
+                    body={"name": "Arena Prototype", "system_prompt": "Python backend."},
+                )
+                self.assertEqual(st_proj, 201)
+                proj_id = proj_res["projects"][0]["id"]
+
+                st_c1, c1 = _http_json(
+                    base + "/api/chat",
+                    method="POST",
+                    headers=sess_hdr,
+                    body={"prompt": "who is dynamicalstudios", "model": "hina-v3", "bot_id": bot_id, "project_id": proj_id},
+                )
+                self.assertEqual(st_c1, 200)
+                self.assertTrue(c1.get("chat_id"))
+
+                # Private chat MUST NOT be saved to chats history
+                st_priv, c_priv = _http_json(
+                    base + "/api/chat",
+                    method="POST",
+                    headers=sess_hdr,
+                    body={"prompt": "what time is it", "model": "hina-v3", "private": True},
+                )
+                self.assertEqual(st_priv, 200)
+                self.assertIsNone(c_priv.get("chat_id"))
+
+                st_list, ch_list = _http_json(base + "/api/chats", headers=sess_hdr)
+                self.assertEqual(st_list, 200)
+                self.assertEqual(len(ch_list["chats"]), 1)
             finally:
                 srv.shutdown()
                 srv.server_close()

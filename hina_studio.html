@@ -476,7 +476,19 @@
     }
     .apps-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .app-tile { background: #212124; border: 1px solid var(--border); border-radius: 12px; padding: 11px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .auth-card { width: 100%; max-width: 410px; background: #1a1a1c; border: 1px solid var(--border); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 24px 60px rgba(0,0,0,0.65); }
+    .auth-card { width: 100%; max-width: 420px; background: #1a1a1c; border: 1px solid var(--border); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 24px 60px rgba(0,0,0,0.65); }
+    .auth-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: #121214; padding: 4px; border-radius: 10px; border: 1px solid var(--border); }
+    .auth-tab { background: transparent; border: 0; color: var(--muted); font-size: 12px; font-weight: 500; padding: 6px 4px; border-radius: 7px; cursor: pointer; }
+    .auth-tab.active { background: #26262b; color: #fff; }
+    .mode-wrap { position: relative; }
+    .mode-btn { background: transparent; border: 0; color: var(--text); font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 5px 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; }
+    .mode-btn:hover { background: var(--surface-2); }
+    .mode-pop { position: absolute; right: 0; top: calc(100% + 8px); width: 235px; background: #1e1e21; border: 1px solid var(--border); border-radius: 14px; padding: 6px; box-shadow: 0 16px 42px rgba(0,0,0,0.6); display: none; z-index: 60; }
+    .mode-pop.up { top: auto; bottom: calc(100% + 8px); }
+    .mode-pop.open { display: block; }
+    .mode-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-radius: 9px; font-size: 13px; cursor: pointer; color: #d4d4d8; }
+    .mode-item:hover { background: #2a2a2f; color: #fff; }
+    .mode-foot { margin-top: 6px; padding: 8px 10px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
     th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
     th { color: var(--muted); }
@@ -546,10 +558,20 @@
           <div class="pill-box">
             <button class="icon-btn" title="Quick Skills" onclick="openSettings('skills')">＋</button>
             <input id="promptHero" placeholder="Ask, create images, or build anything..." autocomplete="off" onkeydown="handleKey(event, 'hero')" />
-            <select id="modelHero" onchange="syncModels(this.value)">
-              <option value="hina-pro">Pro ▾</option>
-              <option value="hina-v3">Fast ▾</option>
-            </select>
+            <div class="mode-wrap">
+              <button type="button" class="mode-btn" onclick="toggleModeMenu('hero')"><span id="modeLabelHero">Auto</span> ▾</button>
+              <div id="modePopHero" class="mode-pop">
+                <div class="mode-item" onclick="selectMode('Auto','hina-pro')"><span>Auto</span><span id="chkAutoHero">✓</span></div>
+                <div class="mode-item" onclick="selectMode('Fast','hina-v3')"><span>Fast</span><span id="chkFastHero"></span></div>
+                <div class="mode-item" onclick="selectMode('Build','hina-pro')"><span>Build</span><span id="chkBuildHero"></span></div>
+                <div class="mode-item" onclick="selectMode('Expert','hina-pro')"><span>Expert</span><span id="chkExpertHero"></span></div>
+                <div class="mode-item" onclick="selectMode('Heavy','hina-pro')"><span>Heavy</span><span id="chkHeavyHero"></span></div>
+                <div class="mode-foot">
+                  <div><strong>Pro</strong><div style="color:var(--muted);font-size:10px;">Unlock GPU &amp; API quotas</div></div>
+                  <button type="button" class="btn-white" style="padding:4px 10px;font-size:11px;" onclick="closeModeMenus();openView('upgrade')">Upgrade</button>
+                </div>
+              </div>
+            </div>
             <button class="icon-btn" onclick="toggleMic('hero')" title="Voice Dictation">🎙️</button>
             <button class="send-wave" onclick="submitPrompt('hero')" title="Send">✦</button>
           </div>
@@ -566,10 +588,20 @@
         <div class="pill-box">
           <button class="icon-btn" title="Quick Skills" onclick="openSettings('skills')">＋</button>
           <input id="promptDock" placeholder="Ask, create images, or build anything..." autocomplete="off" onkeydown="handleKey(event, 'dock')" />
-          <select id="modelDock" onchange="syncModels(this.value)">
-            <option value="hina-pro">Pro ▾</option>
-            <option value="hina-v3">Fast ▾</option>
-          </select>
+          <div class="mode-wrap">
+            <button type="button" class="mode-btn" onclick="toggleModeMenu('dock')"><span id="modeLabelDock">Auto</span> ▾</button>
+            <div id="modePopDock" class="mode-pop up">
+              <div class="mode-item" onclick="selectMode('Auto','hina-pro')"><span>Auto</span><span id="chkAutoDock">✓</span></div>
+              <div class="mode-item" onclick="selectMode('Fast','hina-v3')"><span>Fast</span><span id="chkFastDock"></span></div>
+              <div class="mode-item" onclick="selectMode('Build','hina-pro')"><span>Build</span><span id="chkBuildDock"></span></div>
+              <div class="mode-item" onclick="selectMode('Expert','hina-pro')"><span>Expert</span><span id="chkExpertDock"></span></div>
+              <div class="mode-item" onclick="selectMode('Heavy','hina-pro')"><span>Heavy</span><span id="chkHeavyDock"></span></div>
+              <div class="mode-foot">
+                <div><strong>Pro</strong><div style="color:var(--muted);font-size:10px;">Unlock GPU &amp; API quotas</div></div>
+                <button type="button" class="btn-white" style="padding:4px 10px;font-size:11px;" onclick="closeModeMenus();openView('upgrade')">Upgrade</button>
+              </div>
+            </div>
+          </div>
           <button class="icon-btn" onclick="toggleMic('dock')" title="Voice Dictation">🎙️</button>
           <button class="send-wave" onclick="submitPrompt('dock')" title="Send">➤</button>
         </div>
@@ -655,25 +687,48 @@
     </div>
   </div>
 
-  <!-- Gmail / Email Auth Modal -->
+  <!-- Multi-Provider Auth Modal (Email/Gmail, Email OTP, ds-hina API Key, Google, GitHub) -->
   <div id="authBackdrop" class="modal-backdrop" onclick="if(event.target===this) closeAuthModal()">
     <div class="auth-card">
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <h2 id="authTitle" style="margin:0;font-size:18px;">Sign in to H.I.N.A</h2>
         <button class="icon-btn" onclick="closeAuthModal()">✕</button>
       </div>
-      <p style="margin:0;font-size:12.5px;color:var(--muted);">Save your chats, projects, custom bots, personal settings, and your own <code>ds-hina-...</code> API key.</p>
-      <div id="authNameWrap" style="display:none;">
-        <input id="authName" class="field-inp" placeholder="Display Name (e.g. Alex)" />
+      <div class="auth-tabs">
+        <button class="auth-tab active" id="atabPw" onclick="setAuthProviderTab('pw')">Email / Gmail</button>
+        <button class="auth-tab" id="atabOtp" onclick="setAuthProviderTab('otp')">Email Code</button>
+        <button class="auth-tab" id="atabKey" onclick="setAuthProviderTab('apikey')">API Key</button>
       </div>
-      <input id="authEmail" type="email" class="field-inp" placeholder="Gmail or Email (e.g. name@gmail.com)" />
-      <input id="authPass" type="password" class="field-inp" placeholder="Password (min 6 chars)" />
+
+      <div id="authPanePw" style="display:flex;flex-direction:column;gap:9px;">
+        <div id="authNameWrap"><input id="authName" class="field-inp" placeholder="Display Name (e.g. Alex)" /></div>
+        <input id="authEmail" type="email" class="field-inp" placeholder="Gmail or Email (e.g. name@gmail.com)" />
+        <input id="authPass" type="password" class="field-inp" placeholder="Password (min 6 chars)" />
+        <button class="btn-white" style="padding:10px;" onclick="submitAuth()">Continue</button>
+        <div style="text-align:center;font-size:12px;color:var(--muted);">
+          <span id="authSwitchTxt">Already have an account?</span>
+          <a href="#" style="color:#fff;" onclick="toggleAuthMode(event)" id="authSwitchLink">Sign in</a>
+        </div>
+      </div>
+
+      <div id="authPaneOtp" style="display:none;flex-direction:column;gap:9px;">
+        <input id="otpEmail" type="email" class="field-inp" placeholder="Enter your Gmail or Email" />
+        <div style="display:flex;gap:8px;">
+          <input id="otpCode" class="field-inp" placeholder="6-digit code" />
+          <button class="btn-dark" onclick="requestEmailOtp()">Send Code</button>
+        </div>
+        <button class="btn-white" style="padding:10px;" onclick="verifyEmailOtp()">Verify &amp; Sign In</button>
+      </div>
+
+      <div id="authPaneKey" style="display:none;flex-direction:column;gap:9px;">
+        <input id="loginApiKey" class="field-inp" placeholder="Paste your ds-hina-... API key" />
+        <button class="btn-white" style="padding:10px;" onclick="submitApiKeyLogin()">Sign In with API Key</button>
+      </div>
+
       <div id="authErr" style="display:none;color:#f87171;font-size:12px;"></div>
-      <button class="btn-white" style="padding:10px;" onclick="submitAuth()">Continue</button>
-      <button class="btn-dark" style="padding:9px;" onclick="googleOAuth()">G &nbsp;Continue with Google</button>
-      <div style="text-align:center;font-size:12px;color:var(--muted);">
-        <span id="authSwitchTxt">Don't have an account?</span>
-        <a href="#" style="color:#fff;" onclick="toggleAuthMode(event)" id="authSwitchLink">Sign up with Gmail</a>
+      <div style="border-top:1px solid var(--border);padding-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button class="btn-dark" style="padding:9px;" onclick="googleOAuth()">G &nbsp;Google</button>
+        <button class="btn-dark" style="padding:9px;" onclick="githubOAuth()">⌥ &nbsp;GitHub</button>
       </div>
     </div>
   </div>
@@ -682,6 +737,8 @@
     const STATE = {
       user: null,
       googleOAuthEnabled: false,
+      githubOAuthEnabled: false,
+      smtpOtpEnabled: false,
       settings: null,
       chats: [],
       bots: [],
@@ -691,10 +748,37 @@
       activeProjectId: null,
       privateMode: false,
       model: 'hina-pro',
+      modeName: 'Auto',
       authMode: 'signup',
       settingsTab: 'account',
       appStats: {},
     };
+
+    function toggleModeMenu(where) {
+      const pop = document.getElementById(where === 'hero' ? 'modePopHero' : 'modePopDock');
+      const wasOpen = pop.classList.contains('open');
+      closeModeMenus();
+      if (!wasOpen) pop.classList.add('open');
+    }
+    function closeModeMenus() {
+      document.getElementById('modePopHero')?.classList.remove('open');
+      document.getElementById('modePopDock')?.classList.remove('open');
+    }
+    function selectMode(name, modelId) {
+      STATE.modeName = name;
+      STATE.model = modelId;
+      document.getElementById('modeLabelHero').textContent = name;
+      document.getElementById('modeLabelDock').textContent = name;
+      ['Auto','Fast','Build','Expert','Heavy'].forEach(m => {
+        const mark = (m === name) ? '✓' : '';
+        const h = document.getElementById('chk' + m + 'Hero');
+        const d = document.getElementById('chk' + m + 'Dock');
+        if (h) h.textContent = mark;
+        if (d) d.textContent = mark;
+      });
+      closeModeMenus();
+    }
+    document.addEventListener('click', (e) => { if (!e.target.closest('.mode-wrap')) closeModeMenus(); });
 
     function adminHeaders(extra = {}) {
       const k = sessionStorage.getItem('hina_admin_key') || '';
@@ -747,6 +831,8 @@
       STATE.appStats = await stRes.json();
       STATE.user = me.user;
       STATE.googleOAuthEnabled = !!me.google_oauth_enabled;
+      STATE.githubOAuthEnabled = !!me.github_oauth_enabled;
+      STATE.smtpOtpEnabled = !!me.smtp_otp_enabled;
       STATE.settings = (me.user && me.user.settings) ? me.user.settings : me.guest_settings;
       applyVisualSettings();
       renderUserProfile();
@@ -1112,10 +1198,48 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         alert(`Welcome ${data.name}! Your personal API key (save now):\n${data.api_key}`);
       }
     }
+    function setAuthProviderTab(tab) {
+      ['pw','otp','apikey'].forEach(k => {
+        document.getElementById('authPane' + (k === 'pw' ? 'Pw' : (k === 'otp' ? 'Otp' : 'Key'))).style.display = (k === tab) ? 'flex' : 'none';
+      });
+      document.getElementById('atabPw').classList.toggle('active', tab === 'pw');
+      document.getElementById('atabOtp').classList.toggle('active', tab === 'otp');
+      document.getElementById('atabKey').classList.toggle('active', tab === 'apikey');
+      document.getElementById('authErr').style.display = 'none';
+    }
+    async function requestEmailOtp() {
+      const em = document.getElementById('otpEmail').value.trim();
+      const res = await fetch('/api/auth/otp/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: em }) });
+      const d = await res.json();
+      const err = document.getElementById('authErr');
+      err.style.color = res.ok ? '#86efac' : '#f87171';
+      err.textContent = d.message || d.error || 'Done';
+      err.style.display = 'block';
+    }
+    async function verifyEmailOtp() {
+      const res = await fetch('/api/auth/otp/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: document.getElementById('otpEmail').value.trim(), code: document.getElementById('otpCode').value.trim() }) });
+      const d = await res.json();
+      if (!res.ok) { const err = document.getElementById('authErr'); err.style.color='#f87171'; err.textContent = d.error || 'Invalid code'; err.style.display='block'; return; }
+      closeAuthModal(); await bootstrap();
+    }
+    async function submitApiKeyLogin() {
+      const res = await fetch('/api/auth/apikey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: document.getElementById('loginApiKey').value.trim() }) });
+      const d = await res.json();
+      if (!res.ok) { const err = document.getElementById('authErr'); err.style.color='#f87171'; err.textContent = d.error || 'Invalid key'; err.style.display='block'; return; }
+      closeAuthModal(); await bootstrap();
+    }
     async function googleOAuth() {
       if (STATE.googleOAuthEnabled) { window.location.href = '/api/auth/google/start'; return; }
       const err = document.getElementById('authErr');
-      err.textContent = 'Google 1-click button needs GOOGLE_CLIENT_ID in .env — enter your Gmail & password above to sign up immediately!';
+      err.style.color = '#fbbf24';
+      err.textContent = 'Google 1-click button needs GOOGLE_CLIENT_ID in .env — use Email/Gmail, API Key, or Email Code above!';
+      err.style.display = 'block';
+    }
+    async function githubOAuth() {
+      if (STATE.githubOAuthEnabled) { window.location.href = '/api/auth/github/start'; return; }
+      const err = document.getElementById('authErr');
+      err.style.color = '#fbbf24';
+      err.textContent = 'GitHub 1-click button needs GITHUB_CLIENT_ID in .env — use Email/Gmail or API Key above!';
       err.style.display = 'block';
     }
     async function signOut() {

@@ -298,9 +298,12 @@ def make_handler(ctx: HinaServerContext):
             if path == "/api/auth/me":
                 u = self._current_user()
                 gid = bool(os.environ.get("GOOGLE_CLIENT_ID", "").strip() and os.environ.get("GOOGLE_CLIENT_SECRET", "").strip())
+                ghid = bool(os.environ.get("GITHUB_CLIENT_ID", "").strip() and os.environ.get("GITHUB_CLIENT_SECRET", "").strip())
                 self._send_json(200, {
                     "user": HinaAccountManager._public_user(u) if u else None,
                     "google_oauth_enabled": gid,
+                    "github_oauth_enabled": ghid,
+                    "smtp_otp_enabled": HinaAccountManager.smtp_configured(),
                     "guest_settings": default_user_settings(),
                 })
                 return
@@ -359,6 +362,71 @@ def make_handler(ctx: HinaServerContext):
                     provider="google",
                     key_factory=lambda lbl, em: ctx.keys.create_key(
                         label=f"User: {lbl}", plan="free", scopes=["chat", "image"],
+                        rpm_limit=15, quota_requests=50, quota_tokens=30_000, expires_days=30, customer_email=em,
+                    ),
+                )
+                self.send_response(302)
+                self.send_header("Set-Cookie", f"hina_session={uinfo['session_token']}; Path=/; HttpOnly; SameSite=Lax")
+                self.send_header("Location", "/")
+                self.end_headers()
+                return
+
+            if path == "/api/auth/github/start":
+                cid = os.environ.get("GITHUB_CLIENT_ID", "").strip()
+                csec = os.environ.get("GITHUB_CLIENT_SECRET", "").strip()
+                if not cid or not csec:
+                    self._send_json(501, {"error": "GitHub OAuth requires GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET in .env."})
+                    return
+                state = secrets.token_urlsafe(16)
+                ctx._oauth_states[state] = time.time()
+                host_hdr = str(self.headers.get("Host") or "127.0.0.1:8787")
+                proto = "https" if (self.headers.get("X-Forwarded-Proto") == "https" or ".trycloudflare.com" in host_hdr) else "http"
+                redir = f"{proto}://{host_hdr}/api/auth/github/callback"
+                gh_url = "https://github.com/login/oauth/authorize?" + urllib.parse.urlencode({
+                    "client_id": cid, "redirect_uri": redir, "scope": "read:user user:email", "state": state,
+                })
+                self.send_response(302)
+                self.send_header("Location", gh_url)
+                self.end_headers()
+                return
+
+            if path == "/api/auth/github/callback":
+                qs = parse_qs(parsed.query)
+                code = (qs.get("code") or [""])[0]
+                state = (qs.get("state") or [""])[0]
+                if not code or state not in ctx._oauth_states:
+                    self._send_json(400, {"error": "Invalid GitHub OAuth state or code"})
+                    return
+                ctx._oauth_states.pop(state, None)
+                cid = os.environ.get("GITHUB_CLIENT_ID", "").strip()
+                csec = os.environ.get("GITHUB_CLIENT_SECRET", "").strip()
+                tok_req = urllib.request.Request(
+                    "https://github.com/login/oauth/access_token",
+                    data=urllib.parse.urlencode({"client_id": cid, "client_secret": csec, "code": code}).encode("utf-8"),
+                    headers={"Accept": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(tok_req, timeout=10) as resp:
+                    tok_json = json.loads(resp.read().decode("utf-8"))
+                gh_tok = tok_json["access_token"]
+                gh_hdrs = {"Authorization": f"Bearer {gh_tok}", "User-Agent": "DynamicalStudios-HINA/3.3"}
+                with urllib.request.urlopen(urllib.request.Request("https://api.github.com/user", headers=gh_hdrs), timeout=10) as ur:
+                    prof = json.loads(ur.read().decode("utf-8"))
+                gh_email = (prof.get("email") or "").strip()
+                if not gh_email:
+                    try:
+                        with urllib.request.urlopen(urllib.request.Request("https://api.github.com/user/emails", headers=gh_hdrs), timeout=10) as er:
+                            emails = json.loads(er.read().decode("utf-8"))
+                            prim = next((e["email"] for e in emails if e.get("primary")), None) or emails[0]["email"]
+                            gh_email = prim
+                    except Exception:
+                        gh_email = f"{prof.get('login', 'github')}@users.noreply.github.com"
+                uinfo = ctx.accounts.upsert_oauth_user(
+                    email=gh_email,
+                    name=prof.get("name") or prof.get("login") or "GitHub User",
+                    provider="github",
+                    key_factory=lambda lbl, em: ctx.keys.create_key(
+                        label=f"GitHub: {lbl}", plan="free", scopes=["chat", "image"],
                         rpm_limit=15, quota_requests=50, quota_tokens=30_000, expires_days=30, customer_email=em,
                     ),
                 )
@@ -562,6 +630,36 @@ def make_handler(ctx: HinaServerContext):
             if path == "/api/auth/logout":
                 ctx.accounts.logout(self._session_token())
                 self._send_json(200, {"logged_out": True}, extra_headers={"Set-Cookie": "hina_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"})
+                return
+
+            if path == "/api/auth/apikey":
+                raw_k = str(body.get("api_key", "")).strip()
+                ok, rec, msg = ctx.keys.verify_key(raw_k, required_scope="chat", consume=False)
+                if not ok or rec is None:
+                    self._send_json(401, {"error": msg})
+                    return
+                uinfo = ctx.accounts.upsert_apikey_user(rec)
+                self._send_json(200, uinfo, extra_headers={"Set-Cookie": f"hina_session={uinfo['session_token']}; Path=/; HttpOnly; SameSite=Lax"})
+                return
+
+            if path == "/api/auth/otp/request":
+                ok, msg = ctx.accounts.send_otp(str(body.get("email", "")))
+                self._send_json(200 if ok else 400, {"sent": ok, "message": msg} if ok else {"error": msg})
+                return
+
+            if path == "/api/auth/otp/verify":
+                ok, res = ctx.accounts.verify_otp(
+                    email=str(body.get("email", "")),
+                    code=str(body.get("code", "")),
+                    key_factory=lambda lbl, em: ctx.keys.create_key(
+                        label=f"User: {lbl}", plan="free", scopes=["chat", "image"],
+                        rpm_limit=15, quota_requests=50, quota_tokens=30_000, expires_days=30, customer_email=em,
+                    ),
+                )
+                if not ok:
+                    self._send_json(400, res)
+                    return
+                self._send_json(200, res, extra_headers={"Set-Cookie": f"hina_session={res['session_token']}; Path=/; HttpOnly; SameSite=Lax"})
                 return
 
             if path == "/api/settings":

@@ -189,7 +189,7 @@ class HinaKeyManager:
                     self._save_unlocked()
                     return
 
-    def verify_key(self, raw_key: str, required_scope: str = "chat") -> Tuple[bool, Optional[Dict[str, Any]], str]:
+    def verify_key(self, raw_key: str, required_scope: str = "chat", consume: bool = True) -> Tuple[bool, Optional[Dict[str, Any]], str]:
         """Validate bearer key, expiration, quota, scope, and sliding 60-second rate limit."""
         token = (raw_key or "").strip()
         if not token.startswith("ds-hina-"):
@@ -225,17 +225,18 @@ class HinaKeyManager:
             if q_tok > 0 and int(match.get("tokens_used", 0)) >= q_tok:
                 return False, None, f"Token quota exceeded ({q_tok} tokens)"
 
-            rpm = max(1, int(match.get("rpm_limit", 60)))
-            win = self._windows.setdefault(match["id"], deque())
-            while win and now_mono - win[0] > 60.0:
-                win.popleft()
-            if len(win) >= rpm:
-                return False, None, f"Rate limit exceeded ({rpm} req/min)"
-            win.append(now_mono)
+            if consume:
+                rpm = max(1, int(match.get("rpm_limit", 60)))
+                win = self._windows.setdefault(match["id"], deque())
+                while win and now_mono - win[0] > 60.0:
+                    win.popleft()
+                if len(win) >= rpm:
+                    return False, None, f"Rate limit exceeded ({rpm} req/min)"
+                win.append(now_mono)
 
-            match["requests"] = int(match.get("requests", 0)) + 1
-            match["last_used_at"] = now_dt.isoformat(timespec="seconds")
-            self._save_unlocked()
+                match["requests"] = int(match.get("requests", 0)) + 1
+                match["last_used_at"] = now_dt.isoformat(timespec="seconds")
+                self._save_unlocked()
             safe_rec = {k: v for k, v in match.items() if k != "key_hash"}
             return True, safe_rec, "ok"
 

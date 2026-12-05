@@ -16,10 +16,13 @@ import json
 import os
 import re
 import secrets
+import smtplib
+import ssl
 import threading
 import time
 import uuid
 from datetime import datetime
+from email.message import EmailMessage
 from typing import Any, Dict, List, Optional, Tuple
 
 
@@ -96,6 +99,7 @@ class HinaAccountManager:
         self.users: Dict[str, Dict[str, Any]] = {}  # keyed by user_id
         self.sessions: Dict[str, Dict[str, Any]] = {}  # token -> {user_id, created_at}
         self.shared_links: Dict[str, Dict[str, Any]] = {}  # share_id -> snapshot
+        self._otp_codes: Dict[str, Dict[str, Any]] = {}  # email -> {code, exp, attempts}
         self.load()
 
     def load(self) -> None:
@@ -230,6 +234,103 @@ class HinaAccountManager:
             out = self._public_user(u)
             out["session_token"] = tok
             return out
+
+    def upsert_apikey_user(self, key_rec: Dict[str, Any]) -> Dict[str, Any]:
+        """Log into an existing or newly created account bound to a verified ds-hina API key."""
+        kid = str(key_rec.get("id", ""))
+        tid = str(key_rec.get("tenant_id", ""))
+        with self._lock:
+            found = None
+            for u in self.users.values():
+                if (kid and u.get("api_key_id") == kid) or (tid and u.get("tenant_id") == tid):
+                    found = u
+                    break
+            if found is None:
+                uid = f"usr_{secrets.token_hex(5)}"
+                lbl = str(key_rec.get("label") or "API Developer").strip()[:48]
+                em = str(key_rec.get("customer_email") or f"{tid}@api.local").strip().lower()
+                found = {
+                    "id": uid,
+                    "name": lbl,
+                    "email": em,
+                    "provider": "apikey",
+                    "plan": key_rec.get("plan", "pro"),
+                    "tenant_id": tid or f"tenant_{secrets.token_hex(4)}",
+                    "api_key_prefix": key_rec.get("prefix", ""),
+                    "api_key_id": kid,
+                    "salt": "",
+                    "pw_hash": "",
+                    "created_at": datetime.now().isoformat(timespec="seconds"),
+                    "settings": default_user_settings(),
+                    "chats": [],
+                    "projects": [],
+                    "bots": [
+                        {"id": "bot_coder", "name": "H.I.N.A Coder", "system_prompt": "Focus strictly on clean architecture, algorithms, and runnable code."},
+                        {"id": "bot_artist", "name": "H.I.N.A Designer", "system_prompt": "Craft detailed visual prompts and UI/UX critiques for DynamicalStudios."},
+                    ],
+                    "library": [],
+                }
+                self.users[uid] = found
+            tok = secrets.token_urlsafe(32)
+            self.sessions[tok] = {"user_id": found["id"], "created_at": time.time()}
+            self._save_unlocked()
+            out = self._public_user(found)
+            out["session_token"] = tok
+            return out
+
+    @staticmethod
+    def smtp_configured() -> bool:
+        return bool(os.environ.get("SMTP_USER", "").strip() and os.environ.get("SMTP_PASS", "").strip())
+
+    def send_otp(self, email: str, send_fn: Optional[Any] = None) -> Tuple[bool, str]:
+        clean_email = (email or "").strip().lower()
+        if not EMAIL_RE.match(clean_email):
+            return False, "Please enter a valid email address."
+        if send_fn is None and not self.smtp_configured():
+            return False, "Email 6-digit OTP requires SMTP_USER & SMTP_PASS (e.g. Gmail App Password) in .env. Use Email + Password, API Key, or GitHub/Google instead."
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        with self._lock:
+            self._otp_codes[clean_email] = {"code": code, "exp": time.time() + 600.0, "attempts": 0}
+        try:
+            if send_fn is not None:
+                send_fn(clean_email, code)
+            else:
+                host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip() or "smtp.gmail.com"
+                port = int(os.environ.get("SMTP_PORT", "465") or "465")
+                suser = os.environ.get("SMTP_USER", "").strip()
+                spass = os.environ.get("SMTP_PASS", "").strip()
+                msg = EmailMessage()
+                msg["Subject"] = "Your H.I.N.A AI Studio Verification Code"
+                msg["From"] = suser
+                msg["To"] = clean_email
+                msg.set_content(f"Your 6-digit H.I.N.A sign-in code is: {code}\n\nValid for 10 minutes.")
+                ctx_ssl = ssl.create_default_context()
+                with smtplib.SMTP_SSL(host, port, context=ctx_ssl, timeout=10) as srv:
+                    srv.login(suser, spass)
+                    srv.send_message(msg)
+            return True, f"Sent a 6-digit login code to {clean_email}."
+        except Exception as exc:
+            return False, f"Could not send email OTP: {exc}"
+
+    def verify_otp(self, email: str, code: str, key_factory: Optional[Any] = None) -> Tuple[bool, Dict[str, Any]]:
+        clean_email = (email or "").strip().lower()
+        clean_code = (code or "").strip()
+        with self._lock:
+            rec = self._otp_codes.get(clean_email)
+            if not rec:
+                return False, {"error": "No active code for this email. Request a new code first."}
+            if time.time() > rec["exp"]:
+                self._otp_codes.pop(clean_email, None)
+                return False, {"error": "Verification code expired. Please request a new one."}
+            rec["attempts"] += 1
+            if rec["attempts"] > 5:
+                self._otp_codes.pop(clean_email, None)
+                return False, {"error": "Too many failed attempts. Request a new code."}
+            if not hmac.compare_digest(clean_code, rec["code"]):
+                return False, {"error": "Invalid 6-digit verification code."}
+            self._otp_codes.pop(clean_email, None)
+            uinfo = self.upsert_oauth_user(clean_email, clean_email.split("@", 1)[0], provider="email_otp", key_factory=key_factory)
+            return True, uinfo
 
     def get_user_by_session(self, token: str) -> Optional[Dict[str, Any]]:
         tok = (token or "").strip()

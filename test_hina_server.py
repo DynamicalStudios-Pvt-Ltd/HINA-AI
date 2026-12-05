@@ -416,6 +416,25 @@ class TestHinaServerAndKeys(unittest.TestCase):
                     self.assertTrue(os.path.exists(info["path"]))
                     extracted = read_document(info["path"])
                     self.assertGreater(len(extracted), 5)
+
+                # 7. Sign-in with ds-hina API Key (must NOT consume request quota), Email OTP, and GitHub OAuth gate
+                api_mk = keys.create_key(label="KeyLogin", plan="starter", quota_requests=10, customer_email="keydev@gmail.com")
+                st_ak, ak_res = _http_json(base + "/api/auth/apikey", method="POST", body={"api_key": api_mk["api_key"]})
+                self.assertEqual(st_ak, 200)
+                self.assertEqual(ak_res["email"], "keydev@gmail.com")
+                # Confirm quota requests wasn't incremented by login
+                key_meta = next(k for k in keys.list_keys() if k["id"] == api_mk["id"])
+                self.assertEqual(key_meta["requests"], 0)
+
+                sent_codes = {}
+                ok_otp, _ = accounts.send_otp("otpuser@gmail.com", send_fn=lambda em, cd: sent_codes.setdefault(em, cd))
+                self.assertTrue(ok_otp)
+                st_ov, ov = _http_json(base + "/api/auth/otp/verify", method="POST", body={"email": "otpuser@gmail.com", "code": sent_codes["otpuser@gmail.com"]})
+                self.assertEqual(st_ov, 200)
+                self.assertEqual(ov["email"], "otpuser@gmail.com")
+
+                st_gh, _ = _http_json(base + "/api/auth/github/start")
+                self.assertEqual(st_gh, 501)
             finally:
                 srv.shutdown()
                 srv.server_close()

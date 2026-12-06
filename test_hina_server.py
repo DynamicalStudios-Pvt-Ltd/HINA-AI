@@ -472,11 +472,15 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 base = f"http://127.0.0.1:{port}"
                 adm = {"X-Admin-Key": "admin-sec-999"}
 
-                # Legal & SEO pages
+                # Legal, SEO & 3D VRM Avatar asset route (with traversal guard)
                 for route, needle in (("/terms", "Terms of Service"), ("/privacy", "Privacy Policy"), ("/cookies", "Cookie Policy"), ("/robots.txt", "Allow: /")):
                     with urllib.request.urlopen(base + route, timeout=5) as r:
                         self.assertEqual(r.status, 200)
                         self.assertIn(needle, r.read().decode("utf-8"))
+                self.assertEqual(_http_json(base + "/assets/..%2F.env")[0], 400)
+                with urllib.request.urlopen(base + "/assets/hina.vrm", timeout=10) as vr:
+                    self.assertEqual(vr.status, 200)
+                    self.assertEqual(vr.read(4), b"glTF")
 
                 # Guest daily limit blocks 3rd unauthenticated chat with 429
                 self.assertEqual(_http_json(base + "/api/chat", method="POST", body={"prompt": "hi", "model": "hina-v3"})[0], 200)
@@ -496,6 +500,12 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 st_chat, chat_res = _http_json(base + "/api/chat", method="POST", headers=sess_hdr, body={"prompt": "hello hina", "model": "hina-v3"})
                 self.assertEqual(st_chat, 200)
                 self.assertEqual(chat_res["usage"]["requests"], 1)
+                self.assertIn(chat_res.get("emotion"), ("happy", "teasing", "pout", "surprised", "focused", "relaxed"))
+
+                st_thought, thought_res = _http_json(base + "/api/hina/thought?idle=120", headers=sess_hdr)
+                self.assertEqual(st_thought, 200)
+                self.assertIn("Sam", thought_res["thought"])
+                self.assertIn(thought_res["emotion"], ("happy", "teasing", "pout", "surprised", "focused", "relaxed"))
 
                 st_me, me = _http_json(base + "/api/auth/me", headers=sess_hdr)
                 self.assertEqual(st_me, 200)

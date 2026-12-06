@@ -8,6 +8,15 @@
   <meta property="og:title" content="H.I.N.A AI Studio — DynamicalStudios Pvt Ltd" />
   <meta property="og:description" content="Chat, code on local GPU, generate images, and build custom AI bots with isolated user accounts and commercial API keys." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%23111'/><text x='50' y='68' text-anchor='middle' font-size='56' fill='%23fff' font-family='sans-serif'>H</text></svg>" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+        "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.2/lib/three-vrm.module.min.js"
+      }
+    }
+  </script>
   <style>
     :root {
       --bg: #141414;
@@ -574,6 +583,93 @@
       box-shadow: -16px 0 44px rgba(0,0,0,0.6);
     }
     .canvas-pane.open { display: flex; }
+    .avatar-dock {
+      position: fixed;
+      right: 18px;
+      top: 58px;
+      width: 340px;
+      height: 460px;
+      max-width: calc(100vw - 32px);
+      max-height: calc(100vh - 84px);
+      background: radial-gradient(circle at 50% 24%, #1e2436 0%, #0d0d11 78%);
+      border: 1px solid #32323a;
+      border-radius: 18px;
+      box-shadow: 0 22px 60px rgba(0,0,0,0.72);
+      z-index: 92;
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .avatar-dock.open { display: flex; }
+    .avatar-dock.expanded { width: 480px; height: 640px; }
+    .avatar-stage { flex: 1; position: relative; min-height: 0; }
+    .avatar-stage canvas { width: 100% !important; height: 100% !important; display: block; outline: none; }
+    .avatar-bar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      background: #121216;
+      border-top: 1px solid var(--border);
+    }
+    .hina-roam-stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 91;
+      pointer-events: none;
+      display: none;
+      overflow: hidden;
+    }
+    .hina-roam-stage.open { display: block; }
+    .hina-roam-stage canvas {
+      position: fixed;
+      inset: 0;
+      width: 100% !important;
+      height: 100% !important;
+      pointer-events: none !important;
+      outline: none;
+    }
+    .hina-speech-bubble {
+      position: fixed;
+      z-index: 93;
+      max-width: 270px;
+      padding: 9px 13px;
+      border-radius: 16px 16px 16px 4px;
+      background: rgba(18, 20, 29, 0.92);
+      border: 1px solid rgba(96, 165, 250, 0.5);
+      color: #f3f4f6;
+      font-size: 12.5px;
+      line-height: 1.42;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(10px);
+      pointer-events: auto;
+      cursor: pointer;
+      display: none;
+      transition: opacity 0.2s ease;
+    }
+    .hina-roam-bar {
+      position: fixed;
+      top: 54px;
+      right: 16px;
+      z-index: 94;
+      display: none;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      padding: 6px 9px;
+      border-radius: 999px;
+      background: rgba(16, 17, 24, 0.88);
+      border: 1px solid #32323e;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(10px);
+      pointer-events: auto;
+      font-size: 12px;
+    }
+    .hina-roam-bar.open { display: flex; }
     @media (max-width: 780px) {
       aside#sidebar { position: fixed; z-index: 40; height: 100vh; }
       .settings-modal { grid-template-columns: 1fr; height: auto; }
@@ -637,6 +733,7 @@
       <div class="top-right">
         <button class="top-pill" id="shareBtn" style="display:none;" onclick="shareActiveChat()">🔗 Share</button>
         <button class="top-pill" onclick="openSettings('account')">🤖 <span id="topBotLabel">H.I.N.A Bot</span></button>
+        <button class="top-pill" id="avatarToggleBtn" onclick="toggleHinaAvatar()">💃 3D H.I.N.A</button>
         <button class="top-pill" id="privateBtn" onclick="togglePrivate()">🕶️ Private</button>
         <button class="icon-btn" title="Settings" onclick="openSettings('appearance')">⚙️</button>
         <span id="topAuthBtns" style="display:inline-flex;gap:6px;align-items:center;">
@@ -995,6 +1092,53 @@
       <button class="icon-btn" onclick="closeCanvas()">✕</button>
     </div>
     <iframe id="canvasFrame" sandbox="allow-scripts" style="flex:1;border:0;background:#fff;"></iframe>
+  </aside>
+
+  <!-- Free-Roam Full-Screen H.I.N.A Overlay (pointer-events:none so UI behind remains clickable) -->
+  <div id="hinaRoamStage" class="hina-roam-stage"></div>
+  <div id="hinaSpeechBubble" class="hina-speech-bubble" onclick="pokeHina()"></div>
+  <div id="hinaRoamBar" class="hina-roam-bar">
+    <span id="hinaRoamStatus" style="color:var(--accent);font-weight:600;padding:0 4px;">🦋 H.I.N.A Roaming</span>
+    <button class="mini-act" onclick="pokeHina()" title="Poke or tease H.I.N.A">👉 Poke</button>
+    <button class="mini-act" id="roamWalkBtn" onclick="toggleHinaRoamWalk()">⏸️ Stay</button>
+    <button class="mini-act" id="roamMindBtn" onclick="toggleHinaMind()">💭 Mind: On</button>
+    <button class="mini-act" onclick="setAvatarMood('teasing')">😏</button>
+    <button class="mini-act" onclick="setAvatarMood('happy')">😊</button>
+    <button class="mini-act" onclick="setAvatarMood('pout')">🥺</button>
+    <button class="mini-act" onclick="setAvatarMode('dock')">🪟 Dock</button>
+    <button class="mini-act" onclick="toggleHinaAvatar()">✕</button>
+  </div>
+
+  <!-- Live 3D H.I.N.A VRM Avatar Stage (Dock Mode) -->
+  <aside id="hinaAvatarDock" class="avatar-dock">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:rgba(16,16,20,0.86);border-bottom:1px solid var(--border);font-size:12px;">
+      <span><strong>H.I.N.A 3D</strong> <span id="avatarSub" style="color:var(--muted);">· VRM 1.0 Live</span></span>
+      <div style="display:flex;gap:4px;">
+        <button class="mini-act" onclick="setAvatarMode('roam')" title="Let H.I.N.A roam whole screen">🦋 Roam</button>
+        <button class="mini-act" onclick="document.getElementById('hinaAvatarDock').classList.toggle('expanded')" title="Expand / Compact">⤢</button>
+        <button class="mini-act" onclick="toggleHinaAvatar()">✕</button>
+      </div>
+    </div>
+    <div class="avatar-stage" id="avatarStageWrap">
+      <div id="avatarLoading" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;font-size:12px;color:var(--muted);padding:16px;text-align:center;">
+        Loading H.I.N.A 3D Model...
+      </div>
+    </div>
+    <div class="avatar-bar">
+      <div style="display:flex;gap:4px;">
+        <button class="mini-act" onclick="setAvatarCamera('face')">Face</button>
+        <button class="mini-act" onclick="setAvatarCamera('upper')">Half</button>
+        <button class="mini-act" onclick="setAvatarCamera('full')">Full</button>
+      </div>
+      <div style="display:flex;gap:4px;">
+        <button class="mini-act" onclick="setAvatarMood('happy')">😊</button>
+        <button class="mini-act" onclick="setAvatarMood('teasing')">😏</button>
+        <button class="mini-act" onclick="setAvatarMood('pout')">🥺</button>
+        <button class="mini-act" onclick="setAvatarMood('surprised')">✨</button>
+        <button class="mini-act" onclick="setAvatarMood('relaxed')">😌</button>
+        <button class="mini-act" onclick="triggerAvatarSpeech(2.5)" title="Speak Lip-Sync">🗣️</button>
+      </div>
+    </div>
   </aside>
 
   <script>
@@ -1493,6 +1637,15 @@
       else if (data.guest_remaining !== undefined) { STATE.guestUsage.remaining = data.guest_remaining; renderUserProfile(); }
       updateContextBadge();
       appendMessage('hina', data.reply || data.error || 'No response.', data, text);
+      if (window._HINA_3D?.loaded) {
+        if (data.emotion) setAvatarMood(data.emotion);
+        const talkSec = Math.min(5.0, Math.max(1.5, (data.reply || '').length / 42));
+        triggerAvatarSpeech(talkSec);
+        if (window._HINA_3D.open && window._HINA_3D.mode === 'roam') {
+          const shortCap = (data.reply || '').replace(/\s+/g, ' ').slice(0, 140);
+          window._HINA_3D.showBubble?.(shortCap + ((data.reply || '').length > 140 ? '...' : ''), talkSec + 2.5);
+        }
+      }
       if (res.status === 402 || (res.status === 429 && !STATE.user)) {
         if (!STATE.user) openAuthModal('signup');
         else openView('upgrade');
@@ -1519,8 +1672,44 @@
       const fem = voices.find(v => /zira|female|aria|jenny/i.test(v.name));
       if (fem) u.voice = fem;
       u.rate = beh.speed === 'Fast' ? 1.2 : (beh.speed === 'Slow' ? 0.9 : 1.0);
+      u.onstart = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = true; };
+      u.onend = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = false; };
+      u.onerror = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = false; };
       speechSynthesis.cancel();
       speechSynthesis.speak(u);
+    }
+
+    function toggleHinaAvatar() {
+      const s3 = window._HINA_3D;
+      if (!s3) return;
+      s3.open = !s3.open;
+      document.getElementById('avatarToggleBtn')?.classList.toggle('on', s3.open);
+      if (s3.open) {
+        s3.setMode?.(s3.mode || 'roam');
+        s3.init?.();
+      } else {
+        document.getElementById('hinaAvatarDock')?.classList.remove('open');
+        document.getElementById('hinaRoamStage')?.classList.remove('open');
+        document.getElementById('hinaRoamBar')?.classList.remove('open');
+        const bub = document.getElementById('hinaSpeechBubble');
+        if (bub) bub.style.display = 'none';
+      }
+    }
+    function setAvatarMode(mode) {
+      const s3 = window._HINA_3D;
+      if (!s3) return;
+      s3.open = true;
+      document.getElementById('avatarToggleBtn')?.classList.add('on');
+      s3.setMode?.(mode);
+      s3.init?.();
+    }
+    function pokeHina() { window._HINA_3D?.poke?.(); }
+    function toggleHinaRoamWalk() { window._HINA_3D?.toggleWalk?.(); }
+    function toggleHinaMind() { window._HINA_3D?.toggleMind?.(); }
+    function setAvatarCamera(preset) { window._HINA_3D?.setCamera?.(preset); }
+    function setAvatarMood(mood) { window._HINA_3D?.setMood?.(mood); }
+    function triggerAvatarSpeech(secs = 2.5) {
+      if (window._HINA_3D) window._HINA_3D.talkUntil = performance.now() + secs * 1000;
     }
 
     function toggleMic(where) {
@@ -2379,6 +2568,421 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
 
     window.addEventListener('focus', () => { bootstrap(); });
     bootstrap();
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+    const state3D = {
+      started: false,
+      loaded: false,
+      open: false,
+      mode: 'roam',
+      roaming: true,
+      autonomousMind: true,
+      vrm: null,
+      ttsActive: false,
+      talkUntil: 0,
+      mood: 'happy',
+      lastUserAt: Date.now(),
+      bubbleUntil: 0,
+      setCamera: null,
+      setMood: null,
+      setMode: null,
+      showBubble: null,
+      poke: null,
+      toggleWalk: null,
+      toggleMind: null,
+      init: null,
+    };
+    window._HINA_3D = state3D;
+
+    ['pointerdown', 'keydown'].forEach((evtName) => {
+      window.addEventListener(evtName, () => { state3D.lastUserAt = Date.now(); }, { passive: true });
+    });
+
+    state3D.showBubble = (msg, secs = 6.0) => {
+      const bub = document.getElementById('hinaSpeechBubble');
+      if (!bub || !msg) return;
+      bub.textContent = msg;
+      bub.style.display = 'block';
+      state3D.bubbleUntil = performance.now() + secs * 1000;
+    };
+
+    state3D.setMode = (mode) => {
+      state3D.mode = (mode === 'dock') ? 'dock' : 'roam';
+      const roamStage = document.getElementById('hinaRoamStage');
+      const roamBar = document.getElementById('hinaRoamBar');
+      const dock = document.getElementById('hinaAvatarDock');
+      const bub = document.getElementById('hinaSpeechBubble');
+      if (state3D.mode === 'roam') {
+        roamStage?.classList.add('open');
+        roamBar?.classList.add('open');
+        dock?.classList.remove('open');
+      } else {
+        roamStage?.classList.remove('open');
+        roamBar?.classList.remove('open');
+        dock?.classList.add('open');
+        if (bub) bub.style.display = 'none';
+      }
+      state3D._applyCanvasHost?.();
+    };
+
+    state3D.init = async function initHinaVRM() {
+      if (state3D.started) return;
+      state3D.started = true;
+      const wrap = document.getElementById('avatarStageWrap');
+      const roamStage = document.getElementById('hinaRoamStage');
+      const loadEl = document.getElementById('avatarLoading');
+      const subEl = document.getElementById('avatarSub');
+
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      } catch (err) {
+        if (loadEl) loadEl.textContent = 'WebGL is unavailable in this browser.';
+        return;
+      }
+
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 30);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.target.set(0, 1.32, 0);
+      controls.enableDamping = true;
+      controls.enablePan = false;
+      controls.minDistance = 0.55;
+      controls.maxDistance = 4.6;
+      controls.update();
+
+      state3D._applyCanvasHost = () => {
+        const host = (state3D.mode === 'roam') ? roamStage : wrap;
+        if (!host) return;
+        if (renderer.domElement.parentNode !== host) host.appendChild(renderer.domElement);
+        const w = (state3D.mode === 'roam') ? window.innerWidth : (wrap.clientWidth || 340);
+        const h = (state3D.mode === 'roam') ? window.innerHeight : (wrap.clientHeight || 400);
+        camera.aspect = Math.max(0.2, w / Math.max(1, h));
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+        controls.enabled = (state3D.mode === 'dock');
+        if (state3D.mode === 'roam') {
+          camera.position.set(0, 0.92, 4.1);
+          controls.target.set(0, 0.78, 0);
+          controls.update();
+        } else {
+          if (state3D.vrm) {
+            state3D.vrm.scene.position.set(0, 0, 0);
+            state3D.vrm.scene.rotation.y = 0;
+          }
+          camera.position.set(0, 1.38, 1.25);
+          controls.target.set(0, 1.32, 0);
+          controls.update();
+        }
+      };
+
+      // Clean 3-point studio lighting
+      scene.add(new THREE.AmbientLight(0xffffff, 0.78));
+      const keyLight = new THREE.DirectionalLight(0xfff6ee, 1.45);
+      keyLight.position.set(1.2, 2.2, 2.4);
+      scene.add(keyLight);
+      const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.85);
+      rimLight.position.set(-1.5, 1.6, -1.6);
+      scene.add(rimLight);
+
+      const lookTarget = new THREE.Object3D();
+      lookTarget.position.set(0, 1.45, 2.0);
+      scene.add(lookTarget);
+
+      window.addEventListener('pointermove', (ev) => {
+        const nx = (ev.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+        const ny = -((ev.clientY / Math.max(1, window.innerHeight)) * 2 - 1);
+        lookTarget.position.set(nx * 0.75, 1.35 + ny * 0.35, 2.2);
+      }, { passive: true });
+
+      window.addEventListener('resize', () => {
+        if (state3D.open && state3D.mode === 'roam') state3D._applyCanvasHost?.();
+      });
+
+      new ResizeObserver(() => {
+        if (state3D.open && state3D.mode === 'dock') state3D._applyCanvasHost?.();
+      }).observe(wrap);
+
+      state3D._applyCanvasHost();
+
+      state3D.setCamera = (preset) => {
+        if (state3D.mode !== 'dock') setAvatarMode('dock');
+        if (preset === 'face') {
+          camera.position.set(0, 1.46, 0.72);
+          controls.target.set(0, 1.43, 0);
+        } else if (preset === 'full') {
+          camera.position.set(0, 0.92, 2.45);
+          controls.target.set(0, 0.88, 0);
+        } else {
+          camera.position.set(0, 1.38, 1.25);
+          controls.target.set(0, 1.32, 0);
+        }
+        controls.update();
+      };
+
+      const MOOD_WEIGHTS = {
+        happy: { happy: 0.9 },
+        teasing: { happy: 0.55, blinkLeft: 0.92, relaxed: 0.25 },
+        pout: { angry: 0.52, sad: 0.48, ou: 0.22 },
+        surprised: { surprised: 0.9 },
+        focused: { relaxed: 0.2, neutral: 0.7 },
+        relaxed: { relaxed: 0.85 },
+        neutral: {},
+      };
+      const MOOD_KEYS = ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'blinkLeft', 'blinkRight', 'neutral'];
+
+      state3D.setMood = (m) => {
+        state3D.mood = m || 'neutral';
+        const em = state3D.vrm?.expressionManager;
+        if (!em) return;
+        MOOD_KEYS.forEach((k) => em.setValue(k, 0));
+        const cfg = MOOD_WEIGHTS[state3D.mood] || {};
+        Object.entries(cfg).forEach(([k, val]) => em.setValue(k, val));
+      };
+
+      let roamX = 0.78;
+      let roamY = -0.22;
+      let targetX = 0.78;
+      let targetY = -0.22;
+      let nextWanderAt = 2.5;
+      let yaw = 0;
+      let waveUntil = 0;
+
+      function pickRoamTarget() {
+        const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * camera.position.z;
+        const maxX = Math.max(0.45, halfH * camera.aspect - 0.36);
+        targetX = (Math.random() * 2 - 1) * maxX;
+        targetY = -0.34 + Math.random() * 0.42;
+      }
+
+      async function askHinaThought(idleSec) {
+        try {
+          const r = await fetch(`/api/hina/thought?idle=${Math.round(idleSec)}`);
+          const d = await r.json();
+          if (d?.thought && state3D.open) {
+            state3D.setMood?.(d.emotion || 'teasing');
+            state3D.showBubble(d.thought, 7.5);
+            triggerAvatarSpeech(Math.min(4.2, Math.max(1.6, d.thought.length / 34)));
+            waveUntil = performance.now() + 1800;
+          }
+        } catch {}
+      }
+
+      state3D.poke = () => {
+        const moods = ['teasing', 'pout', 'happy', 'surprised'];
+        const pick = moods[Math.floor(Math.random() * moods.length)];
+        state3D.setMood?.(pick);
+        waveUntil = performance.now() + 2000;
+        if (state3D.roaming) pickRoamTarget();
+        askHinaThought(0);
+      };
+
+      state3D.toggleWalk = () => {
+        state3D.roaming = !state3D.roaming;
+        const wb = document.getElementById('roamWalkBtn');
+        const st = document.getElementById('hinaRoamStatus');
+        if (wb) wb.textContent = state3D.roaming ? '⏸️ Stay' : '🦋 Walk';
+        if (st) st.textContent = state3D.roaming ? '🦋 H.I.N.A Roaming' : '🧍 H.I.N.A Chilling';
+        if (state3D.roaming) pickRoamTarget();
+      };
+
+      state3D.toggleMind = () => {
+        state3D.autonomousMind = !state3D.autonomousMind;
+        const mb = document.getElementById('roamMindBtn');
+        if (mb) mb.textContent = state3D.autonomousMind ? '💭 Mind: On' : '💭 Mind: Off';
+      };
+
+      setInterval(() => {
+        if (!state3D.open || !state3D.loaded || !state3D.autonomousMind) return;
+        const idleSec = (Date.now() - state3D.lastUserAt) / 1000;
+        if (performance.now() > state3D.bubbleUntil && idleSec >= 18) {
+          askHinaThought(idleSec);
+        }
+      }, 15000);
+
+      const loader = new GLTFLoader();
+      loader.register((parser) => new VRMLoaderPlugin(parser));
+      loader.load(
+        '/assets/hina.vrm',
+        (gltf) => {
+          const vrm = gltf.userData.vrm;
+          VRMUtils.removeUnnecessaryVertices(gltf.scene);
+          VRMUtils.combineSkeletons(gltf.scene);
+          if (vrm.meta?.metaVersion === '0') {
+            VRMUtils.rotateVRM0(vrm);
+          }
+          vrm.scene.traverse((obj) => { obj.frustumCulled = false; });
+          scene.add(vrm.scene);
+          state3D.vrm = vrm;
+          state3D.loaded = true;
+          if (vrm.lookAt) vrm.lookAt.target = lookTarget;
+          state3D.setMood(state3D.mood);
+
+          if (loadEl) loadEl.style.display = 'none';
+          if (subEl) subEl.textContent = '· Free-Roam & Dock Ready';
+          if (state3D.mode === 'roam') {
+            pickRoamTarget();
+            setTimeout(() => { askHinaThought(0); }, 700);
+          }
+        },
+        (xhr) => {
+          if (loadEl && xhr.total) {
+            const pct = Math.round((xhr.loaded / xhr.total) * 100);
+            loadEl.textContent = `Loading H.I.N.A 3D (${pct}%)...`;
+          }
+        },
+        (err) => {
+          if (loadEl) loadEl.textContent = `Could not load HINA.vrm: ${err?.message || err}`;
+        }
+      );
+
+      const clock = new THREE.Clock();
+      const vowels = ['aa', 'ih', 'ou', 'ee', 'oh'];
+      const bubVec = new THREE.Vector3();
+      let nextBlink = 2.5;
+      let blinkTimer = -1;
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.1);
+        const elapsed = clock.elapsedTime;
+        if (state3D.mode === 'dock') controls.update();
+
+        const vrm = state3D.vrm;
+        if (vrm && state3D.open) {
+          const hum = vrm.humanoid;
+          const lua = hum?.getNormalizedBoneNode('leftUpperArm');
+          const rua = hum?.getNormalizedBoneNode('rightUpperArm');
+          const lfa = hum?.getNormalizedBoneNode('leftLowerArm');
+          const rfa = hum?.getNormalizedBoneNode('rightLowerArm');
+          const lul = hum?.getNormalizedBoneNode('leftUpperLeg');
+          const rul = hum?.getNormalizedBoneNode('rightUpperLeg');
+          const lll = hum?.getNormalizedBoneNode('leftLowerLeg');
+          const rll = hum?.getNormalizedBoneNode('rightLowerLeg');
+          const spine = hum?.getNormalizedBoneNode('spine');
+          const head = hum?.getNormalizedBoneNode('head');
+
+          let isWalking = false;
+          if (state3D.mode === 'roam') {
+            if (state3D.roaming && elapsed > nextWanderAt) {
+              pickRoamTarget();
+              nextWanderAt = elapsed + 5.5 + Math.random() * 5.0;
+            }
+            const dx = targetX - roamX;
+            const dy = targetY - roamY;
+            const dist = Math.hypot(dx, dy);
+            if (state3D.roaming && dist > 0.04) {
+              isWalking = true;
+              const step = Math.min(dist, dt * 0.46);
+              roamX += (dx / dist) * step;
+              roamY += (dy / dist) * step;
+              const desiredYaw = Math.max(-0.85, Math.min(0.85, Math.atan2(dx, 0.5)));
+              yaw += (desiredYaw - yaw) * Math.min(1, dt * 5);
+            } else {
+              yaw += (0 - yaw) * Math.min(1, dt * 3.5);
+            }
+            const bounce = isWalking ? Math.abs(Math.sin(elapsed * 6.5)) * 0.032 : Math.sin(elapsed * 1.8) * 0.006;
+            vrm.scene.position.set(roamX, roamY + bounce, 0);
+            vrm.scene.rotation.y = yaw;
+          } else {
+            vrm.scene.position.set(0, 0, 0);
+            vrm.scene.rotation.y = 0;
+          }
+
+          // Expressive stride + wave + studio stance
+          const p = elapsed * 6.5;
+          if (lul && rul && lll && rll) {
+            if (isWalking) {
+              lul.rotation.x = Math.sin(p) * 0.45;
+              rul.rotation.x = -Math.sin(p) * 0.45;
+              lll.rotation.x = Math.max(0, -Math.sin(p + 0.4) * 0.52);
+              rll.rotation.x = Math.max(0, Math.sin(p + 0.4) * 0.52);
+            } else {
+              lul.rotation.x += (0 - lul.rotation.x) * 0.16;
+              rul.rotation.x += (0 - rul.rotation.x) * 0.16;
+              lll.rotation.x += (0 - lll.rotation.x) * 0.16;
+              rll.rotation.x += (0 - rll.rotation.x) * 0.16;
+            }
+          }
+          const waving = performance.now() < waveUntil;
+          if (lua) {
+            lua.rotation.z = -1.22;
+            lua.rotation.x = isWalking ? -Math.sin(p) * 0.34 : 0.08;
+          }
+          if (rua) {
+            if (waving) {
+              rua.rotation.z = 0.25 + Math.sin(elapsed * 9) * 0.24;
+              rua.rotation.x = -0.35;
+            } else {
+              rua.rotation.z = 1.22;
+              rua.rotation.x = isWalking ? Math.sin(p) * 0.34 : 0.08;
+            }
+          }
+          if (lfa) lfa.rotation.z = -0.15;
+          if (rfa) rfa.rotation.z = waving ? 0.42 : 0.15;
+
+          if (spine) spine.rotation.x = Math.sin(elapsed * 1.5) * 0.016;
+          if (head) {
+            head.rotation.y = Math.sin(elapsed * 0.55) * 0.05;
+            head.rotation.z = Math.sin(elapsed * 0.42) * 0.035;
+          }
+
+          const em = vrm.expressionManager;
+          if (em) {
+            if (elapsed > nextBlink && blinkTimer < 0) {
+              blinkTimer = 0;
+              nextBlink = elapsed + 2.6 + Math.random() * 2.8;
+            }
+            if (blinkTimer >= 0) {
+              blinkTimer += dt;
+              const bv = Math.sin((blinkTimer / 0.16) * Math.PI);
+              if (blinkTimer >= 0.16) {
+                em.setValue('blink', 0);
+                blinkTimer = -1;
+              } else {
+                em.setValue('blink', Math.max(0, Math.min(1, bv)));
+              }
+            }
+
+            const speaking = state3D.ttsActive || performance.now() < state3D.talkUntil;
+            vowels.forEach((v) => em.setValue(v, 0));
+            if (speaking) {
+              const vIdx = Math.floor(elapsed * 9) % vowels.length;
+              const amp = 0.35 + 0.45 * Math.abs(Math.sin(elapsed * 16));
+              em.setValue(vowels[vIdx], amp);
+            }
+          }
+          vrm.update(dt);
+
+          // Position floating speech bubble gracefully near H.I.N.A's head
+          const bub = document.getElementById('hinaSpeechBubble');
+          if (bub) {
+            if (state3D.mode === 'roam' && performance.now() < state3D.bubbleUntil) {
+              bubVec.set(vrm.scene.position.x + 0.14, vrm.scene.position.y + 1.54, 0).project(camera);
+              const sx = (bubVec.x * 0.5 + 0.5) * window.innerWidth;
+              const sy = (-bubVec.y * 0.5 + 0.5) * window.innerHeight;
+              bub.style.left = `${Math.max(16, Math.min(window.innerWidth - 286, sx))}px`;
+              bub.style.top = `${Math.max(58, Math.min(window.innerHeight - 130, sy - 64))}px`;
+              bub.style.display = 'block';
+            } else {
+              bub.style.display = 'none';
+            }
+          }
+        }
+        if (state3D.open) renderer.render(scene, camera);
+      }
+      animate();
+    };
   </script>
 </body>
 </html>

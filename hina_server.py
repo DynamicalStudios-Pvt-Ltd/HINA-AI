@@ -62,6 +62,7 @@ PUBLIC_PLANS = [
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STUDIO_HTML_PATH = os.path.join(BASE_DIR, "hina_studio.html")
+ASSETS_DIR = os.path.join(BASE_DIR, "assets")
 
 
 class HinaServerContext:
@@ -448,6 +449,42 @@ def make_handler(ctx: HinaServerContext):
                 })
                 return
 
+            if path.startswith("/assets/"):
+                fname = path[len("/assets/"):]
+                if not re.fullmatch(r"[a-zA-Z0-9_\-]+\.(?:vrm|glb|png|jpg|svg|webp)", fname):
+                    self._send_json(400, {"error": "Invalid asset filename"})
+                    return
+                fpath = os.path.join(ASSETS_DIR, fname)
+                if not os.path.isfile(fpath):
+                    self._send_json(404, {"error": "Asset not found"})
+                    return
+                ext = fname.rsplit(".", 1)[-1].lower()
+                mime_map = {
+                    "vrm": "model/gltf-binary",
+                    "glb": "model/gltf-binary",
+                    "png": "image/png",
+                    "jpg": "image/jpeg",
+                    "svg": "image/svg+xml",
+                    "webp": "image/webp",
+                }
+                fsize = os.path.getsize(fpath)
+                self.send_response(200)
+                self.send_header("Content-Type", mime_map.get(ext, "application/octet-stream"))
+                self.send_header("Content-Length", str(fsize))
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                with open(fpath, "rb") as af:
+                    while True:
+                        chunk = af.read(65536)
+                        if not chunk:
+                            break
+                        try:
+                            self.wfile.write(chunk)
+                        except (BrokenPipeError, ConnectionResetError):
+                            break
+                return
+
             if path.startswith("/generated/"):
                 fname = path[len("/generated/"):]
                 if not re.fullmatch(r"[a-zA-Z0-9_\-]+\.png", fname):
@@ -477,6 +514,18 @@ def make_handler(ctx: HinaServerContext):
                 out["pro_image_ready"] = PRO_IMAGE_READY
                 out["enable_pro"] = ctx.jarvis.enable_pro
                 self._send_json(200, out)
+                return
+
+            if path == "/api/hina/thought":
+                u = self._current_user()
+                runner = ctx.tenants.get_tenant(u["tenant_id"]) if (u and u.get("tenant_id")) else ctx.jarvis
+                q_params = parse_qs(parsed.query)
+                try:
+                    idle_sec = float((q_params.get("idle") or ["0"])[0])
+                except Exception:
+                    idle_sec = 0.0
+                uname = (u.get("name") or "") if u else ""
+                self._send_json(200, runner.autonomous_thought(idle_sec=idle_sec, user_name=uname))
                 return
 
             if path == "/api/auth/me":

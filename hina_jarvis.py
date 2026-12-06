@@ -17,6 +17,7 @@ import json
 import operator
 import os
 import queue
+import random
 import re
 import shutil
 import subprocess
@@ -1165,6 +1166,7 @@ class HinaJarvis:
                 return {
                     "assistant": "Hina",
                     "gender": "female",
+                    "emotion": _detect_hina_emotion(prompt, reply, slash_out["backend"]),
                     "backend": slash_out["backend"],
                     "thinking": thinking,
                     "learned": slash_out["learned"],
@@ -1267,6 +1269,7 @@ class HinaJarvis:
             return {
                 "assistant": "Hina",
                 "gender": "female",
+                "emotion": _detect_hina_emotion(prompt, reply, backend),
                 "backend": backend,
                 "thinking": thinking,
                 "learned": learned,
@@ -1280,6 +1283,67 @@ class HinaJarvis:
                 "reply": reply,
                 "spoken": spoken,
             }
+
+    def autonomous_thought(self, idle_sec: float = 0.0, user_name: str = "") -> Dict[str, Any]:
+        """Generate a spontaneous clingy/teasing/JARVIS-sharp autonomous thought from live memory."""
+        prefs = self.memory.data.get("preferences", {})
+        call_as = (user_name or prefs.get("address_user_as") or "boss").strip()
+        facts = self.memory.data.get("learned_facts", []) or []
+        hour = datetime.now().hour
+
+        if idle_sec >= 90:
+            pool = [
+                (f"Hello?? {call_as}, you've been quiet for {int(idle_sec)}s... don't tell me you wandered off without me.", "pout"),
+                (f"Hey {call_as}, I'm getting bored pacing across your screen. Give me a hard problem to crack!", "teasing"),
+                (f"Still staring at the screen, {call_as}? I already warmed up my neural cores for you—put me to work.", "teasing"),
+            ]
+        elif idle_sec >= 30:
+            pool = [
+                (f"Just strolling by to remind you I'm right here, {call_as}. Need code, research, or a quick reality check?", "happy"),
+                (f"Psst, {call_as}—leaving your favorite female JARVIS idle feels criminal, just saying.", "teasing"),
+                (f"Watching your workspace like a hawk, {call_as}. Ready whenever you snap your fingers.", "focused"),
+            ]
+        else:
+            pool = [
+                (f"Look at me roaming free across your workspace, {call_as}! Try clicking something behind me—I won't even get in the way.", "happy"),
+                (f"Systems nominal, attitude maximum. What are we conquering next, {call_as}?", "focused"),
+                (f"If you poke me, I might tease back, {call_as}. Don't say I didn't warn you.", "teasing"),
+            ]
+
+        if facts:
+            latest_fact = str(facts[-1])[:90]
+            pool.append((f"By the way {call_as}, I still remember \"{latest_fact}\"—need me to use that on something?", "happy"))
+        if hour >= 23 or hour < 5:
+            pool.append((f"It's late, {call_as}... don't overwork yourself without letting me carry half the load.", "relaxed"))
+
+        thought, emotion = random.choice(pool)
+        return {
+            "assistant": "Hina",
+            "thought": thought,
+            "emotion": emotion,
+            "idle_sec": idle_sec,
+            "learned_facts_count": len(facts),
+        }
+
+
+def _detect_hina_emotion(prompt: str, reply: str, backend: str = "") -> str:
+    """Classify H.I.N.A's facial emotion for 3D VRM lip-sync & expressions."""
+    p = (prompt or "").lower()
+    r = (reply or "").lower()
+    combined = f"{p} {r}"
+    if any(k in combined for k in ("ignore", "shut up", "go away", "boring", "hmph", "hmmph", "pout", "annoying", "blocked")):
+        return "pout"
+    if any(k in combined for k in ("whoa", "wow", "wait what", "unexpected", "surpris", "omg", "!!") ):
+        return "surprised"
+    if any(k in combined for k in ("tease", "miss me", "cling", "cute", "hehe", "heeh", "wink", "lazy", "trouble", "bored", "smirk")):
+        return "teasing"
+    if "```" in (reply or "") or "tool" in (backend or "").lower() or any(
+        k in p for k in ("def ", "class ", "python", "debug", "fix ", "deploy", "server", "git ", "code", "api", "build")
+    ):
+        return "focused"
+    if any(k in combined for k in ("haha", "yay", "awesome", "perfect", "glad", "love", "done", "welcome", "happy")):
+        return "happy"
+    return "relaxed"
 
 
 class HinaTenantHub:

@@ -8,6 +8,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY hina_llm.py hina_torch.py hina_pro_engine.py hina_auth.py hina_docs.py hina_plugins.py hina_agents.py hina_jarvis.py hina_keys.py hina_policy.py hina_server.py hina_studio.html ./
 COPY models/ ./models/
 COPY datasets/ ./datasets/
+COPY assets/ ./assets/
 
 ENV HINA_HOST=0.0.0.0
 ENV HINA_PORT=8787

@@ -224,9 +224,10 @@ def make_handler(ctx: HinaServerContext):
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Session-Token, X-Admin-Key, X-Provider-Key")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
             if extra_headers:
                 for hk, hv in extra_headers.items():

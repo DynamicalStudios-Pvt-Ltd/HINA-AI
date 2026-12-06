@@ -547,8 +547,8 @@
       padding: 5px 10px;
       font-size: 12.5px;
     }
-    .apps-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .app-tile { background: #212124; border: 1px solid var(--border); border-radius: 12px; padding: 11px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .apps-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+    .app-tile { background: #212124; border: 1px solid var(--border); border-radius: 12px; padding: 11px; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
     .auth-card { width: 100%; max-width: 420px; background: #1a1a1c; border: 1px solid var(--border); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 24px 60px rgba(0,0,0,0.65); }
     .auth-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: #121214; padding: 4px; border-radius: 10px; border: 1px solid var(--border); }
     .auth-tab { background: transparent; border: 0; color: var(--muted); font-size: 12px; font-weight: 500; padding: 6px 4px; border-radius: 7px; cursor: pointer; }
@@ -1141,13 +1141,13 @@
       <div id="authErr" style="display:none;color:#f87171;font-size:12px;"></div>
       <div style="border-top:1px solid var(--border);padding-top:12px;display:grid;gap:8px;">
         <button class="oauth-official-btn oauth-google-btn" onclick="googleOAuth()">
-          <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-          <span>Continue with Google</span>
+          <img src="/assets/logo_google.svg" width="18" height="18" alt="Google" />
+          <span>Sign in with Google</span>
           <span id="gOAuthTag" style="font-size:10px;color:#5f6368;"></span>
         </button>
         <button class="oauth-official-btn oauth-github-btn" onclick="githubOAuth()">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.11.78-.25.78-.55v-2.1c-3.2.69-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.16 1.18a10.96 10.96 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.79.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
-          <span>Continue with GitHub</span>
+          <img src="/assets/logo_github.svg" width="18" height="18" alt="GitHub" />
+          <span>Sign in with GitHub</span>
           <span id="ghOAuthTag" style="font-size:10px;color:#9ca3af;"></span>
         </button>
       </div>
@@ -1161,14 +1161,14 @@
   <div id="googleOneTapCard" class="onetap-card">
     <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #ececec;padding-bottom:8px;">
       <div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;">
-        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+        <img src="/assets/logo_google.svg" width="18" height="18" alt="Google" />
         <span>Sign in to H.I.N.A with Google</span>
       </div>
       <button onclick="dismissOneTap()" style="background:transparent;border:0;color:#666;cursor:pointer;font-size:15px;">✕</button>
     </div>
     <div style="font-size:12px;color:#555;">Save your chats, bots, personal API keys, and sync preferences across devices.</div>
     <button class="onetap-btn" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:#1f1f1f;border:1px solid #dadce0;" onclick="googleOAuth()">
-      <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+      <img src="/assets/logo_google.svg" width="16" height="16" alt="Google" />
       <span>Continue with Google</span>
     </button>
     <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#555;">
@@ -2202,28 +2202,28 @@
     }
     function brandIconSvg(id) {
       const k = String(id || '').toLowerCase();
-      const map = {
-        google: `<svg width="16" height="16" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`,
-        gmail: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M3 7l9 6 9-6" stroke="#EA4335" stroke-width="2" stroke-linecap="round"/><rect x="3" y="5" width="18" height="14" rx="2" stroke="#4285F4" stroke-width="2"/></svg>`,
-        github: `<svg width="16" height="16" viewBox="0 0 24 24" fill="#fff"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.11.78-.25.78-.55v-2.1c-3.2.69-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.16 1.18a10.96 10.96 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.79.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>`,
-        notion: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="18" height="18" rx="3" fill="#fff"/><path d="M8 17V7l8 10V7" stroke="#111" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-        wiki: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9.5" stroke="#d4d4d8" stroke-width="1.6"/><text x="12" y="16" text-anchor="middle" font-size="11" font-family="Georgia,serif" font-weight="700" fill="#fff">W</text></svg>`,
+      const assetLogos = {
+        google: '/assets/logo_google.svg',
+        gmail: '/assets/logo_gmail.svg',
+        github: '/assets/logo_github.svg',
+        notion: '/assets/logo_notion.svg',
+        wiki: '/assets/logo_wikipedia.svg',
+        gemini: '/assets/logo_gemini.svg',
+        anthropic: '/assets/logo_anthropic.svg',
+        openai: '/assets/logo_openai.svg',
+        grok: '/assets/logo_xai.svg',
+        openrouter: '/assets/logo_openrouter.svg',
+      };
+      if (assetLogos[k]) {
+        return `<span class="brand-ico"><img src="${assetLogos[k]}" width="17" height="17" alt="${k}" style="object-fit:contain;" /></span>`;
+      }
+      const utilIcons = {
         web_search: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>`,
         weather: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="10" cy="10" r="4" fill="#fbbf24"/><path d="M7 18h10a3.5 3.5 0 0 0 0-7 4.5 4.5 0 0 0-8.6-1.2A3 3 0 0 0 7 18z" fill="#93c5fd"/></svg>`,
         webhook: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>`,
         developer_api: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 7l-2 10"/></svg>`,
-        gemini: `<svg width="16" height="16" viewBox="0 0 24 24"><path fill="#60a5fa" d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/></svg>`,
-        anthropic: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f97316" stroke-width="2.1" stroke-linecap="round"><path d="M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9"/></svg>`,
-        openai: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="1.8"><polygon points="12,2 21,7 21,17 12,22 3,17 3,7"/><circle cx="12" cy="12" r="3"/></svg>`,
-        grok: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#e4e4e7" stroke-width="2.2" stroke-linecap="round"><path d="M4 4l16 16M20 4L4 20"/></svg>`,
-        openrouter: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.5 11L16.5 7M7.5 13l9 4"/></svg>`,
-        planner: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="2"><circle cx="12" cy="12" r="9"/><polygon points="15,9 13,14 9,15 11,10" fill="#c084fc"/></svg>`,
-        researcher: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3" stroke-linecap="round"/></svg>`,
-        coder: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round"><polyline points="7 8 3 12 7 16"/><polyline points="17 8 21 12 17 16"/><line x1="14" y1="6" x2="10" y2="18"/></svg>`,
-        docs: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`,
-        reviewer: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2dd4bf" stroke-width="2"><path d="M12 2l8 4v6c0 5.2-3.4 9.7-8 11-4.6-1.3-8-5.8-8-11V6z"/><polyline points="9 12 11 14 15 10"/></svg>`,
       };
-      const inner = map[k] || `<img src="/assets/favicon.svg" alt="${k}" width="16" height="16" style="border-radius:4px;" />`;
+      const inner = utilIcons[k] || `<img src="/assets/favicon.svg" alt="${k}" width="16" height="16" style="border-radius:4px;" />`;
       return `<span class="brand-ico">${inner}</span>`;
     }
 
@@ -2234,10 +2234,7 @@
       const custom = d.custom || [];
       document.getElementById('agBuiltinGrid').innerHTML = builtins.map(a => `
         <div class="app-tile">
-          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-            ${brandIconSvg(a.id)}
-            <div style="min-width:0;"><strong>${a.name}</strong> <span class="set-sub">(${a.role})</span><div class="set-sub">${a.desc}</div></div>
-          </div>
+          <div style="min-width:0;"><strong>${a.name}</strong> <span class="set-sub">(${a.role})</span><div class="set-sub">${a.desc}</div></div>
           <button class="btn-dark" onclick="document.getElementById('agTargetSel').value='${a.id}'">Select</button>
         </div>
       `).join('');
@@ -2250,12 +2247,9 @@
 
       document.getElementById('agCustomList').innerHTML = custom.map(a => `
         <div class="app-tile">
-          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-            ${brandIconSvg(a.type === 'external_openai' ? 'openai' : (a.type === 'webhook' ? 'webhook' : 'coder'))}
-            <div style="min-width:0;">
-              <strong>@${a.name}</strong> <span class="set-sub">· ${a.role} · <code>${a.type}</code> ${a.masked_secret ? `· <code>${a.masked_secret}</code>` : ''}</span>
-              <div class="set-sub">${a.endpoint_url || a.system_prompt || 'Custom specialist'}</div>
-            </div>
+          <div style="min-width:0;">
+            <strong>@${a.name}</strong> <span class="set-sub">· ${a.role} · <code>${a.type}</code> ${a.masked_secret ? `· <code>${a.masked_secret}</code>` : ''}</span>
+            <div class="set-sub">${a.endpoint_url || a.system_prompt || 'Custom specialist'}</div>
           </div>
           <div style="display:flex;gap:6px;">
             <button class="btn-dark" onclick="document.getElementById('agTargetSel').value='${a.id}'">Use</button>

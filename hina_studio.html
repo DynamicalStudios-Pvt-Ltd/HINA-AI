@@ -5,9 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>H.I.N.A AI Studio — DynamicalStudios Pvt Ltd</title>
   <meta name="description" content="H.I.N.A AI Studio by DynamicalStudios Pvt Ltd — Self-hosted AI coding, image generation, document creation, and OpenAI-compatible APIs." />
+  <meta property="og:type" content="website" />
   <meta property="og:title" content="H.I.N.A AI Studio — DynamicalStudios Pvt Ltd" />
   <meta property="og:description" content="Chat, code on local GPU, generate images, and build custom AI bots with isolated user accounts and commercial API keys." />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%23111'/><text x='50' y='68' text-anchor='middle' font-size='56' fill='%23fff' font-family='sans-serif'>H</text></svg>" />
+  <meta property="og:image" content="/assets/favicon.svg" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
   <script type="importmap">
     {
       "imports": {
@@ -1228,6 +1231,7 @@
       activeChatId: null,
       activeBotId: null,
       activeProjectId: null,
+      guestHistory: [],
       privateMode: false,
       speakOut: false,
       voiceModeActive: false,
@@ -1555,6 +1559,7 @@
     function startNewChat() {
       openView('chat');
       STATE.activeChatId = null;
+      STATE.guestHistory = [];
       document.getElementById('chatScroll').innerHTML = '';
       document.getElementById('chatScroll').style.display = 'none';
       document.getElementById('composerDock').style.display = 'none';
@@ -1769,6 +1774,7 @@
       const curCat = (STATE.models || DEFAULT_MODEL_LIST).find(m => m.id === STATE.model);
       const guestKeys = getGuestProviderKeys();
       const explicitProvKey = (curCat && curCat.provider) ? (guestKeys[curCat.provider] || '') : '';
+      const tabHistory = (!STATE.user || STATE.privateMode) ? STATE.guestHistory.slice(-8) : undefined;
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1782,11 +1788,17 @@
           project_id: STATE.activeProjectId,
           attachment_name: att ? att.filename : '',
           attachment_text: att ? att.text : '',
+          history: tabHistory,
         })
       });
       const data = await res.json();
       thinkingEl.remove();
       if (data.chat_id) STATE.activeChatId = data.chat_id;
+      if (!STATE.user || STATE.privateMode) {
+        STATE.guestHistory.push({ role: 'user', content: text.slice(0, 1000) });
+        if (data.reply) STATE.guestHistory.push({ role: 'assistant', content: String(data.reply).slice(0, 1000) });
+        if (STATE.guestHistory.length > 12) STATE.guestHistory = STATE.guestHistory.slice(-12);
+      }
       if (data.usage) { STATE.usage = data.usage; renderUserProfile(); }
       else if (data.guest_remaining !== undefined) { STATE.guestUsage.remaining = data.guest_remaining; renderUserProfile(); }
       updateContextBadge();
@@ -2744,6 +2756,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
             <div class="set-row" style="cursor:pointer;" onclick="openDeletedChatsPanel()"><div><strong>Deleted Conversations</strong><div class="set-sub">View and restore deleted chats</div></div><span>›</span></div>
             <div class="set-row"><div><strong>Export Conversations</strong><div class="set-sub">Download all saved conversations as JSON</div></div><button class="btn-dark" onclick="exportAllChatsJson()">Export JSON</button></div>
             <div class="set-row"><div><strong>Clear All Conversations</strong><div class="set-sub">Move all saved chats into Deleted Conversations Trash</div></div><button class="btn-dark" style="border-color:#7f1d1d;color:#fca5a5;" onclick="clearAllUserChats()">Clear All</button></div>
+            ${STATE.user ? `<div class="set-row"><div><strong>Delete Account</strong><div class="set-sub">Permanently delete your account, tenant memory, and API keys</div></div><button class="btn-dark" style="border-color:#991b1b;background:rgba(127,29,29,0.28);color:#fca5a5;" onclick="deleteMyAccount()">Delete Account</button></div>` : ''}
           </div>
           <div style="font-size:12px;color:var(--muted);">H.I.N.A Memory &amp; Rules</div>
           <div class="set-group">
@@ -2773,6 +2786,23 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         await refreshSidebarCollections();
         openDeletedChatsPanel();
       }
+    }
+    async function deleteMyAccount() {
+      if (!STATE.user) { alert('Sign in first.'); return; }
+      if (!confirm('Permanently delete your H.I.N.A account, saved chats, API keys, and isolated workspace? This cannot be undone.')) return;
+      const res = await fetch('/api/auth/account', { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'Could not delete account.'); return; }
+      STATE.user = null;
+      STATE.usage = null;
+      STATE.chats = [];
+      STATE.bots = [];
+      STATE.projects = [];
+      STATE.activeChatId = null;
+      STATE.guestHistory = [];
+      closeSettings();
+      await bootstrap();
+      startNewChat();
     }
 
     async function saveProviderKeyInput(prov) {

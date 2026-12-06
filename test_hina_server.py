@@ -472,8 +472,8 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 base = f"http://127.0.0.1:{port}"
                 adm = {"X-Admin-Key": "admin-sec-999"}
 
-                # Legal, SEO & 3D VRM Avatar asset route (with traversal guard)
-                for route, needle in (("/terms", "Terms of Service"), ("/privacy", "Privacy Policy"), ("/cookies", "Cookie Policy"), ("/robots.txt", "Allow: /")):
+                # Legal, SEO, Favicon & 3D VRM Avatar asset route (with traversal guard)
+                for route, needle in (("/terms", "Terms of Service"), ("/privacy", "Privacy Policy"), ("/cookies", "Cookie Policy"), ("/robots.txt", "Allow: /"), ("/favicon.ico", "<svg"), ("/assets/favicon.svg", "<svg")):
                     with urllib.request.urlopen(base + route, timeout=5) as r:
                         self.assertEqual(r.status, 200)
                         self.assertIn(needle, r.read().decode("utf-8"))
@@ -481,6 +481,33 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 with urllib.request.urlopen(base + "/assets/hina.vrm", timeout=10) as vr:
                     self.assertEqual(vr.status, 200)
                     self.assertEqual(vr.read(4), b"glTF")
+
+                # Guest history isolation & proxy-header route guards (no global memory pollution)
+                prox_hdr = {"X-Forwarded-For": "203.0.113.99"}
+                st_gh, _ = _http_json(
+                    base + "/api/chat",
+                    method="POST",
+                    headers=prox_hdr,
+                    body={"prompt": "secret guest marker 777", "model": "hina-v3", "history": [{"role": "user", "content": "prior tab secret 888"}]},
+                )
+                self.assertEqual(st_gh, 200)
+                shared_hist_txt = json.dumps(ctx.jarvis.memory.data.get("chat_history", []))
+                self.assertNotIn("secret guest marker 777", shared_hist_txt)
+                self.assertNotIn("prior tab secret 888", shared_hist_txt)
+                self.assertEqual(_http_json(base + "/api/evolve", method="POST", headers=prox_hdr, body={})[0], 403)
+                self.assertEqual(_http_json(base + "/api/feedback", method="POST", headers=prox_hdr, body={"kind": "correction", "rule": "x"})[0], 401)
+                self.assertEqual(_http_json(base + "/api/preferences", method="POST", headers=prox_hdr, body={"address_user_as": "Intruder"})[0], 401)
+
+                # TTS rate limit enforcement
+                prev_tts_rl = ctx.tts_rate_limit
+                ctx.tts_rate_limit = 1
+                try:
+                    self.assertTrue(ctx.check_tts_rate("198.51.100.7"))
+                    self.assertFalse(ctx.check_tts_rate("198.51.100.7"))
+                    st_tts_rl, _ = _http_json(base + "/api/tts", method="POST", headers={"X-Forwarded-For": "198.51.100.7"}, body={"text": "hi"})
+                    self.assertEqual(st_tts_rl, 429)
+                finally:
+                    ctx.tts_rate_limit = prev_tts_rl
 
                 # Guest daily limit blocks 3rd unauthenticated chat with 429
                 self.assertEqual(_http_json(base + "/api/chat", method="POST", body={"prompt": "hi", "model": "hina-v3"})[0], 200)
@@ -752,6 +779,13 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 st_del_ag, del_ag = _http_json(base + f"/api/agents?id={ext_id}", method="DELETE", headers=p_hdr)
                 self.assertEqual(st_del_ag, 200)
                 self.assertTrue(all(a["id"] != ext_id for a in del_ag["agents"]))
+
+                # Self-serve account deletion revokes session, revokes API key, and wipes tenant dir
+                st_del_acc, del_acc = _http_json(base + "/api/auth/account", method="DELETE", headers=p_hdr)
+                self.assertEqual(st_del_acc, 200)
+                self.assertTrue(del_acc["deleted"])
+                self.assertIsNone(_http_json(base + "/api/auth/me", headers=p_hdr)[1]["user"])
+                self.assertFalse(keys.verify_key(pl_user["api_key"], "chat", consume=False)[0])
             finally:
                 srv.shutdown()
                 srv.server_close()

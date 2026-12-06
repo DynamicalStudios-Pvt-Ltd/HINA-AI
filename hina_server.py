@@ -96,6 +96,9 @@ class HinaServerContext:
         self._trial_ips: Dict[str, List[float]] = {}
         self._auth_lock = threading.Lock()
         self._auth_ips: Dict[str, List[float]] = {}
+        self._tts_lock = threading.Lock()
+        self._tts_ips: Dict[str, List[float]] = {}
+        self.tts_rate_limit = int(os.environ.get("HINA_TTS_RATE_LIMIT", "40") or "40")
         self._guest_lock = threading.Lock()
         self._guest_ips: Dict[str, List[float]] = {}
         self.guest_daily_limit = int(os.environ.get("HINA_GUEST_DAILY_LIMIT", "25") or "25")
@@ -111,6 +114,20 @@ class HinaServerContext:
                 return False
             hist.append(now_t)
             self._auth_ips[client_ip] = hist
+            return True
+
+    def check_tts_rate(self, client_ip: str, limit: Optional[int] = None, window_sec: float = 300.0) -> bool:
+        eff_limit = self.tts_rate_limit if limit is None else limit
+        if eff_limit <= 0:
+            return True
+        now_t = time.time()
+        with self._tts_lock:
+            hist = [ts for ts in self._tts_ips.get(client_ip, []) if now_t - ts < window_sec]
+            if len(hist) >= eff_limit:
+                self._tts_ips[client_ip] = hist
+                return False
+            hist.append(now_t)
+            self._tts_ips[client_ip] = hist
             return True
 
     def check_guest_quota(self, client_ip: str, consume: bool = True) -> Tuple[bool, int, int]:
@@ -383,6 +400,19 @@ def make_handler(ctx: HinaServerContext):
                 self.wfile.write(txt)
                 return
 
+            if path == "/favicon.ico":
+                fav_path = os.path.join(ASSETS_DIR, "favicon.svg")
+                if os.path.isfile(fav_path):
+                    with open(fav_path, "rb") as ff:
+                        fav_bytes = ff.read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/svg+xml")
+                    self.send_header("Content-Length", str(len(fav_bytes)))
+                    self.send_header("Cache-Control", "public, max-age=86400")
+                    self.end_headers()
+                    self.wfile.write(fav_bytes)
+                    return
+
             if path in ("/terms", "/privacy", "/cookies"):
                 nav_links = (
                     f'<div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 22px;">'
@@ -418,7 +448,7 @@ def make_handler(ctx: HinaServerContext):
                         "<h3>1. Information We Collect</h3><ul><li><strong>Account Data:</strong> Display name, email address, OAuth provider identifier (if using Google/GitHub sign-in), salted PBKDF2 password hash, and plan tier.</li><li><strong>Workspace Content:</strong> Saved chats, custom bots, projects, uploaded attachments, and learned preferences when you are signed in and not using Private Mode.</li><li><strong>API &amp; Quota Metrics:</strong> Request counts, token counters, and SHA-256 hashed <code>ds-hina-*</code> API keys (raw keys are never stored in plaintext).</li><li><strong>BYOK Provider Keys:</strong> Optional third-party API keys saved in Settings are stored server-side per account and returned to browsers strictly masked.</li></ul>"
                         "<h3>2. Private Chats &amp; Guest Sessions</h3><p>Chats started in <strong>Private</strong> mode are never written to saved chat history. Guest usage is metered solely by IP rate limits and optional local browser preferences.</p>"
                         "<h3>3. How We Use Information</h3><p>We use your data strictly to authenticate sessions, isolate multi-tenant memory, enforce plan quotas, generate requested outputs, and remember preferences you explicitly save.</p>"
-                        "<h3>4. Data Controls, Export &amp; Deletion</h3><p>Under <strong>Settings &rarr; Data Controls</strong>, you can export your conversations as JSON, clear all chats into Trash, permanently manage deleted chats, revoke shared links, rotate personal API keys, or sign out of all devices.</p>"
+                        "<h3>4. Data Controls, Export &amp; Deletion</h3><p>Under <strong>Settings &rarr; Data Controls</strong>, you can export your conversations as JSON, clear all chats into Trash, permanently delete deleted chats or your entire account, revoke shared links, rotate personal API keys, or sign out of all devices.</p>"
                     )
                 else:
                     title = "Cookie Policy"
@@ -1254,6 +1284,17 @@ def make_handler(ctx: HinaServerContext):
 
                 runner = ctx.tenants.get_tenant(u["tenant_id"]) if u else ctx.jarvis
                 hist = None
+                if not u or is_private:
+                    raw_hist = body.get("history")
+                    if isinstance(raw_hist, list):
+                        clean_hist: List[Dict[str, str]] = []
+                        for h_item in raw_hist[-8:]:
+                            if isinstance(h_item, dict):
+                                h_role = "user" if h_item.get("role") == "user" else "assistant"
+                                h_txt = str(h_item.get("content") or h_item.get("text") or "").strip()[:1000]
+                                if h_txt:
+                                    clean_hist.append({"role": h_role, "content": h_txt})
+                        hist = clean_hist
                 p_secrets = ctx.accounts.get_plugin_secrets(u["id"]) if u else {}
                 a_secrets = ctx.accounts.get_agent_secrets(u["id"]) if u else {}
 
@@ -1354,6 +1395,7 @@ def make_handler(ctx: HinaServerContext):
                     user_record=u,
                     provider_key=prov_key,
                     provider_keys_map=pkm,
+                    isolate_history=(u is None or is_private),
                 )
                 res["private"] = is_private
                 if u and bound_key_id:
@@ -1372,21 +1414,34 @@ def make_handler(ctx: HinaServerContext):
                 return
 
             if path == "/api/evolve":
+                if not self._is_local_admin_allowed():
+                    self._send_json(403, {"error": "Admin secret (X-Admin-Key) or localhost required"})
+                    return
                 res = ctx.jarvis.handle("/evolve", speak=False, allow_shell=False)
                 self._send_json(200, res)
                 return
 
             if path == "/api/feedback":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Sign in required to save feedback rules."})
+                    return
+                runner = ctx.tenants.get_tenant(u["tenant_id"]) if u else ctx.jarvis
                 kind = str(body.get("kind", "positive")).strip().lower()
                 rule = str(body.get("rule", "")).strip()
                 cmd = f"/correct {rule}" if (kind == "correction" and rule) else "/good"
-                res = ctx.jarvis.handle(cmd, speak=False, allow_shell=False)
+                res = runner.handle(cmd, speak=False, allow_shell=False)
                 self._send_json(200, res)
                 return
 
             if path == "/api/preferences":
-                prefs = ctx.jarvis.memory.data.setdefault("preferences", {})
-                profile = ctx.jarvis.memory.data.setdefault("user_profile", {})
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Sign in required to save persistent preferences."})
+                    return
+                runner = ctx.tenants.get_tenant(u["tenant_id"]) if u else ctx.jarvis
+                prefs = runner.memory.data.setdefault("preferences", {})
+                profile = runner.memory.data.setdefault("user_profile", {})
                 if "address_user_as" in body and str(body["address_user_as"]).strip():
                     name = str(body["address_user_as"]).strip()[:32]
                     prefs["address_user_as"] = name
@@ -1395,13 +1450,13 @@ def make_handler(ctx: HinaServerContext):
                     prefs["verbosity"] = body["verbosity"]
                 if body.get("tone") in ("warm_witty", "formal", "playful"):
                     prefs["tone"] = body["tone"]
-                ctx.jarvis.memory.save()
-                ctx.jarvis.brain.evolve_step(
+                runner.memory.save()
+                runner.brain.evolve_step(
                     f"<USER> Update preferences: verbosity={prefs.get('verbosity')}, tone={prefs.get('tone')}, name={prefs.get('address_user_as')} <HINA> Preferences updated.",
                     epochs=4,
                     lr=0.012,
                 )
-                ctx.jarvis.brain.save_checkpoint(ctx.jarvis.ckpt_path)
+                runner.brain.save_checkpoint(runner.ckpt_path)
                 self._send_json(200, {
                     "backend": "api:preferences",
                     "reply": f"Updated preferences (name={prefs.get('address_user_as')}, verbosity={prefs.get('verbosity')}, tone={prefs.get('tone')}).",
@@ -1581,6 +1636,9 @@ def make_handler(ctx: HinaServerContext):
                 return
 
             if path == "/api/tts":
+                if not ctx.check_tts_rate(self._client_ip()):
+                    self._send_json(429, {"error": "Voice synthesis rate limit reached. Please wait a moment and try again.", "fallback": "browser"})
+                    return
                 tts_text = str(body.get("text", "")).strip()
                 if not tts_text:
                     self._send_json(400, {"error": "Missing text"})
@@ -1794,6 +1852,19 @@ def make_handler(ctx: HinaServerContext):
         def do_DELETE(self) -> None:
             parsed = urlparse(self.path)
             qs = parse_qs(parsed.query)
+            if parsed.path == "/api/auth/account":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                removed = ctx.accounts.delete_account(u["id"])
+                if removed and removed.get("api_key_id"):
+                    ctx.keys.revoke_key(removed["api_key_id"])
+                if removed and removed.get("tenant_id"):
+                    ctx.tenants.delete_tenant(removed["tenant_id"])
+                self._send_json(200, {"deleted": bool(removed)}, extra_headers={"Set-Cookie": self._session_cookie_header("", max_age=0)})
+                return
+
             if parsed.path == "/api/chats/shared":
                 u = self._current_user()
                 if not u:

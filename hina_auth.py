@@ -497,6 +497,25 @@ class HinaAccountManager:
                 self._save_unlocked()
             return len(tokens)
 
+    def delete_account(self, user_id: str) -> Optional[Dict[str, str]]:
+        """Permanently delete a user record, active sessions, and shared links."""
+        with self._lock:
+            user = self.users.pop(user_id, None)
+            if not user:
+                return None
+            tokens = [t for t, s in self.sessions.items() if s.get("user_id") == user_id]
+            for t in tokens:
+                self.sessions.pop(t, None)
+            shared_ids = [sid for sid, snap in self.shared_links.items() if snap.get("owner_id") == user_id]
+            for sid in shared_ids:
+                self.shared_links.pop(sid, None)
+            self._save_unlocked()
+            return {
+                "id": user_id,
+                "api_key_id": str(user.get("api_key_id") or ""),
+                "tenant_id": str(user.get("tenant_id") or ""),
+            }
+
     def update_settings(self, user_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
         with self._lock:
             u = self.users[user_id]

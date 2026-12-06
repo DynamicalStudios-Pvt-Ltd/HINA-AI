@@ -1,22 +1,24 @@
-# H.I.N.A v3.2 — DynamicalStudios Pvt Ltd
+# H.I.N.A v3.5 — DynamicalStudios Pvt Ltd
 
-**H.I.N.A** (*Hierarchical Intelligent Neural Assistant*) is a self-hosted, multi-tenant **Coding + Image Generation + Agentic AI Platform** with commercial `ds-hina-...` API keys, custom Company Rules, Female Voice, and dual-speed neural engines — built for **DynamicalStudios Pvt Ltd** with zero paid external AI APIs.
+**H.I.N.A** (*Hierarchical Intelligent Neural Assistant*) is a self-hosted, multi-tenant **Coding + Image Generation + 3D Companion + Voice + Multi-Provider AI Platform** with commercial `ds-hina-...` API keys, custom Company Rules, and dual-speed local engines — built by **DynamicalStudios Pvt Ltd**.
 
 ---
 
 ## Key Capabilities
 
-- **Pro RTX 3060 GPU Engine (`hina_pro_engine.py`, `hina-pro`)**:
-  - **Complex Coding & Reasoning**: Runs `Qwen/Qwen2.5-Coder-1.5B-Instruct` (**Apache-2.0**, 4-bit NF4 CUDA / fp16) with multi-step tool calling (`calc`, `web_search`, `datetime`, `generate_image`, and `--allow-shell` workspace file/Python automation).
-  - **Local Text-to-Image Generation (`/v1/images/generations` & `/imagine`)**: Runs `stable-diffusion-v1-5/stable-diffusion-v1-5` (**CreativeML Open RAIL-M**, fp16 with attention/VAE slicing) locally on GPU, serving PNGs cleanly at `/generated/<file>.png`.
-  - **Smart 6 GB VRAM Switcher**: Automatically swaps LLM and Diffusion pipelines on CUDA so 6 GB laptop GPUs never run out of memory.
-  - **QLoRA Fine-Tuning (`/qlora <file.jsonl>` / `--qlora`)**: Fine-tune custom DynamicalStudios LoRA adapters (`models/hina_coder_lora/`) directly on your RTX 3060.
+- **Pro RTX 3060 GPU Engine (`hina_pro_engine.py`, `hina-pro` / `hina-uncensored`)**:
+  - **Complex Coding & Reasoning**: Runs `Qwen/Qwen2.5-Coder-1.5B-Instruct` (**Apache-2.0**, 4-bit NF4 CUDA / fp16) with multi-step tool calling (`calc`, `web_search`, `datetime`, `generate_image`, `create_doc`, and `--allow-shell` workspace automation), plus an **Uncensored · Custom Rules** mode that obeys `company_rules.json` directly.
+  - **Local Text-to-Image Generation (`/v1/images/generations` & `/imagine`)**: Runs `stable-diffusion-v1-5/stable-diffusion-v1-5` (**CreativeML Open RAIL-M**, fp16) locally on GPU.
+  - **QLoRA Fine-Tuning (`/qlora <file.jsonl>` / `--qlora`)**: Train custom adapters (`models/hina_coder_lora/`) with assistant-only token masking on 6 GB VRAM.
+- **Live 3D VRM Companion & Soft Anime Voice**:
+  - Interactive **Free-Roam 3D Avatar (`assets/hina.vrm`)** powered by Three.js + `@pixiv/three-vrm` (`pointer-events: none` click-through overlay, emotions, lip-sync, S/M/L sizing, OrbitControls Dock mode).
+  - **ChatGPT-style Live Voice Mode**: Silent by default until clicking the blue **Start Voice** waveform button; runs hands-free `SpeechRecognition` + chunked offline **Kokoro ONNX (`hina_tts.py`)** neural voice synthesis (`POST /api/tts`).
+- **Multi-Provider Model Picker (`hina_providers.py`)**:
+  - Route prompts seamlessly between local H.I.N.A models and hosted APIs (**Gemini**, **Claude**, **ChatGPT**, **Grok**, **OpenRouter**) using server `.env` keys or per-user masked BYOK keys in **Settings → Models & API Keys**.
 - **Custom Built-From-Scratch Transformer (`hina_llm.py` + `hina_torch.py`, `hina-v3`)**:
-  - Runs a **6-layer SwiGLU CUDA Transformer (~5.26M params)** with `RMSNorm`, fused causal attention, `AdamW`, subword BPE, and `resize_vocab` — plus a zero-dependency **pure-Python CPU fallback** for slim Docker/CPU servers.
-- **Company Rules & Policy Engine (`hina_policy.py`)**: Edit H.I.N.A's global system persona, uncensored custom company rules, live web lookup toggle, and blocked keywords from the Studio UI or `/api/policy`.
-- **Self-Serve Sandbox + Commercial API Keys (`hina_keys.py`, `HinaTenantHub`)**:
-  - Visitors can mint a free 7-day Sandbox key (`POST /api/keys/trial` or the **Try & Buy** tab in Studio) to test `/v1/chat/completions` & `/v1/images/generations` immediately.
-  - Admins manage `free`, `starter`, `pro`, and `enterprise` `ds-hina-...` keys with SHA-256 hashing, sliding RPM limits, request/token quotas, expiry, top-ups, and per-tenant isolated memory/checkpoints.
+  - **6-layer SwiGLU CUDA Transformer (~5.26M params)** with `RMSNorm`, causal attention, `AdamW`, subword BPE, and `resize_vocab` — plus a zero-dependency pure-Python CPU fallback.
+- **Commercial Multi-Tenant API, Auth & Compliance**:
+  - Email/PBKDF2 auth, Google/GitHub OAuth, 10-tab Settings modal, self-serve **Export JSON / Clear Chats / Delete Account**, `/terms` (15-section Terms & Conditions), `/privacy`, `/cookies`, and per-tenant isolation via `HinaTenantHub`.
 
 ---
 

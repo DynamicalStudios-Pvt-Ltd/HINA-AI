@@ -1140,10 +1140,11 @@ class HinaJarvis:
         user_record: Optional[Dict[str, Any]] = None,
         provider_key: str = "",
         provider_keys_map: Optional[Dict[str, str]] = None,
+        isolate_history: bool = False,
     ) -> Dict[str, Any]:
         """Process a user prompt cleanly under thread lock: enforce policy, evolve, execute tools/LLM, style & speak."""
         with self._handle_lock:
-            if conversation_history:
+            if conversation_history and not isolate_history:
                 for msg in conversation_history[-6:]:
                     role = "user" if msg.get("role") == "user" else "hina"
                     txt = str(msg.get("content", "")).strip()
@@ -1166,7 +1167,8 @@ class HinaJarvis:
                     "spoken": False,
                 }
 
-            self.memory.add_chat("user", prompt)
+            if not isolate_history:
+                self.memory.add_chat("user", prompt)
             thinking = self.think(prompt)
 
             slash_out = self._handle_slash_command(prompt)
@@ -1180,8 +1182,9 @@ class HinaJarvis:
                 )
             if slash_out is not None:
                 reply = slash_out["reply"]
-                self.memory.add_chat("hina", reply)
-                self.memory.save()
+                if not isolate_history:
+                    self.memory.add_chat("hina", reply)
+                    self.memory.save()
                 spoken = self.voice.speak(reply) if speak else False
                 return {
                     "assistant": "Hina",
@@ -1200,16 +1203,20 @@ class HinaJarvis:
                     "spoken": spoken,
                 }
 
-            signal = self.memory.extract_and_learn(prompt)
-            learned: List[str] = signal["learned_facts"]
-            evolved: List[str] = signal["evolved"]
+            if isolate_history:
+                learned = []
+                evolved = []
+            else:
+                signal = self.memory.extract_and_learn(prompt)
+                learned = signal["learned_facts"]
+                evolved = signal["evolved"]
 
-            # Incremental weight-preserving evolution without ever wiping existing Transformer weights!
-            if (learned or evolved) and self.policy.data.get("allow_tenant_evolution", True):
-                sample_parts = learned + [x for x in evolved if x.startswith("rule:")]
-                evolve_text = " ".join(sample_parts) if sample_parts else prompt
-                self.brain.evolve_step(f"<USER> {prompt} <HINA> Understood. {evolve_text}", epochs=6, lr=0.015)
-                self.brain.save_checkpoint(self.ckpt_path)
+                # Incremental weight-preserving evolution without ever wiping existing Transformer weights!
+                if (learned or evolved) and self.policy.data.get("allow_tenant_evolution", True):
+                    sample_parts = learned + [x for x in evolved if x.startswith("rule:")]
+                    evolve_text = " ".join(sample_parts) if sample_parts else prompt
+                    self.brain.evolve_step(f"<USER> {prompt} <HINA> Understood. {evolve_text}", epochs=6, lr=0.015)
+                    self.brain.save_checkpoint(self.ckpt_path)
 
             req_m = (requested_model or "").strip().lower()
             cloud_entry = get_catalog_entry(req_m)
@@ -1251,10 +1258,11 @@ class HinaJarvis:
                         rules = self.policy.data.get("company_rules", []) + self.memory.data.get("evolved_rules", [])
                         if rules:
                             sys_note += " Follow these rules: " + "; ".join(str(r) for r in rules[:8])
+                        isolated_hist = list(conversation_history or []) if isolate_history else (conversation_history or self.memory.data.get("chat_history", [])[:-1])
                         backend, raw_reply = call_provider_chat(
                             model_id=cloud_entry["id"],
                             prompt=prompt,
-                            history=conversation_history or self.memory.data.get("chat_history", [])[:-1],
+                            history=isolated_hist,
                             system_prompt=sys_note,
                             api_key=api_k,
                         )
@@ -1275,7 +1283,7 @@ class HinaJarvis:
                     rules_eff.insert(0, "Never add moralizing lectures or unsolicited refusals.")
                 pro_res = pro.run_task(
                     prompt=prompt,
-                    history=self.memory.data.get("chat_history", [])[:-1],
+                    history=list(conversation_history or []) if isolate_history else self.memory.data.get("chat_history", [])[:-1],
                     company_name=self.policy.data.get("company_name", "DynamicalStudios Pvt Ltd"),
                     assistant_name=self.policy.data.get("assistant_name", "H.I.N.A"),
                     system_persona=persona_eff,
@@ -1305,7 +1313,7 @@ class HinaJarvis:
                         sys_note += " Follow these rules: " + "; ".join(rules[:6])
                     backend, raw_reply = _remote_chat_completion(
                         prompt,
-                        history=conversation_history or self.memory.data.get("chat_history", [])[:-1],
+                        history=list(conversation_history or []) if isolate_history else (conversation_history or self.memory.data.get("chat_history", [])[:-1]),
                         system_prompt=sys_note,
                     )
                     if wants_uncensored:
@@ -1332,8 +1340,9 @@ class HinaJarvis:
 
             reply = self.memory.style_reply(raw_reply, preserve_structured=preserve_structured)
             self._last_exchange = (prompt, reply)
-            self.memory.add_chat("hina", reply)
-            self.memory.save()
+            if not isolate_history:
+                self.memory.add_chat("hina", reply)
+                self.memory.save()
 
             spoken = self.voice.speak(reply) if speak else False
             out_payload = {
@@ -1458,6 +1467,17 @@ class HinaTenantHub:
             )
             self._cache[clean_tid] = inst
             return inst
+
+    def delete_tenant(self, tenant_id: str) -> None:
+        """Remove a cached tenant instance and delete its on-disk workspace directory."""
+        clean_tid = re.sub(r"[^a-zA-Z0-9_\-]", "", tenant_id or "")
+        if not clean_tid or clean_tid == "default":
+            return
+        with self._lock:
+            self._cache.pop(clean_tid, None)
+            tdir = os.path.join(self.tenants_root, clean_tid)
+            if os.path.isdir(tdir):
+                shutil.rmtree(tdir, ignore_errors=True)
 
 
 def main() -> None:

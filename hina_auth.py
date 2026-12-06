@@ -49,7 +49,7 @@ def default_user_settings() -> Dict[str, Any]:
         "behavior": {
             "ctrl_enter_submit": False,
             "auto_scroll": True,
-            "voice": "Microsoft Zira",
+            "voice": "Anime Soft (H.I.N.A)",
             "speed": "Normal",
             "personality": "Warm & Witty",
             "dictation_refinement": "Tidy up",
@@ -614,6 +614,25 @@ class HinaAccountManager:
             u["deleted_chats"] = trash[:40]
             self._save_unlocked()
             return True
+
+    def clear_all_chats(self, user_id: str) -> int:
+        with self._lock:
+            u = self.users.get(user_id)
+            if not u:
+                return 0
+            existing = list(u.get("chats", []))
+            if not existing:
+                return 0
+            now_iso = datetime.now().isoformat(timespec="seconds")
+            trash = u.setdefault("deleted_chats", [])
+            for c in existing:
+                item = dict(c)
+                item["deleted_at"] = now_iso
+                trash.insert(0, item)
+            u["chats"] = []
+            u["deleted_chats"] = trash[:40]
+            self._save_unlocked()
+            return len(existing)
 
     def list_deleted_chats(self, user_id: str) -> List[Dict[str, Any]]:
         with self._lock:

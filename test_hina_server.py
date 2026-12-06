@@ -540,6 +540,28 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 self.assertEqual(me["user"]["settings"]["provider_keys"]["gemini"], "AIza...9876")
                 self.assertGreaterEqual(me["usage"]["requests"], 1)
 
+                # Neural anime TTS endpoint + export & clear-all Data Controls
+                from hina_tts import is_neural_tts_ready
+                tts_req = urllib.request.Request(
+                    base + "/api/tts",
+                    data=json.dumps({"text": "Hello boss!", "voice": "Anime Soft (H.I.N.A)"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                if is_neural_tts_ready():
+                    with urllib.request.urlopen(tts_req, timeout=15) as tr:
+                        self.assertEqual(tr.status, 200)
+                        self.assertEqual(tr.read(4), b"RIFF")
+
+                st_exp, exp_res = _http_json(base + "/api/chats?export=1", headers=sess_hdr)
+                self.assertEqual(st_exp, 200)
+                self.assertGreaterEqual(len(exp_res["chats"]), 1)
+
+                st_clr, clr_res = _http_json(base + "/api/chats?all=1", method="DELETE", headers=sess_hdr)
+                self.assertEqual(st_clr, 200)
+                self.assertGreaterEqual(clr_res["cleared"], 1)
+                self.assertEqual(clr_res["chats"], [])
+
                 # Rotate personal API key revokes old key and mints a working new key
                 st_rot, rot = _http_json(base + "/api/auth/key/rotate", method="POST", headers=sess_hdr, body={})
                 self.assertEqual(st_rot, 200)

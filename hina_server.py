@@ -47,6 +47,7 @@ from hina_keys import DEFAULT_KEYS_PATH, HinaKeyManager, PLAN_PRESETS
 from hina_plugins import resolve_personal_skill_prompt, run_plugin_action
 from hina_policy import HinaPolicyEngine
 from hina_providers import PROVIDER_META, list_models_for_client
+from hina_tts import is_neural_tts_ready, synthesize_anime_wav
 
 try:
     from hina_pro_engine import GENERATED_DIR
@@ -781,6 +782,8 @@ def make_handler(ctx: HinaServerContext):
                 if cid:
                     chat = ctx.accounts.get_chat(u["id"], cid)
                     self._send_json(200 if chat else 404, {"chat": chat} if chat else {"error": "Chat not found"})
+                elif (qs.get("export") or [""])[0] == "1":
+                    self._send_json(200, {"chats": list(u.get("chats", []))})
                 else:
                     self._send_json(200, {"chats": ctx.accounts.list_chats(u["id"])})
                 return
@@ -1550,6 +1553,28 @@ def make_handler(ctx: HinaServerContext):
                 self._send_json(201 if ok else 400, info)
                 return
 
+            if path == "/api/tts":
+                tts_text = str(body.get("text", "")).strip()
+                if not tts_text:
+                    self._send_json(400, {"error": "Missing text"})
+                    return
+                if not is_neural_tts_ready():
+                    self._send_json(503, {"error": "Neural anime voice not installed on disk", "fallback": "browser"})
+                    return
+                preset = str(body.get("voice") or "Anime Soft (H.I.N.A)").strip()
+                spd = str(body.get("speed") or "Normal").strip()
+                try:
+                    wav_bytes, _ = synthesize_anime_wav(tts_text, preset=preset, speed_label=spd)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "audio/wav")
+                    self.send_header("Content-Length", str(len(wav_bytes)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(wav_bytes)
+                except Exception as exc:
+                    self._send_json(500, {"error": f"TTS error: {exc}", "fallback": "browser"})
+                return
+
             if path == "/api/keys/trial":
                 if not ctx.allow_trial_keys:
                     self._send_json(403, {"error": "Self-serve trial keys are disabled on this host."})
@@ -1759,8 +1784,12 @@ def make_handler(ctx: HinaServerContext):
                     return
                 tid = (qs.get("id") or [""])[0]
                 if parsed.path == "/api/chats":
-                    ok = ctx.accounts.delete_chat(u["id"], tid)
-                    self._send_json(200 if ok else 404, {"deleted": ok, "chats": ctx.accounts.list_chats(u["id"])})
+                    if (qs.get("all") or [""])[0] == "1":
+                        cnt = ctx.accounts.clear_all_chats(u["id"])
+                        self._send_json(200, {"cleared": cnt, "chats": []})
+                    else:
+                        ok = ctx.accounts.delete_chat(u["id"], tid)
+                        self._send_json(200 if ok else 404, {"deleted": ok, "chats": ctx.accounts.list_chats(u["id"])})
                 elif parsed.path == "/api/bots":
                     bots = ctx.accounts.manage_collection(u["id"], "bots", "delete", {"id": tid})
                     self._send_json(200, {"bots": bots})

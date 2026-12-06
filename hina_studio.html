@@ -380,6 +380,7 @@
       gap: 3px;
       background: #161618;
       overflow-y: auto;
+      min-height: 0;
     }
     .set-search {
       width: 100%;
@@ -413,10 +414,14 @@
       display: flex;
       flex-direction: column;
       gap: 14px;
+      min-height: 0;
+      scrollbar-width: thin;
+      scrollbar-color: #383842 transparent;
     }
+    .set-body > * { flex-shrink: 0; }
     .set-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
     .set-hdr h2 { margin: 0; font-size: 16px; font-weight: 600; }
-    .set-group { background: #212124; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .set-group { background: #212124; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; flex-shrink: 0; }
     .set-row {
       display: flex;
       align-items: center;
@@ -676,8 +681,10 @@
     .hina-roam-bar.open { display: flex; }
     @media (max-width: 780px) {
       aside#sidebar { position: fixed; z-index: 40; height: 100vh; }
-      .settings-modal { grid-template-columns: 1fr; height: auto; }
-      .set-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+      .settings-modal { grid-template-columns: 1fr; grid-template-rows: auto 1fr 52px; height: 88vh; }
+      .set-nav { grid-row: 1; flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--border); }
+      .set-body { grid-row: 2; padding: 16px; }
+      .set-footer { grid-row: 3; }
       .apps-grid { grid-template-columns: 1fr; }
     }
   </style>
@@ -1096,6 +1103,8 @@
     <span id="hinaRoamStatus" style="color:var(--accent);font-weight:600;padding:0 4px;">🦋 H.I.N.A Roaming</span>
     <button class="mini-act" onclick="pokeHina()" title="Poke or tease H.I.N.A">👉 Poke</button>
     <button class="mini-act" id="roamWalkBtn" onclick="toggleHinaRoamWalk()">⏸️ Stay</button>
+    <button class="mini-act" id="roamSizeBtn" onclick="cycleHinaSize()" title="Cycle H.I.N.A size (S / M / L)">📏 Size: M</button>
+    <button class="mini-act" id="roamVoiceBtn" onclick="toggleHinaVoice()" title="Toggle soft anime voice">🔊 Voice</button>
     <button class="mini-act" id="roamMindBtn" onclick="toggleHinaMind()">💭 Mind: On</button>
     <button class="mini-act" onclick="setAvatarMood('teasing')">😏</button>
     <button class="mini-act" onclick="setAvatarMood('happy')">😊</button>
@@ -1157,6 +1166,7 @@
       activeBotId: null,
       activeProjectId: null,
       privateMode: false,
+      speakOut: true,
       model: 'hina-pro',
       modeName: 'Auto · H.I.N.A Pro',
       models: [],
@@ -1721,21 +1731,81 @@
       appendMessage('hina', data.reply, data);
     }
 
-    function speakIfEnabled(text) {
-      if (!text || !('speechSynthesis' in window)) return;
-      const beh = STATE.settings?.behavior || {};
-      if (!STATE.speakOut) return;
-      const u = new SpeechSynthesisUtterance(text);
+    function cleanForSpeech(text) {
+      return String(text || '')
+        .replace(/```[\s\S]*?```/g, ' code block. ')
+        .replace(/https?:\/\/\S+/g, '')
+        .replace(/[`*_#>|~\[\]]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 600);
+    }
+
+    function speakBrowserFallback(clean, beh) {
+      if (!clean || !('speechSynthesis' in window)) return;
+      const u = new SpeechSynthesisUtterance(clean);
       const voices = speechSynthesis.getVoices();
-      const fem = voices.find(v => /zira|female|aria|jenny/i.test(v.name));
+      const fem =
+        voices.find(v => /natural/i.test(v.name) && /aria|ava|jenny|emma|nanami|ana|sonia|libby|female/i.test(v.name)) ||
+        voices.find(v => /ava|aria|jenny|nanami|google us english|samantha/i.test(v.name)) ||
+        voices.find(v => /female|zira|hazel/i.test(v.name));
       if (fem) u.voice = fem;
-      u.rate = beh.speed === 'Fast' ? 1.2 : (beh.speed === 'Slow' ? 0.9 : 1.0);
+      u.pitch = 1.24;
+      u.rate = beh.speed === 'Fast' ? 1.14 : (beh.speed === 'Slow' ? 0.88 : 0.96);
+      u.volume = 0.92;
       u.onstart = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = true; };
       u.onend = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = false; };
       u.onerror = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = false; };
       speechSynthesis.cancel();
       speechSynthesis.speak(u);
     }
+
+    async function speakIfEnabled(text, force = false) {
+      const clean = cleanForSpeech(text);
+      if (!clean || (!STATE.speakOut && !force)) return;
+      const beh = STATE.settings?.behavior || {};
+      const voiceName = beh.voice || 'Anime Soft (H.I.N.A)';
+      if (window._hinaAudio) {
+        try { window._hinaAudio.pause(); } catch {}
+        window._hinaAudio = null;
+      }
+      if ('speechSynthesis' in window) {
+        try { speechSynthesis.cancel(); } catch {}
+      }
+      if (voiceName !== 'Browser Natural') {
+        try {
+          const res = await fetch('/api/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: clean, voice: voiceName, speed: beh.speed || 'Normal' }),
+          });
+          if (res.ok) {
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const aud = new Audio(url);
+            window._hinaAudio = aud;
+            aud.onplay = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = true; };
+            aud.onended = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = false; URL.revokeObjectURL(url); };
+            aud.onerror = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = false; URL.revokeObjectURL(url); };
+            await aud.play();
+            return;
+          }
+        } catch {}
+      }
+      speakBrowserFallback(clean, beh);
+    }
+
+    function toggleHinaVoice() {
+      STATE.speakOut = !STATE.speakOut;
+      const vb = document.getElementById('roamVoiceBtn');
+      if (vb) vb.textContent = STATE.speakOut ? '🔊 Voice' : '🔇 Muted';
+      if (!STATE.speakOut) {
+        if (window._hinaAudio) { try { window._hinaAudio.pause(); } catch {} }
+        if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch {} }
+        if (window._HINA_3D) window._HINA_3D.ttsActive = false;
+      }
+    }
+    function cycleHinaSize() { window._HINA_3D?.cycleSize?.(); }
 
     function toggleHinaAvatar() {
       const s3 = window._HINA_3D;
@@ -2278,8 +2348,19 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
           </div>
           <div style="font-size:12px;color:var(--muted);">Voice</div>
           <div class="set-group">
-            <div class="set-row"><div>Voice</div><select class="sel-dark" onchange="saveSettingPatch({behavior:{voice:this.value}})"><option ${bh.voice==='Microsoft Zira'?'selected':''}>Microsoft Zira</option><option ${bh.voice==='Browser Female'?'selected':''}>Browser Female</option></select></div>
-            <div class="set-row"><div>Speak Replies Out Loud</div><label class="switch"><input type="checkbox" ${STATE.speakOut?'checked':''} onchange="STATE.speakOut=this.checked" /><span class="slider"></span></label></div>
+            <div class="set-row">
+              <div>Anime Voice Preset<div class="set-sub">Uses soft offline Kokoro neural TTS or browser natural voice</div></div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <select class="sel-dark" onchange="saveSettingPatch({behavior:{voice:this.value}})">
+                  <option ${(bh.voice==='Anime Soft (H.I.N.A)'||!bh.voice)?'selected':''}>Anime Soft (H.I.N.A)</option>
+                  <option ${bh.voice==='Anime Bright'?'selected':''}>Anime Bright</option>
+                  <option ${bh.voice==='Velvet JARVIS'?'selected':''}>Velvet JARVIS</option>
+                  <option ${bh.voice==='Browser Natural'?'selected':''}>Browser Natural</option>
+                </select>
+                <button class="btn-dark" onclick="speakIfEnabled('Hey boss, missing me already? Give me a real problem to solve!', true)">▶ Test</button>
+              </div>
+            </div>
+            <div class="set-row"><div>Speak Replies Out Loud</div><label class="switch"><input type="checkbox" ${STATE.speakOut?'checked':''} onchange="STATE.speakOut=this.checked;const vb=document.getElementById('roamVoiceBtn');if(vb)vb.textContent=STATE.speakOut?'🔊 Voice':'🔇 Muted';" /><span class="slider"></span></label></div>
             <div class="set-row"><div>Speed</div><select class="sel-dark" onchange="saveSettingPatch({behavior:{speed:this.value}})"><option ${bh.speed==='Normal'?'selected':''}>Normal</option><option ${bh.speed==='Fast'?'selected':''}>Fast</option><option ${bh.speed==='Slow'?'selected':''}>Slow</option></select></div>
             <div class="set-row"><div>Personality</div><select class="sel-dark" onchange="saveSettingPatch({behavior:{personality:this.value}})"><option ${bh.personality==='Warm & Witty'?'selected':''}>Warm &amp; Witty</option><option ${bh.personality==='Assistant'?'selected':''}>Assistant</option><option ${bh.personality==='Formal'?'selected':''}>Formal</option><option ${bh.personality==='Playful'?'selected':''}>Playful</option></select></div>
             <div class="set-row"><div>Dictation Refinement<div class="set-sub">How much H.I.N.A refines speech-to-text transcriptions</div></div><select class="sel-dark" onchange="saveSettingPatch({behavior:{dictation_refinement:this.value}})"><option ${bh.dictation_refinement==='Tidy up'?'selected':''}>Tidy up</option><option ${bh.dictation_refinement==='Raw'?'selected':''}>Raw</option></select></div>
@@ -2424,9 +2505,36 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
             <div class="set-row" style="cursor:pointer;" onclick="loadStorageSummary()"><div><strong>File Storage</strong><div class="set-sub" id="storageSub">Calculating storage...</div></div><span>›</span></div>
             <div class="set-row" style="cursor:pointer;" onclick="openSharedLinksPanel()"><div><strong>Shared Links</strong><div class="set-sub">View and revoke shared chat links</div></div><span>›</span></div>
             <div class="set-row" style="cursor:pointer;" onclick="openDeletedChatsPanel()"><div><strong>Deleted Conversations</strong><div class="set-sub">View and restore deleted chats</div></div><span>›</span></div>
+            <div class="set-row"><div><strong>Export Conversations</strong><div class="set-sub">Download all saved conversations as JSON</div></div><button class="btn-dark" onclick="exportAllChatsJson()">Export JSON</button></div>
+            <div class="set-row"><div><strong>Clear All Conversations</strong><div class="set-sub">Move all saved chats into Deleted Conversations Trash</div></div><button class="btn-dark" style="border-color:#7f1d1d;color:#fca5a5;" onclick="clearAllUserChats()">Clear All</button></div>
+          </div>
+          <div style="font-size:12px;color:var(--muted);">H.I.N.A Memory &amp; Rules</div>
+          <div class="set-group">
+            <div class="set-row"><div><strong>Evolved Personal Rules</strong><div class="set-sub">${(STATE.appStats?.evolved_rules || []).length} rules active in H.I.N.A memory</div></div><button class="btn-dark" onclick="switchSettingsTab('customize')">Manage Rules</button></div>
           </div>
           <div id="dataSubPanel" style="display:none;" class="set-group"></div>`;
         loadStorageSummary();
+      }
+    }
+
+    async function exportAllChatsJson() {
+      if (!STATE.user) { alert('Sign in to export saved conversations.'); return; }
+      const res = await fetch('/api/chats?export=1');
+      const d = await res.json();
+      const blob = new Blob([JSON.stringify(d.chats || [], null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'hina_conversations.json'; a.click();
+      URL.revokeObjectURL(url);
+    }
+    async function clearAllUserChats() {
+      if (!STATE.user) { alert('Sign in first.'); return; }
+      if (!confirm('Move all saved conversations into Deleted Conversations Trash?')) return;
+      const res = await fetch('/api/chats?all=1', { method: 'DELETE' });
+      if (res.ok) {
+        STATE.activeChatId = null;
+        await refreshSidebarCollections();
+        openDeletedChatsPanel();
       }
     }
 
@@ -2706,6 +2814,8 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       loaded: false,
       open: false,
       mode: 'roam',
+      roamScale: 0.56,
+      sizeLabel: 'M',
       roaming: true,
       autonomousMind: true,
       vrm: null,
@@ -2721,6 +2831,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       poke: null,
       toggleWalk: null,
       toggleMind: null,
+      cycleSize: null,
       init: null,
     };
     window._HINA_3D = state3D;
@@ -2802,6 +2913,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
           controls.update();
         } else {
           if (state3D.vrm) {
+            state3D.vrm.scene.scale.setScalar(1.0);
             state3D.vrm.scene.position.set(0, 0, 0);
             state3D.vrm.scene.rotation.y = 0;
           }
@@ -2885,12 +2997,26 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
 
       function pickRoamTarget() {
         const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * camera.position.z;
-        const maxX = Math.max(0.45, halfH * camera.aspect - 0.36);
+        const maxX = Math.max(0.45, halfH * camera.aspect - 0.34);
         targetX = (Math.random() * 2 - 1) * maxX;
-        targetY = -0.34 + Math.random() * 0.42;
+        targetY = -0.44 + Math.random() * 0.44;
       }
 
-      async function askHinaThought(idleSec) {
+      state3D.cycleSize = () => {
+        const order = [
+          { label: 'M', scale: 0.56 },
+          { label: 'L', scale: 0.74 },
+          { label: 'S', scale: 0.42 },
+        ];
+        const idx = order.findIndex(x => x.label === state3D.sizeLabel);
+        const nxt = order[(idx + 1) % order.length];
+        state3D.sizeLabel = nxt.label;
+        state3D.roamScale = nxt.scale;
+        const sb = document.getElementById('roamSizeBtn');
+        if (sb) sb.textContent = `📏 Size: ${nxt.label}`;
+      };
+
+      async function askHinaThought(idleSec, speakThought = false) {
         try {
           const r = await fetch(`/api/hina/thought?idle=${Math.round(idleSec)}`);
           const d = await r.json();
@@ -2898,6 +3024,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
             state3D.setMood?.(d.emotion || 'teasing');
             state3D.showBubble(d.thought, 7.5);
             triggerAvatarSpeech(Math.min(4.2, Math.max(1.6, d.thought.length / 34)));
+            if (speakThought) speakIfEnabled(d.thought);
             waveUntil = performance.now() + 1800;
           }
         } catch {}
@@ -2909,7 +3036,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         state3D.setMood?.(pick);
         waveUntil = performance.now() + 2000;
         if (state3D.roaming) pickRoamTarget();
-        askHinaThought(0);
+        askHinaThought(0, true);
       };
 
       state3D.toggleWalk = () => {
@@ -3016,10 +3143,12 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
             } else {
               yaw += (0 - yaw) * Math.min(1, dt * 3.5);
             }
-            const bounce = isWalking ? Math.abs(Math.sin(elapsed * 6.5)) * 0.032 : Math.sin(elapsed * 1.8) * 0.006;
+            const bounce = isWalking ? Math.abs(Math.sin(elapsed * 6.5)) * 0.022 : Math.sin(elapsed * 1.8) * 0.004;
+            vrm.scene.scale.setScalar(state3D.roamScale);
             vrm.scene.position.set(roamX, roamY + bounce, 0);
             vrm.scene.rotation.y = yaw;
           } else {
+            vrm.scene.scale.setScalar(1.0);
             vrm.scene.position.set(0, 0, 0);
             vrm.scene.rotation.y = 0;
           }
@@ -3093,11 +3222,12 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
           const bub = document.getElementById('hinaSpeechBubble');
           if (bub) {
             if (state3D.mode === 'roam' && performance.now() < state3D.bubbleUntil) {
-              bubVec.set(vrm.scene.position.x + 0.14, vrm.scene.position.y + 1.54, 0).project(camera);
+              const sNow = state3D.roamScale || 0.56;
+              bubVec.set(vrm.scene.position.x + 0.08, vrm.scene.position.y + 1.56 * sNow, 0).project(camera);
               const sx = (bubVec.x * 0.5 + 0.5) * window.innerWidth;
               const sy = (-bubVec.y * 0.5 + 0.5) * window.innerHeight;
               bub.style.left = `${Math.max(16, Math.min(window.innerWidth - 286, sx))}px`;
-              bub.style.top = `${Math.max(58, Math.min(window.innerHeight - 130, sy - 64))}px`;
+              bub.style.top = `${Math.max(58, Math.min(window.innerHeight - 130, sy - 58))}px`;
               bub.style.display = 'block';
             } else {
               bub.style.display = 'none';

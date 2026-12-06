@@ -284,6 +284,52 @@
       flex-shrink: 0;
     }
     .send-wave:hover { background: #3b4b68; color: #fff; }
+    .voice-orb-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 0;
+      background: #2563eb;
+      color: #fff;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.45);
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+    .voice-orb-btn:hover { background: #3b82f6; transform: scale(1.05); }
+    .live-voice-wrap {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 16px 8px;
+      flex-shrink: 0;
+    }
+    .live-voice-wrap.open { display: flex; }
+    #voiceSkyOrb {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 28%, #f0f9ff 0%, #7dd3fc 34%, #2563eb 78%, #1e3a8a 100%);
+      box-shadow: 0 0 26px rgba(59, 130, 246, 0.55), inset 0 -6px 14px rgba(30, 58, 138, 0.45);
+      cursor: pointer;
+      animation: voiceBreathe 2.6s ease-in-out infinite;
+    }
+    #voiceSkyOrb.speaking {
+      animation: voicePulse 0.65s ease-in-out infinite;
+      box-shadow: 0 0 40px rgba(96, 165, 250, 0.9), inset 0 -4px 12px rgba(30, 58, 138, 0.35);
+    }
+    #voiceSkyOrb.muted { opacity: 0.55; animation: none; }
+    @keyframes voiceBreathe {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+    }
+    @keyframes voicePulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.16); }
+    }
     .suggestions { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 700px; padding-left: 12px; }
     .sug-item {
       display: inline-flex;
@@ -775,6 +821,9 @@
             </div>
             <button class="icon-btn" onclick="toggleMic('hero')" title="Voice Dictation">🎙️</button>
             <button class="send-wave" onclick="submitPrompt('hero')" title="Send">✦</button>
+            <button type="button" class="voice-orb-btn" id="startVoiceHero" onclick="startLiveVoiceMode()" title="Start Voice">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="9" width="2.5" height="6" rx="1.2"/><rect x="7.5" y="5" width="2.5" height="14" rx="1.2"/><rect x="12" y="3" width="2.5" height="18" rx="1.2"/><rect x="16.5" y="6" width="2.5" height="12" rx="1.2"/><rect x="20.5" y="10" width="2" height="4" rx="1"/></svg>
+            </button>
           </div>
           <div id="attachChipHero" style="display:none;margin-top:8px;font-size:12px;color:#93c5fd;text-align:center;"></div>
         </div>
@@ -787,13 +836,17 @@
       </div>
 
       <div id="chatScroll" class="chat-scroll"></div>
+      <div id="liveVoiceOrbWrap" class="live-voice-wrap">
+        <div id="voiceSkyOrb" onclick="listenLiveVoiceTurn()" title="Tap to speak to H.I.N.A"></div>
+        <div id="voiceStateLabel" style="font-size:11.5px;color:var(--muted);">Listening...</div>
+      </div>
       <div id="composerDock" class="composer-dock">
         <div id="attachChipDock" style="display:none;max-width:740px;margin:0 auto 6px;font-size:12px;color:#93c5fd;"></div>
         <div class="pill-box">
           <button class="icon-btn" title="Attach file (.pdf, .docx, .py, .txt, .csv)" onclick="triggerAttach()">📎</button>
           <button class="icon-btn" title="Skills &amp; Plugins" onclick="openSettings('skills')">＋</button>
-          <input id="promptDock" placeholder="Ask, attach a file, /doc pdf, /github, /weather..." autocomplete="off" onkeydown="handleKey(event, 'dock')" />
-          <div class="mode-wrap">
+          <input id="promptDock" placeholder="Ask, attach a file, /doc pdf, /github, /weather..." autocomplete="off" onkeydown="handleKey(event, 'dock')" oninput="updateVoiceTypedBtn()" />
+          <div class="mode-wrap" id="dockModeWrap">
             <button type="button" class="mode-btn" onclick="toggleModeMenu('dock')"><span id="modeLabelDock">Auto</span> ▾</button>
             <div id="modePopDock" class="mode-pop up">
               <div id="modeListDock"></div>
@@ -803,8 +856,18 @@
               </div>
             </div>
           </div>
-          <button class="icon-btn" onclick="toggleMic('dock')" title="Voice Dictation">🎙️</button>
-          <button class="send-wave" onclick="submitPrompt('dock')" title="Send">➤</button>
+          <span id="dockNormalCtrl" style="display:inline-flex;align-items:center;gap:6px;">
+            <button class="icon-btn" onclick="toggleMic('dock')" title="Voice Dictation">🎙️</button>
+            <button class="send-wave" onclick="submitPrompt('dock')" title="Send">➤</button>
+            <button type="button" class="voice-orb-btn" id="startVoiceDock" onclick="startLiveVoiceMode()" title="Start Voice">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="9" width="2.5" height="6" rx="1.2"/><rect x="7.5" y="5" width="2.5" height="14" rx="1.2"/><rect x="12" y="3" width="2.5" height="18" rx="1.2"/><rect x="16.5" y="6" width="2.5" height="12" rx="1.2"/><rect x="20.5" y="10" width="2" height="4" rx="1"/></svg>
+            </button>
+          </span>
+          <span id="dockVoiceCtrl" style="display:none;align-items:center;gap:6px;">
+            <button type="button" class="icon-btn" id="voiceMuteBtn" onclick="toggleLiveVoiceMic()" title="Mute or unmute mic">🎙️</button>
+            <button type="button" class="send-wave" id="voiceTypedSendBtn" style="display:none;" onclick="submitPrompt('dock')" title="Send">➤</button>
+            <button type="button" class="voice-orb-btn" id="voiceCloseBtn" onclick="stopLiveVoiceMode()" title="Exit Voice Mode">✕</button>
+          </span>
         </div>
       </div>
       <div class="legal-foot">
@@ -1167,6 +1230,8 @@
       activeProjectId: null,
       privateMode: false,
       speakOut: false,
+      voiceModeActive: false,
+      voiceMicMuted: false,
       model: 'hina-pro',
       modeName: 'Auto · H.I.N.A Pro',
       models: [],
@@ -1684,16 +1749,22 @@
       renderAttachmentChips();
     }
 
-    async function submitPrompt(where) {
+    async function submitPrompt(where, overrideText = null) {
       const inp = document.getElementById(where === 'hero' ? 'promptHero' : 'promptDock');
-      const text = inp.value.trim();
+      const text = (overrideText !== null ? String(overrideText) : inp.value).trim();
       if (!text) return;
       const att = STATE.attachment;
       inp.value = '';
+      updateVoiceTypedBtn();
       clearAttachment();
       showActiveThread();
       appendMessage('user', att ? `${text}\n[📎 ${att.filename}]` : text);
 
+      if (STATE.voiceModeActive) {
+        const lbl = document.getElementById('voiceStateLabel');
+        if (lbl) lbl.textContent = 'Thinking...';
+        try { window._liveVoiceRec?.abort?.(); } catch {}
+      }
       const thinkingEl = appendMessage('hina', 'Thinking...', { backend: STATE.model });
       const curCat = (STATE.models || DEFAULT_MODEL_LIST).find(m => m.id === STATE.model);
       const guestKeys = getGuestProviderKeys();
@@ -1733,7 +1804,10 @@
         if (!STATE.user) openAuthModal('signup');
         else openView('upgrade');
       }
-      speakIfEnabled(data.reply);
+      await speakIfEnabled(data.reply);
+      if (STATE.voiceModeActive && !STATE.voiceMicMuted) {
+        listenLiveVoiceTurn();
+      }
       if (STATE.user && !STATE.privateMode) refreshSidebarCollections();
       if (STATE.settings?.notifications?.browser_notifications && 'Notification' in window && Notification.permission === 'granted') {
         new Notification('H.I.N.A replied', { body: (data.reply || '').slice(0, 90) });
@@ -1803,6 +1877,8 @@
       if ('speechSynthesis' in window) {
         try { speechSynthesis.cancel(); } catch {}
       }
+      const orb = document.getElementById('voiceSkyOrb');
+      const lbl = document.getElementById('voiceStateLabel');
       if (voiceName !== 'Browser Natural') {
         const chunks = splitSpeechChunks(clean);
         const fetchChunk = (chunkText) => fetch('/api/tts', {
@@ -1825,38 +1901,136 @@
             const url = URL.createObjectURL(curBlob);
             const aud = new Audio(url);
             window._hinaAudio = aud;
-            aud.onplay = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = true; };
-            aud.onended = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = false; URL.revokeObjectURL(url); resolve(); };
-            aud.onerror = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = false; URL.revokeObjectURL(url); resolve(); };
+            aud.onplay = () => {
+              if (window._HINA_3D) window._HINA_3D.ttsActive = true;
+              orb?.classList.add('speaking');
+              if (STATE.voiceModeActive && lbl) lbl.textContent = 'Speaking...';
+            };
+            aud.onended = () => {
+              if (window._HINA_3D) window._HINA_3D.ttsActive = false;
+              orb?.classList.remove('speaking');
+              URL.revokeObjectURL(url);
+              resolve();
+            };
+            aud.onerror = () => {
+              if (window._HINA_3D) window._HINA_3D.ttsActive = false;
+              orb?.classList.remove('speaking');
+              URL.revokeObjectURL(url);
+              resolve();
+            };
             aud.play().catch(() => { URL.revokeObjectURL(url); resolve(); });
           });
         }
         if (window._HINA_3D) window._HINA_3D.ttsActive = false;
+        orb?.classList.remove('speaking');
         if (STATE._ttsSeq === seq) return;
       }
       if (STATE._ttsSeq === seq) speakBrowserFallback(clean, beh);
     }
 
     function syncVoiceUi() {
-      const on = !!STATE.speakOut;
+      const on = !!STATE.speakOut || !!STATE.voiceModeActive;
       const vb = document.getElementById('roamVoiceBtn');
       if (vb) vb.textContent = on ? '🔊 Voice' : '🔇 Voice';
       const tb = document.getElementById('voiceModeBtn');
       if (tb) {
-        tb.textContent = on ? '🔊 \u00a0Voice: On' : '🔇 \u00a0Voice: Off';
+        tb.textContent = STATE.voiceModeActive ? '🎙️ \u00a0Voice Mode: On' : (on ? '🔊 \u00a0Voice: On' : '🔇 \u00a0Voice: Off');
         tb.classList.toggle('on', on);
+      }
+      document.getElementById('liveVoiceOrbWrap')?.classList.toggle('open', !!STATE.voiceModeActive);
+      const norm = document.getElementById('dockNormalCtrl');
+      const vctrl = document.getElementById('dockVoiceCtrl');
+      if (norm) norm.style.display = STATE.voiceModeActive ? 'none' : 'inline-flex';
+      if (vctrl) vctrl.style.display = STATE.voiceModeActive ? 'inline-flex' : 'none';
+      const pd = document.getElementById('promptDock');
+      if (pd) pd.placeholder = STATE.voiceModeActive ? 'Type or speak to H.I.N.A...' : 'Ask, attach a file, /doc pdf, /github, /weather...';
+    }
+
+    function updateVoiceTypedBtn() {
+      const b = document.getElementById('voiceTypedSendBtn');
+      if (!b) return;
+      const hasTxt = !!(document.getElementById('promptDock')?.value || '').trim();
+      b.style.display = (STATE.voiceModeActive && hasTxt) ? 'grid' : 'none';
+    }
+
+    function listenLiveVoiceTurn() {
+      if (!STATE.voiceModeActive || STATE.voiceMicMuted) return;
+      const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const lbl = document.getElementById('voiceStateLabel');
+      const orb = document.getElementById('voiceSkyOrb');
+      if (!Rec) {
+        if (lbl) lbl.textContent = 'Voice Mode ready (type below to talk)';
+        return;
+      }
+      try { window._liveVoiceRec?.abort?.(); } catch {}
+      const rec = new Rec();
+      window._liveVoiceRec = rec;
+      rec.lang = 'en-US';
+      rec.interimResults = false;
+      orb?.classList.remove('muted');
+      if (lbl) lbl.textContent = 'Listening...';
+      rec.onresult = (ev) => {
+        const transcript = (ev.results?.[0]?.[0]?.transcript || '').trim();
+        if (transcript && STATE.voiceModeActive) {
+          submitPrompt('dock', transcript);
+        }
+      };
+      rec.onerror = () => {
+        if (STATE.voiceModeActive && lbl) lbl.textContent = 'Tap orb or type below';
+      };
+      rec.onend = () => {
+        if (STATE.voiceModeActive && !STATE.voiceMicMuted && !window._HINA_3D?.ttsActive && lbl && lbl.textContent === 'Listening...') {
+          lbl.textContent = 'Tap orb or type below';
+        }
+      };
+      try { rec.start(); } catch {}
+    }
+
+    function startLiveVoiceMode() {
+      openView('chat');
+      showActiveThread();
+      STATE.voiceModeActive = true;
+      STATE.voiceMicMuted = false;
+      STATE.speakOut = true;
+      syncVoiceUi();
+      const mb = document.getElementById('voiceMuteBtn');
+      if (mb) mb.textContent = '🎙️';
+      listenLiveVoiceTurn();
+    }
+
+    function stopLiveVoiceMode() {
+      STATE.voiceModeActive = false;
+      STATE.speakOut = false;
+      STATE._ttsSeq = (STATE._ttsSeq || 0) + 1;
+      try { window._liveVoiceRec?.abort?.(); } catch {}
+      if (window._hinaAudio) { try { window._hinaAudio.pause(); } catch {} }
+      if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch {} }
+      if (window._HINA_3D) window._HINA_3D.ttsActive = false;
+      document.getElementById('voiceSkyOrb')?.classList.remove('speaking', 'muted');
+      syncVoiceUi();
+      saveSettingPatch({ behavior: { speak_out: false } });
+    }
+
+    function toggleLiveVoiceMic() {
+      STATE.voiceMicMuted = !STATE.voiceMicMuted;
+      const mb = document.getElementById('voiceMuteBtn');
+      const orb = document.getElementById('voiceSkyOrb');
+      const lbl = document.getElementById('voiceStateLabel');
+      if (mb) mb.textContent = STATE.voiceMicMuted ? '🔇' : '🎙️';
+      orb?.classList.toggle('muted', STATE.voiceMicMuted);
+      if (STATE.voiceMicMuted) {
+        try { window._liveVoiceRec?.abort?.(); } catch {}
+        if (lbl) lbl.textContent = 'Mic muted (type below or tap mic)';
+      } else {
+        listenLiveVoiceTurn();
       }
     }
 
     function toggleHinaVoice() {
-      STATE.speakOut = !STATE.speakOut;
-      STATE._ttsSeq = (STATE._ttsSeq || 0) + 1;
-      syncVoiceUi();
-      saveSettingPatch({ behavior: { speak_out: STATE.speakOut } });
-      if (!STATE.speakOut) {
-        if (window._hinaAudio) { try { window._hinaAudio.pause(); } catch {} }
-        if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch {} }
-        if (window._HINA_3D) window._HINA_3D.ttsActive = false;
+      if (STATE.voiceModeActive) {
+        stopLiveVoiceMode();
+      } else {
+        startLiveVoiceMode();
       }
     }
     function cycleHinaSize() { window._HINA_3D?.cycleSize?.(); }

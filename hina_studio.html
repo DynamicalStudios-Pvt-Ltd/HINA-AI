@@ -2288,26 +2288,79 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       openDeletedChatsPanel();
     }
 
-    async function loadCompanyPolicyInline() {
+    async function loadCompanyPolicyInline(skipPrompt = false) {
       const box = document.getElementById('companyPolBox');
-      const key = prompt('Enter X-Admin-Key (leave empty on localhost):', sessionStorage.getItem('hina_admin_key') || '');
-      if (key !== null) saveAdminKey(key);
+      if (!skipPrompt && !sessionStorage.getItem('hina_admin_key')) {
+        const key = prompt('Enter X-Admin-Key (leave empty on localhost if no secret):', '');
+        if (key !== null) saveAdminKey(key);
+      }
       const res = await fetch('/api/policy', { headers: adminHeaders() });
       const data = await res.json();
-      if (!res.ok) { alert(data.error || 'Admin auth required'); return; }
+      if (!res.ok) {
+        const keyRetry = prompt('Admin key needed. Enter X-Admin-Key:', sessionStorage.getItem('hina_admin_key') || '');
+        if (keyRetry === null) return;
+        saveAdminKey(keyRetry);
+        return loadCompanyPolicyInline(true);
+      }
       box.style.display = 'block';
-      box.innerHTML = `
-        <div style="display:flex;gap:8px;margin-bottom:8px;">
-          <input id="newGlobalRule" class="field-inp" placeholder="Add company rule..." />
-          <button class="btn-white" onclick="addGlobalRule()">Add</button>
+      const rulesHtml = (data.company_rules || []).map((r, i) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 8px;background:#1a1a1d;border:1px solid var(--border);border-radius:8px;margin-bottom:4px;font-size:12px;">
+          <span>• ${r}</span>
+          <button class="mini-act" onclick="removeGlobalRule(${i})">✕</button>
         </div>
-        <div style="font-size:12px;color:var(--muted);">${(data.company_rules||[]).map(r=>'• '+r).join('<br>')||'No global rules set.'}</div>`;
+      `).join('') || '<div style="font-size:12px;color:var(--muted);">No global rules set.</div>';
+      box.innerHTML = `
+        <div style="display:grid;gap:8px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <input id="polAsstName" class="field-inp" value="${(data.assistant_name||'H.I.N.A').replace(/"/g,'&quot;')}" placeholder="Assistant Name" />
+            <input id="polCompName" class="field-inp" value="${(data.company_name||'DynamicalStudios Pvt Ltd').replace(/"/g,'&quot;')}" placeholder="Company Name" />
+          </div>
+          <div>
+            <div class="set-sub" style="margin-bottom:4px;">System Persona (controls how H.I.N.A behaves globally)</div>
+            <textarea id="polPersona" class="field-inp" rows="2">${data.system_persona || ''}</textarea>
+          </div>
+          <div>
+            <div class="set-sub" style="margin-bottom:4px;">Blocked Keywords (comma-separated, empty = zero blocks)</div>
+            <input id="polBlocked" class="field-inp" value="${(data.blocked_keywords || []).join(', ')}" placeholder="e.g. spam, malware (leave blank for unfiltered)" />
+          </div>
+          <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:12px;">
+            <label><input id="polWebChk" type="checkbox" ${data.allow_web_search!==false?'checked':''} /> Allow Web Search</label>
+            <label><input id="polEvoChk" type="checkbox" ${data.allow_tenant_evolution!==false?'checked':''} /> Allow Self-Evolution</label>
+            <button class="btn-white" style="margin-left:auto;padding:5px 12px;" onclick="savePolicySettings()">Save Rulebook</button>
+          </div>
+          <div style="border-top:1px solid var(--border);padding-top:8px;">
+            <div class="set-sub" style="margin-bottom:6px;">Global Company Rules</div>
+            <div style="display:flex;gap:8px;margin-bottom:8px;">
+              <input id="newGlobalRule" class="field-inp" placeholder="Add company rule..." />
+              <button class="btn-white" onclick="addGlobalRule()">Add Rule</button>
+            </div>
+            ${rulesHtml}
+          </div>
+        </div>`;
+    }
+    async function savePolicySettings() {
+      const blocked = document.getElementById('polBlocked').value.split(',').map(s => s.trim()).filter(Boolean);
+      const payload = {
+        assistant_name: document.getElementById('polAsstName').value.trim(),
+        company_name: document.getElementById('polCompName').value.trim(),
+        system_persona: document.getElementById('polPersona').value.trim(),
+        blocked_keywords: blocked,
+        allow_web_search: document.getElementById('polWebChk').checked,
+        allow_tenant_evolution: document.getElementById('polEvoChk').checked,
+      };
+      const res = await fetch('/api/policy', { method: 'POST', headers: adminHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(payload) });
+      if (!res.ok) { alert('Could not save policy (check X-Admin-Key).'); return; }
+      loadCompanyPolicyInline(true);
     }
     async function addGlobalRule() {
       const val = document.getElementById('newGlobalRule').value.trim();
       if (!val) return;
       await fetch('/api/policy', { method: 'POST', headers: adminHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ add_rule: val }) });
-      loadCompanyPolicyInline();
+      loadCompanyPolicyInline(true);
+    }
+    async function removeGlobalRule(idx) {
+      await fetch('/api/policy?index=' + idx, { method: 'DELETE', headers: adminHeaders() });
+      loadCompanyPolicyInline(true);
     }
     async function addPersonalSkill() {
       const name = prompt('Skill Name:'); if (!name) return;

@@ -98,7 +98,7 @@ class HinaServerContext:
         self.hermes_root = DEFAULT_HERMES_DIR
         self._hermes_cache: Dict[str, HinaHermesMemory] = {}
         self.session_fts = HinaSessionFTS(os.path.join(self.hermes_root, "hina_sessions.db"))
-        self.skill_store = HinaSkillStore(os.path.join(self.hermes_root, "skills"))
+        self.skill_store = HinaSkillStore(os.path.join(self.hermes_root, "skills"), seed_starters=True)
         self.todo_board = HinaTodoBoard()
         self.gateways = HinaGatewayRegistry(DEFAULT_GATEWAYS_PATH)
         env_sec = os.environ.get("HINA_ADMIN_SECRET", "").strip()
@@ -2050,6 +2050,28 @@ def make_handler(ctx: HinaServerContext):
                 hm = ctx.get_hermes_mem(owner_id)
                 msg = hm.update_file(str(body.get("file", "MEMORY.md")), act, str(body.get("content", "")))
                 self._send_json(200, {"message": msg, "memory_md": hm.read_file("MEMORY.md"), "user_md": hm.read_file("USER.md"), "soul_md": hm.read_file("SOUL.md")})
+                return
+
+            if path == "/api/hermes/skill":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                act = str(body.get("action", "save")).strip().lower()
+                sname = str(body.get("name", "")).strip()
+                if act == "toggle":
+                    rec = ctx.skill_store.toggle_skill(sname)
+                    self._send_json(200 if rec else 404, {"skill": rec, "skills": ctx.skill_store.list_skills()})
+                    return
+                if not sname:
+                    self._send_json(400, {"error": "Skill name required"})
+                    return
+                rec = ctx.skill_store.save_skill(
+                    name=sname,
+                    content=str(body.get("content", "") or body.get("description", "")),
+                    description=str(body.get("description", "")),
+                )
+                self._send_json(201, {"skill": rec, "skills": ctx.skill_store.list_skills()})
                 return
 
             if path == "/api/agents/batch":

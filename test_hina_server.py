@@ -474,7 +474,7 @@ class TestHinaServerAndKeys(unittest.TestCase):
             ctx.scheduler = HinaCronScheduler(os.path.join(tmp, "cron.json"), runner_fn=ctx._run_cron_job)
             ctx.hermes_root = os.path.join(tmp, "hermes")
             ctx.session_fts = HinaSessionFTS(os.path.join(ctx.hermes_root, "hina_sessions.db"))
-            ctx.skill_store = HinaSkillStore(os.path.join(ctx.hermes_root, "skills"))
+            ctx.skill_store = HinaSkillStore(os.path.join(ctx.hermes_root, "skills"), seed_starters=True)
             ctx.gateways = HinaGatewayRegistry(os.path.join(tmp, "gateways.json"))
             port = srv.server_address[1]
             threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -811,6 +811,9 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 self.assertEqual(st_hm_post, 200)
                 self.assertIn("ap-south-1", hm_post["memory_md"])
                 ctx.skill_store.save_skill("api-check", "1. Hit /api/health", description="Health check skill")
+                st_tog_sk, tog_sk = _http_json(base + "/api/hermes/skill", method="POST", headers=p_hdr, body={"action": "toggle", "name": "generate-fresh-ideas"})
+                self.assertEqual(st_tog_sk, 200)
+                self.assertFalse(tog_sk["skill"]["enabled"])
                 st_cur, cur_res = _http_json(base + "/api/hermes/memory", method="POST", headers=p_hdr, body={"action": "curate"})
                 self.assertEqual(st_cur, 200)
                 self.assertGreaterEqual(cur_res["curator"]["reviewed"], 1)

@@ -46,13 +46,25 @@ if getattr(sys, "frozen", False):
     os.environ.setdefault("HINA_DATA_DIR", _frozen_data)
     _boot_log(f"Frozen boot started pid={os.getpid()} exe={sys.executable}")
 
+from hina_agents import BUILTIN_AGENTS, HinaAgentOrchestrator
+from hina_auth import default_user_settings
 from hina_browser import HinaBrowserController
+from hina_docs import DOCS_DIR, create_document
+from hina_gateways import DEFAULT_GATEWAYS_PATH, HinaGatewayRegistry
 from hina_hermes import DEFAULT_HERMES_DIR, HinaHermesMemory, HinaProcessManager, HinaSessionFTS, HinaSkillStore, HinaTodoBoard
-from hina_jarvis import HinaJarvis, PRO_IMAGE_READY, PRO_LLM_READY, get_shared_pro_engine
+from hina_jarvis import HinaJarvis, PRO_IMAGE_READY, PRO_LLM_READY, get_shared_pro_engine, _live_web_lookup
+from hina_keys import PLAN_PRESETS
 from hina_mcp import DEFAULT_MCP_PATH, HinaMcpRegistry
+from hina_plugins import PLUGIN_CATALOG, _is_safe_public_url
 from hina_policy import HinaPolicyEngine
 from hina_providers import PROVIDER_META, list_models_for_client, mask_secret
 from hina_scheduler import DEFAULT_CRON_PATH, HinaCronScheduler
+
+try:
+    from hina_tts import is_neural_tts_ready, synthesize_anime_wav
+except Exception:  # pragma: no cover
+    def is_neural_tts_ready() -> bool: return False
+    def synthesize_anime_wav(*a, **kw): raise RuntimeError("TTS unavailable")
 
 try:
     from hina_pro_engine import GENERATED_DIR
@@ -69,8 +81,12 @@ except Exception:  # pragma: no cover
 
 BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_WORKSPACE = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else BASE_DIR
+_DATA_DIR = os.environ.get("HINA_DATA_DIR", "").strip() or os.path.dirname(os.path.abspath(__file__))
+STUDIO_HTML_PATH = os.path.join(BASE_DIR, "hina_studio.html")
 DESKTOP_HTML_PATH = os.path.join(BASE_DIR, "hina_desktop.html")
-DESKTOP_KEYS_PATH = os.path.join(os.environ.get("HINA_DATA_DIR", "").strip() or os.path.dirname(os.path.abspath(__file__)), "hina_desktop_keys.json")
+ASSETS_DIR = os.path.join(BASE_DIR, "assets")
+DESKTOP_KEYS_PATH = os.path.join(_DATA_DIR, "hina_desktop_keys.json")
+DESKTOP_STATE_PATH = os.path.join(_DATA_DIR, "hina_desktop_state.json")
 
 
 class HinaDesktopContext:
@@ -82,8 +98,16 @@ class HinaDesktopContext:
         jarvis: Optional[HinaJarvis] = None,
         token: Optional[str] = None,
         enable_pro: Optional[bool] = None,
+        data_dir: Optional[str] = None,
     ) -> None:
         self.workspace_root = os.path.abspath(workspace_root or BASE_DIR)
+        self.data_dir = os.path.abspath(data_dir) if data_dir else _DATA_DIR
+        self.keys_path = os.path.join(self.data_dir, "hina_desktop_keys.json")
+        self.state_path = os.path.join(self.data_dir, "hina_desktop_state.json")
+        hermes_dir = os.path.join(self.data_dir, "hermes_store") if data_dir else DEFAULT_HERMES_DIR
+        mcp_path = os.path.join(self.data_dir, "hina_mcp_servers.json") if data_dir else DEFAULT_MCP_PATH
+        cron_path = os.path.join(self.data_dir, "hina_cron_jobs.json") if data_dir else DEFAULT_CRON_PATH
+        gw_path = os.path.join(self.data_dir, "hina_gateways.json") if data_dir else DEFAULT_GATEWAYS_PATH
         self.token = token or secrets.token_urlsafe(24)
         pro_flag = (PRO_LLM_READY and os.environ.get("HINA_PRO_ENGINE", "") != "0") if enable_pro is None else bool(enable_pro)
         _boot_log("ctx: HinaPolicyEngine")
@@ -96,19 +120,113 @@ class HinaDesktopContext:
             policy=self.policy,
             enable_pro=pro_flag,
         )
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self.jobs: Dict[str, Dict[str, Any]] = {}
         _boot_log("ctx: mcp/browser/scheduler")
-        self.mcp_registry = HinaMcpRegistry(DEFAULT_MCP_PATH, allow_stdio=True, allow_local_urls=True)
+        self.mcp_registry = HinaMcpRegistry(mcp_path, allow_stdio=True, allow_local_urls=True)
         self.browser_ctrl = HinaBrowserController(generated_dir=GENERATED_DIR, allow_local_urls=True)
-        self.scheduler = HinaCronScheduler(DEFAULT_CRON_PATH, runner_fn=self._run_cron_job, start_daemon=False)
+        self.scheduler = HinaCronScheduler(cron_path, runner_fn=self._run_cron_job, start_daemon=False)
         _boot_log("ctx: hermes")
-        self.hermes_mem = HinaHermesMemory(DEFAULT_HERMES_DIR)
-        self.session_fts = HinaSessionFTS(os.path.join(DEFAULT_HERMES_DIR, "hina_sessions.db"))
-        self.skill_store = HinaSkillStore(os.path.join(DEFAULT_HERMES_DIR, "skills"))
+        self.hermes_mem = HinaHermesMemory(hermes_dir)
+        self.session_fts = HinaSessionFTS(os.path.join(hermes_dir, "hina_sessions.db"))
+        self.skill_store = HinaSkillStore(os.path.join(hermes_dir, "skills"), seed_starters=True)
         self.todo_board = HinaTodoBoard()
         self.process_mgr = HinaProcessManager()
+        self.agents = HinaAgentOrchestrator()
+        self.gateways = HinaGatewayRegistry(gw_path)
+        self._state = self._load_state()
         _boot_log("ctx: done")
+
+    def _default_desktop_state(self) -> Dict[str, Any]:
+        return {
+            "settings": default_user_settings(),
+            "chats": {},
+            "bots": [],
+            "projects": [],
+            "custom_agents": [],
+            "agent_secrets": {},
+            "plugin_secrets": {},
+            "library": [],
+        }
+
+    def _load_state(self) -> Dict[str, Any]:
+        st = self._default_desktop_state()
+        if os.path.isfile(self.state_path):
+            try:
+                with open(self.state_path, "r", encoding="utf-8") as f:
+                    raw = json.load(f)
+                if isinstance(raw, dict):
+                    st.update(raw)
+            except Exception:
+                pass
+        return st
+
+    def _save_state(self) -> None:
+        with self._lock:
+            os.makedirs(os.path.dirname(os.path.abspath(self.state_path)), exist_ok=True)
+            with open(self.state_path, "w", encoding="utf-8") as f:
+                json.dump(self._state, f, indent=2)
+
+    def desktop_user_record(self) -> Dict[str, Any]:
+        with self._lock:
+            return {
+                "id": "local",
+                "name": "Local Owner",
+                "email": "desktop@local",
+                "plan": "pro",
+                "provider": "desktop",
+                "api_key_prefix": "hina_desktop",
+                "settings": dict(self._state.get("settings") or default_user_settings()),
+                "plugin_secrets": dict(self._state.get("plugin_secrets") or {}),
+                "bots": list(self._state.get("bots") or []),
+                "projects": list(self._state.get("projects") or []),
+            }
+
+    def get_plugins_view(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            ca = (self._state.get("settings") or default_user_settings()).get("connected_apps") or {}
+            p_sec = self._state.get("plugin_secrets") or {}
+            out: List[Dict[str, Any]] = []
+            for item in PLUGIN_CATALOG:
+                pid = item["id"]
+                entry = ca.get(pid)
+                raw_conn = entry.get("connected", False) if isinstance(entry, dict) else bool(entry)
+                is_conn = bool(raw_conn or item.get("builtin_active", False))
+                sec_val = str(p_sec.get(pid, ""))
+                out.append({
+                    **item,
+                    "connected": is_conn,
+                    "user_connected": bool(raw_conn),
+                    "detail": entry.get("detail", "") if isinstance(entry, dict) else "",
+                    "has_secret": bool(sec_val),
+                    "masked_secret": mask_secret(sec_val),
+                })
+            return out
+
+    def update_desktop_settings(self, patch: Dict[str, Any]) -> Dict[str, Any]:
+        with self._lock:
+            st = self._state.setdefault("settings", default_user_settings())
+            for k, v in patch.items():
+                if k == "provider_keys" and isinstance(v, dict):
+                    self.save_keys(v)
+                    continue
+                if isinstance(v, dict) and isinstance(st.get(k), dict):
+                    st[k].update(v)
+                else:
+                    st[k] = v
+            self._save_state()
+            return dict(st)
+
+    def add_desktop_chat(self, chat_id: Optional[str], user_txt: str, reply_txt: str, meta: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        with self._lock:
+            chats = self._state.setdefault("chats", {})
+            cid = chat_id if (chat_id and chat_id in chats) else f"c_{uuid.uuid4().hex[:8]}"
+            rec = chats.setdefault(cid, {"id": cid, "title": (user_txt[:42] or "Desktop Chat"), "messages": [], "updated_at": time.strftime("%Y-%m-%d %H:%M")})
+            rec["messages"].append({"role": "user", "text": user_txt})
+            rec["messages"].append({"role": "hina", "text": reply_txt, **(meta or {})})
+            rec["updated_at"] = time.strftime("%Y-%m-%d %H:%M")
+            self._save_state()
+            return dict(rec)
 
     def _run_cron_job(self, job: Dict[str, Any]) -> str:
         res = self.jarvis.handle(
@@ -126,10 +244,10 @@ class HinaDesktopContext:
         return str(res.get("reply", ""))
 
     def load_keys(self) -> Dict[str, str]:
-        if not os.path.isfile(DESKTOP_KEYS_PATH):
+        if not os.path.isfile(self.keys_path):
             return {}
         try:
-            with open(DESKTOP_KEYS_PATH, "r", encoding="utf-8") as f:
+            with open(self.keys_path, "r", encoding="utf-8") as f:
                 raw = json.load(f)
             return {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
         except Exception:
@@ -145,8 +263,8 @@ class HinaDesktopContext:
                     cur[kl] = val
                 else:
                     cur.pop(kl, None)
-        os.makedirs(os.path.dirname(os.path.abspath(DESKTOP_KEYS_PATH)), exist_ok=True)
-        with open(DESKTOP_KEYS_PATH, "w", encoding="utf-8") as f:
+        os.makedirs(os.path.dirname(os.path.abspath(self.keys_path)), exist_ok=True)
+        with open(self.keys_path, "w", encoding="utf-8") as f:
             json.dump(cur, f, indent=2)
         return cur
 
@@ -292,17 +410,56 @@ def make_desktop_handler(ctx: HinaDesktopContext):
             qs = parse_qs(parsed.query)
 
             if path == "/" or path == "/index.html":
-                if os.path.exists(DESKTOP_HTML_PATH):
+                if os.path.exists(STUDIO_HTML_PATH):
+                    with open(STUDIO_HTML_PATH, "r", encoding="utf-8") as f:
+                        html = f.read()
+                    boot_js = f"<script>window.__HINA_DESKTOP_TOKEN__={json.dumps(ctx.token)};window.__HINA_DESKTOP_MODE__=true;</script></head>"
+                    html = html.replace("</head>", boot_js, 1)
+                elif os.path.exists(DESKTOP_HTML_PATH):
                     with open(DESKTOP_HTML_PATH, "r", encoding="utf-8") as f:
                         html = f.read().replace("{{DESKTOP_TOKEN}}", ctx.token)
                 else:
-                    html = "<h1>hina_desktop.html missing</h1>"
+                    html = "<h1>Studio HTML missing</h1>"
                 raw = html.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
+                return
+
+            if path == "/legacy":
+                html = open(DESKTOP_HTML_PATH, "r", encoding="utf-8").read().replace("{{DESKTOP_TOKEN}}", ctx.token) if os.path.exists(DESKTOP_HTML_PATH) else "<h1>Missing</h1>"
+                raw = html.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+
+            if path.startswith("/assets/"):
+                fname = path[len("/assets/"):]
+                if not re.fullmatch(r"[a-zA-Z0-9_\-]+\.(?:vrm|glb|png|jpg|svg|webp)", fname):
+                    self._send_json(400, {"error": "Invalid asset filename"})
+                    return
+                fpath = os.path.join(ASSETS_DIR, fname)
+                if not os.path.isfile(fpath):
+                    self._send_json(404, {"error": "Asset not found"})
+                    return
+                ext = fname.rsplit(".", 1)[-1].lower()
+                mime_map = {"vrm": "model/gltf-binary", "glb": "model/gltf-binary", "png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml", "webp": "image/webp"}
+                fsize = os.path.getsize(fpath)
+                self.send_response(200)
+                self.send_header("Content-Type", mime_map.get(ext, "application/octet-stream"))
+                self.send_header("Content-Length", str(fsize))
+                self.end_headers()
+                with open(fpath, "rb") as af:
+                    while True:
+                        chunk = af.read(65536)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
                 return
 
             if path.startswith("/generated/"):
@@ -321,6 +478,25 @@ def make_desktop_handler(ctx: HinaDesktopContext):
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
+                return
+
+            if path.startswith("/docs/"):
+                fname = path[len("/docs/"):]
+                if not re.fullmatch(r"[a-zA-Z0-9_\-]+\.(?:docx|pdf|pptx|xlsx)", fname):
+                    self._send_json(400, {"error": "Invalid document filename"})
+                    return
+                fpath = os.path.join(DOCS_DIR, fname)
+                if not os.path.isfile(fpath):
+                    self._send_json(404, {"error": "Document not found"})
+                    return
+                with open(fpath, "rb") as df:
+                    d_bytes = df.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+                self.send_header("Content-Length", str(len(d_bytes)))
+                self.end_headers()
+                self.wfile.write(d_bytes)
                 return
 
             if not self._check_token():
@@ -363,6 +539,122 @@ def make_desktop_handler(ctx: HinaDesktopContext):
                     self._send_json(404, {"error": "Job not found"})
                     return
                 self._send_json(200, job)
+                return
+
+            if path == "/api/auth/me":
+                pkm = ctx.load_keys()
+                u = ctx.desktop_user_record()
+                st = u["settings"]
+                st["provider_keys"] = {k: mask_secret(v) for k, v in pkm.items() if v}
+                st["provider_keys_set"] = {k: bool(v) for k, v in pkm.items() if v}
+                self._send_json(200, {
+                    "user": u,
+                    "usage": {"requests": 0, "quota_requests": 0, "tokens_used": 0},
+                    "guest_usage": {"remaining": 9999, "limit": 9999},
+                    "models": list_models_for_client(provider_keys_map=pkm),
+                    "providers": PROVIDER_META,
+                    "google_oauth_enabled": False,
+                    "github_oauth_enabled": False,
+                    "smtp_otp_enabled": False,
+                    "stripe_enabled": False,
+                    "guest_settings": st,
+                })
+                return
+
+            if path == "/api/stats":
+                out = ctx.jarvis.handle("/stats", speak=False, allow_shell=False)
+                out.update({
+                    "feedback": ctx.jarvis.memory.data.get("feedback", {}),
+                    "evolved_rules": ctx.jarvis.memory.data.get("evolved_rules", []),
+                    "safe_mode": False,
+                    "plans": PLAN_PRESETS,
+                    "pro_llm_ready": PRO_LLM_READY,
+                    "pro_image_ready": PRO_IMAGE_READY,
+                    "enable_pro": ctx.jarvis.enable_pro,
+                })
+                self._send_json(200, out)
+                return
+
+            if path == "/api/plugins":
+                self._send_json(200, {"plugins": ctx.get_plugins_view()})
+                return
+
+            if path == "/api/agents":
+                with ctx._lock:
+                    custom_ag = list(ctx._state.get("custom_agents") or [])
+                self._send_json(200, {"builtin": BUILTIN_AGENTS, "custom": custom_ag, "runs": ctx.agents.list_runs("local")})
+                return
+
+            if path == "/api/agents/run":
+                rid = (qs.get("id") or [""])[0]
+                run = ctx.agents.get_run(rid, user_id="local")
+                self._send_json(200 if run else 404, {"run": run} if run else {"error": "Agent run not found"})
+                return
+
+            if path == "/api/chats":
+                cid = (qs.get("id") or [""])[0]
+                with ctx._lock:
+                    chats = ctx._state.get("chats") or {}
+                    if cid:
+                        c = chats.get(cid)
+                        self._send_json(200 if c else 404, {"chat": c} if c else {"error": "Chat not found"})
+                        return
+                    rows = sorted(chats.values(), key=lambda x: x.get("updated_at", ""), reverse=True)
+                    self._send_json(200, {"chats": rows})
+                return
+
+            if path == "/api/bots":
+                with ctx._lock:
+                    self._send_json(200, {"bots": list(ctx._state.get("bots") or [])})
+                return
+
+            if path == "/api/projects":
+                with ctx._lock:
+                    self._send_json(200, {"projects": list(ctx._state.get("projects") or [])})
+                return
+
+            if path == "/api/library":
+                items = []
+                if os.path.isdir(GENERATED_DIR):
+                    for fn in sorted(os.listdir(GENERATED_DIR), reverse=True)[:24]:
+                        if fn.endswith(".png"):
+                            items.append({"id": fn, "url": f"/generated/{fn}", "prompt": "Generated Studio Image"})
+                self._send_json(200, {"items": items})
+                return
+
+            if path == "/api/mcp":
+                self._send_json(200, {"servers": ctx.mcp_registry.list_public_servers()})
+                return
+
+            if path == "/api/cron":
+                self._send_json(200, {"jobs": ctx.scheduler.list_jobs(owner_id="local")})
+                return
+
+            if path == "/api/hermes/memory":
+                self._send_json(200, {
+                    "memory_md": ctx.hermes_mem.read_file("MEMORY.md"),
+                    "user_md": ctx.hermes_mem.read_file("USER.md"),
+                    "soul_md": ctx.hermes_mem.read_file("SOUL.md"),
+                    "skills": ctx.skill_store.list_skills(),
+                    "todos": ctx.todo_board.manage("list", owner_id="local"),
+                })
+                return
+
+            if path == "/api/hermes/recall":
+                q_str = (qs.get("q") or [""])[0].strip()
+                self._send_json(200, {"hits": ctx.session_fts.search(q_str, owner_id="local", limit=8)})
+                return
+
+            if path == "/api/gateways":
+                self._send_json(200, {"gateways": ctx.gateways.list_gateways("local"), "logs": ctx.gateways.list_logs("local")})
+                return
+
+            if path in ("/api/plans", "/api/billing/orders", "/api/chats/deleted", "/api/chats/shared", "/api/storage"):
+                self._send_json(200, {"plans": PLAN_PRESETS, "orders": [], "deleted": [], "shared": [], "used_bytes": 0, "used_mb": 0, "limit_gb": 1.0})
+                return
+
+            if path == "/api/hina/thought":
+                self._send_json(200, {"thought": "H.I.N.A Desktop Engine online — Workspace, Agents, Voice & Hermes ready!", "mood": "happy"})
                 return
 
             self._send_json(404, {"error": f"Unknown endpoint: {path}"})
@@ -461,6 +753,179 @@ def make_desktop_handler(ctx: HinaDesktopContext):
                 self._send_json(201 if ok else 400, {"job": rec if ok else None, "error": None if ok else rec.get("error"), "cron_jobs": ctx.scheduler.list_jobs(owner_id="local")})
                 return
 
+            if path == "/api/chat":
+                prompt = str(body.get("prompt", "")).strip()
+                if not prompt:
+                    self._send_json(400, {"error": "Missing prompt"})
+                    return
+                req_model = str(body.get("model", "")).strip() or None
+                is_private = bool(body.get("private", False))
+                chat_id = str(body.get("chat_id", "")).strip() or None
+                allow_shell = bool(body.get("allow_shell", True))
+                allow_pc = bool(body.get("allow_pc_control", True))
+                pkm = ctx.load_keys()
+                u = ctx.desktop_user_record()
+                wants_agents = bool(body.get("agent_mode", False)) or ((req_model or "").lower() == "hina-agents")
+                m_at = re.match(r"^@([a-zA-Z0-9_\-]+)\s+(.+)$", prompt, flags=re.DOTALL)
+                m_cmd_ag = re.match(r"^/(agent|team|research)\s+(.+)$", prompt, flags=re.IGNORECASE | re.DOTALL)
+                if wants_agents or m_at or m_cmd_ag:
+                    target_ag = m_at.group(1) if m_at else ("researcher" if (m_cmd_ag and m_cmd_ag.group(1).lower() == "research") else None)
+                    goal = (m_at.group(2) if m_at else (m_cmd_ag.group(2) if m_cmd_ag else prompt)).strip()
+                    mission = ctx.agents.start_mission(
+                        goal=goal, runner=ctx.jarvis, user_id="local", target_agent=target_ag,
+                        custom_agents=list(ctx._state.get("custom_agents") or []), plugin_secrets=u["plugin_secrets"],
+                        agent_secrets=dict(ctx._state.get("agent_secrets") or {}), web_lookup_fn=_live_web_lookup,
+                        requested_model=None if req_model == "hina-agents" else req_model, async_run=False,
+                    )
+                    res = {"assistant": "Hina", "backend": mission.get("backend", "hina_agents:team"), "reply": mission.get("final_reply", ""), "docs": mission.get("docs", []), "images": mission.get("images", []), "agent_steps": mission.get("steps", [])}
+                else:
+                    attach_txt = str(body.get("attachment_text", "")).strip()
+                    attach_name = str(body.get("attachment_name", "")).strip()[:80]
+                    eff_prompt = f"[Attached File '{attach_name}':\n{attach_txt[:4500]}]\nUser request: {prompt}" if attach_txt else prompt
+                    pers_mem = bool(body.get("personal_memory", True)) and not is_private
+                    res = ctx.jarvis.handle(
+                        eff_prompt, speak=False, allow_shell=allow_shell,
+                        conversation_history=body.get("history"), requested_model=req_model,
+                        workspace_root=ctx.workspace_root, allow_pc_control=bool(allow_shell and allow_pc),
+                        plugin_secrets=u["plugin_secrets"], user_record=u,
+                        provider_key=str(body.get("provider_key", "")), provider_keys_map=pkm,
+                        mcp_registry=ctx.mcp_registry, scheduler=ctx.scheduler, browser_ctrl=ctx.browser_ctrl,
+                        hermes_mem=ctx.hermes_mem if pers_mem else None, session_fts=ctx.session_fts,
+                        skill_store=ctx.skill_store, todo_board=ctx.todo_board, process_mgr=ctx.process_mgr,
+                        enable_hermes_memory=pers_mem,
+                    )
+                if not is_private:
+                    saved = ctx.add_desktop_chat(chat_id, prompt, str(res.get("reply", "")), meta=res)
+                    res["chat_id"] = saved["id"]
+                    ctx.session_fts.index_turn("local", saved["id"], saved["title"], "user", prompt)
+                    ctx.session_fts.index_turn("local", saved["id"], saved["title"], "hina", str(res.get("reply", "")))
+                self._send_json(200, res)
+                return
+
+            if path == "/api/settings":
+                st = ctx.update_desktop_settings(body)
+                pkm = ctx.load_keys()
+                self._send_json(200, {"settings": st, "models": list_models_for_client(provider_keys_map=pkm)})
+                return
+
+            if path == "/api/plugins/connect":
+                pid = str(body.get("id", "")).strip().lower()
+                conn = bool(body.get("connected", True))
+                sec = body.get("secret")
+                with ctx._lock:
+                    ca = ctx._state.setdefault("settings", default_user_settings()).setdefault("connected_apps", {})
+                    p_sec = ctx._state.setdefault("plugin_secrets", {})
+                    if not conn:
+                        p_sec.pop(pid, None)
+                        ca[pid] = {"connected": False, "detail": ""}
+                    else:
+                        if sec is not None and str(sec).strip():
+                            p_sec[pid] = str(sec).strip()
+                        ca[pid] = {"connected": True, "detail": str(body.get("detail", "") or "Connected").strip()}
+                    ctx._save_state()
+                self._send_json(200, {"connected": conn, "plugins": ctx.get_plugins_view()})
+                return
+
+            if path == "/api/agents":
+                name = str(body.get("name", "")).strip()[:40]
+                if not name:
+                    self._send_json(400, {"error": "Agent name is required."})
+                    return
+                with ctx._lock:
+                    ag = {"id": f"ag_{uuid.uuid4().hex[:8]}", "name": name, "role": str(body.get("role", "Specialist")).strip(), "type": str(body.get("type", "internal")).strip(), "system_prompt": str(body.get("system_prompt", "")).strip(), "endpoint_url": str(body.get("endpoint_url", "")).strip(), "model": str(body.get("model", "")).strip()}
+                    ctx._state.setdefault("custom_agents", []).append(ag)
+                    if body.get("api_key"):
+                        ctx._state.setdefault("agent_secrets", {})[ag["id"]] = str(body["api_key"]).strip()
+                    ctx._save_state()
+                    self._send_json(201, {"agents": list(ctx._state["custom_agents"])})
+                return
+
+            if path == "/api/agents/run":
+                goal = str(body.get("goal", body.get("prompt", ""))).strip()
+                if not goal:
+                    self._send_json(400, {"error": "Missing goal."})
+                    return
+                mission = ctx.agents.start_mission(goal=goal, runner=ctx.jarvis, user_id="local", target_agent=str(body.get("agent_id", "")).strip() or None, custom_agents=list(ctx._state.get("custom_agents") or []), web_lookup_fn=_live_web_lookup, async_run=bool(body.get("async", False)))
+                self._send_json(202 if body.get("async") else 200, {"run": mission})
+                return
+
+            if path in ("/api/bots", "/api/projects"):
+                kind = "bots" if path == "/api/bots" else "projects"
+                with ctx._lock:
+                    arr = ctx._state.setdefault(kind, [])
+                    rec = {"id": f"{kind[:1]}_{uuid.uuid4().hex[:8]}", "name": str(body.get("name", kind[:-1])).strip(), "system_prompt": str(body.get("system_prompt", "")).strip()}
+                    arr.append(rec)
+                    ctx._save_state()
+                    self._send_json(201, {kind: list(arr)})
+                return
+
+            if path == "/api/mcp":
+                act = str(body.get("action", "add")).strip().lower()
+                if act == "refresh":
+                    ok_d, msg_d = ctx.mcp_registry.discover_tools(str(body.get("id", "")))
+                    self._send_json(200 if ok_d else 400, {"ok": ok_d, "detail": msg_d, "servers": ctx.mcp_registry.list_public_servers()})
+                    return
+                ok_s, info = ctx.mcp_registry.add_server(name=str(body.get("name", "")), transport=str(body.get("transport", "http")), url=str(body.get("url", "")), command=str(body.get("command", "")))
+                self._send_json(201 if ok_s else 400, {**info, "servers": ctx.mcp_registry.list_public_servers()})
+                return
+
+            if path == "/api/cron":
+                act = str(body.get("action", "add")).strip().lower()
+                if act == "toggle":
+                    ok, rec = ctx.scheduler.toggle_job(str(body.get("id", "")), owner_id="local")
+                    self._send_json(200 if ok else 404, {"job": rec, "jobs": ctx.scheduler.list_jobs(owner_id="local")})
+                    return
+                ok, rec = ctx.scheduler.add_job(name=str(body.get("name", "")), schedule=str(body.get("schedule", "every 30m")), prompt=str(body.get("prompt", "")), owner_id="local")
+                self._send_json(201 if ok else 400, {"job": rec, "jobs": ctx.scheduler.list_jobs(owner_id="local")})
+                return
+
+            if path == "/api/hermes/memory":
+                act = str(body.get("action", "update")).strip().lower()
+                if act == "curate":
+                    self._send_json(200, {"curator": ctx.skill_store.run_curator(), "skills": ctx.skill_store.list_skills()})
+                    return
+                msg = ctx.hermes_mem.update_file(str(body.get("file", "MEMORY.md")), act, str(body.get("content", "")))
+                self._send_json(200, {"message": msg, "memory_md": ctx.hermes_mem.read_file("MEMORY.md"), "user_md": ctx.hermes_mem.read_file("USER.md"), "soul_md": ctx.hermes_mem.read_file("SOUL.md")})
+                return
+
+            if path == "/api/hermes/skill":
+                act = str(body.get("action", "save")).strip().lower()
+                sname = str(body.get("name", "")).strip()
+                if act == "toggle":
+                    rec = ctx.skill_store.toggle_skill(sname)
+                    self._send_json(200 if rec else 404, {"skill": rec, "skills": ctx.skill_store.list_skills()})
+                    return
+                rec = ctx.skill_store.save_skill(name=sname, content=str(body.get("content", "") or body.get("description", "")), description=str(body.get("description", "")))
+                self._send_json(201, {"skill": rec, "skills": ctx.skill_store.list_skills()})
+                return
+
+            if path == "/api/gateways":
+                gw = ctx.gateways.create_gateway(owner_id="local", name=str(body.get("name", "Webhook Bridge")), platform=str(body.get("platform", "webhook")), bot_token=str(body.get("bot_token", "")))
+                self._send_json(201, {"gateway": gw, "gateways": ctx.gateways.list_gateways("local")})
+                return
+
+            if path == "/api/docs/create":
+                info = create_document(fmt=str(body.get("format", "docx")), title=str(body.get("title", "H.I.N.A Document")), content=str(body.get("content", "")))
+                self._send_json(201, info)
+                return
+
+            if path == "/api/feedback":
+                ctx.jarvis.memory.record_feedback(str(body.get("kind", "positive")), str(body.get("note", "")))
+                self._send_json(200, {"ok": True})
+                return
+
+            if path == "/api/tts":
+                if not is_neural_tts_ready():
+                    self._send_json(503, {"error": "Neural TTS unavailable", "fallback": "browser"})
+                    return
+                wav_bytes, _ = synthesize_anime_wav(str(body.get("text", "")), preset=str(body.get("voice") or "Anime Soft (H.I.N.A)"), speed_label=str(body.get("speed") or "Normal"))
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Length", str(len(wav_bytes)))
+                self.end_headers()
+                self.wfile.write(wav_bytes)
+                return
+
             self._send_json(404, {"error": f"Unknown endpoint: {path}"})
 
         def do_DELETE(self) -> None:
@@ -469,13 +934,42 @@ def make_desktop_handler(ctx: HinaDesktopContext):
             parsed = urlparse(self.path)
             qs = parse_qs(parsed.query)
             tid = (qs.get("id") or [""])[0]
-            if parsed.path == "/desktop/mcp":
+            if parsed.path in ("/desktop/mcp", "/api/mcp"):
                 ok = ctx.mcp_registry.remove_server(tid)
-                self._send_json(200 if ok else 404, {"deleted": ok, "mcp_servers": ctx.mcp_registry.list_public_servers()})
+                self._send_json(200 if ok else 404, {"deleted": ok, "mcp_servers": ctx.mcp_registry.list_public_servers(), "servers": ctx.mcp_registry.list_public_servers()})
                 return
-            if parsed.path == "/desktop/cron":
+            if parsed.path in ("/desktop/cron", "/api/cron"):
                 ok = ctx.scheduler.delete_job(tid, owner_id="local")
-                self._send_json(200 if ok else 404, {"deleted": ok, "cron_jobs": ctx.scheduler.list_jobs(owner_id="local")})
+                self._send_json(200 if ok else 404, {"deleted": ok, "cron_jobs": ctx.scheduler.list_jobs(owner_id="local"), "jobs": ctx.scheduler.list_jobs(owner_id="local")})
+                return
+            if parsed.path == "/api/chats":
+                with ctx._lock:
+                    ok = ctx._state.setdefault("chats", {}).pop(tid, None) is not None
+                    if ok: ctx._save_state()
+                self._send_json(200 if ok else 404, {"deleted": ok})
+                return
+            if parsed.path in ("/api/bots", "/api/projects"):
+                kind = "bots" if parsed.path == "/api/bots" else "projects"
+                with ctx._lock:
+                    arr = ctx._state.setdefault(kind, [])
+                    ctx._state[kind] = [x for x in arr if x.get("id") != tid]
+                    ctx._save_state()
+                self._send_json(200, {kind: list(ctx._state[kind])})
+                return
+            if parsed.path == "/api/agents":
+                with ctx._lock:
+                    arr = ctx._state.setdefault("custom_agents", [])
+                    ctx._state["custom_agents"] = [x for x in arr if x.get("id") != tid]
+                    ctx._save_state()
+                self._send_json(200, {"agents": list(ctx._state["custom_agents"])})
+                return
+            if parsed.path == "/api/gateways":
+                ok = ctx.gateways.delete_gateway(tid, owner_id="local")
+                self._send_json(200 if ok else 404, {"deleted": ok, "gateways": ctx.gateways.list_gateways("local")})
+                return
+            if parsed.path == "/api/hermes/skill":
+                ok = ctx.skill_store.delete_skill((qs.get("name") or [""])[0])
+                self._send_json(200 if ok else 404, {"deleted": ok, "skills": ctx.skill_store.list_skills()})
                 return
             self._send_json(404, {"error": f"Unknown DELETE endpoint: {parsed.path}"})
 

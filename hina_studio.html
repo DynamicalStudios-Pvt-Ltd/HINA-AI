@@ -562,6 +562,12 @@
     .plus-sep { height: 1px; background: var(--border); margin: 4px 6px; }
     .canvas-drawer { position: fixed; top: 48px; right: 0; bottom: 0; width: min(540px, 46vw); background: #121215; border-left: 1px solid var(--border); z-index: 55; display: none; flex-direction: column; box-shadow: -16px 0 40px rgba(0,0,0,0.6); }
     .canvas-drawer.open { display: flex; }
+    .cust-tabs { display: flex; justify-content: center; gap: 6px; padding: 4px; background: #161619; border: 1px solid var(--border); border-radius: 999px; }
+    .cust-tab { background: transparent; border: 0; color: var(--muted); font-size: 13px; font-weight: 500; padding: 7px 18px; border-radius: 999px; cursor: pointer; }
+    .cust-tab.active { background: #27272c; color: #fff; font-weight: 600; }
+    .desk-chk { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #d4d4d8; background: #1c1c21; border: 1px solid var(--border); padding: 4px 8px; border-radius: 999px; cursor: pointer; }
+    .desk-file-row { padding: 5px 8px; border-radius: 7px; font-size: 12px; cursor: pointer; color: #d4d4d8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .desk-file-row:hover { background: #26262d; color: #fff; }
     main { transition: margin-right 0.2s ease; }
     body.canvas-open main { margin-right: min(540px, 46vw); }
     @media (max-width: 900px) { .canvas-drawer { width: 100vw; } body.canvas-open main { margin-right: 0; } }
@@ -808,6 +814,7 @@
     <button class="pill-new" onclick="startNewChat()">＋ &nbsp;New chat</button>
     <button class="sb-nav" id="navLibrary" onclick="openView('library')">📚 &nbsp;Library</button>
     <button class="sb-nav" id="navAgents" onclick="openView('agents')">🤖 &nbsp;Agents Hub</button>
+    <button class="sb-nav" id="navCustomise" onclick="openView('customise')">🧩 &nbsp;Customise</button>
     <button class="sb-nav" id="avatarToggleBtn" onclick="toggleHinaAvatar()">💃 &nbsp;3D H.I.N.A</button>
     <button class="sb-nav" id="voiceModeBtn" onclick="toggleHinaVoice()" title="Toggle spoken anime voice mode">🔇 &nbsp;Voice: Off</button>
 
@@ -850,6 +857,13 @@
     <div class="topbar">
       <div class="top-left">
         <button class="icon-btn" id="reopenSbBtn" style="display:none;" onclick="toggleSidebar()">◧</button>
+        <div id="desktopTopBar" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button class="top-pill" onclick="openDesktopFolder()" title="Pick project folder">📁 Open Folder</button>
+          <button class="top-pill" onclick="openDesktopVsCode()" title="Open folder in VS Code">💻 VS Code</button>
+          <button class="top-pill" id="deskIdeBtn" onclick="toggleDesktopIdeDrawer()">>_ Workspace &amp; Terminal</button>
+          <label class="desk-chk"><input id="deskShellChk" type="checkbox" checked /> Shell</label>
+          <label class="desk-chk"><input id="deskPcChk" type="checkbox" checked /> PC GUI</label>
+        </div>
         <span id="activeContextBadge" style="font-size:12px;color:var(--muted);"></span>
       </div>
       <div class="top-right">
@@ -967,6 +981,66 @@
       <iframe id="canvasFrame" sandbox="allow-scripts" style="flex:1;width:100%;border:0;background:#fff;"></iframe>
       <textarea id="canvasCode" class="field-inp" style="display:none;flex:1;border:0;border-radius:0;font-family:Consolas,monospace;font-size:12px;resize:none;" oninput="syncCanvasPreview()"></textarea>
     </aside>
+
+    <!-- Desktop Local Workspace Files & PowerShell Terminal Drawer -->
+    <aside id="desktopIdeDrawer" class="canvas-drawer">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--border);background:#18181c;gap:8px;">
+        <div style="min-width:0;">
+          <strong style="font-size:13px;">🖥️ PC Workspace &amp; Terminal</strong>
+          <div id="deskWsPath" style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0;">
+          <button class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="captureDesktopScreen()">📸 Capture</button>
+          <button class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="analyzeDesktopProject()">🔍 Analyze</button>
+          <button class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="refreshDesktopState()">↻</button>
+          <button class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="toggleDesktopIdeDrawer(false)">✕</button>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-rows:1fr 1fr;flex:1;min-height:0;">
+        <div style="display:grid;grid-template-columns:190px 1fr;border-bottom:1px solid var(--border);min-height:0;">
+          <div id="deskFilesList" style="border-right:1px solid var(--border);overflow:auto;padding:8px;"></div>
+          <pre id="deskFilePreview" style="margin:0;padding:10px;overflow:auto;font-size:11.5px;font-family:Consolas,monospace;color:#e4e4e7;background:#0e0e11;">Click any workspace file to inspect its code.</pre>
+        </div>
+        <div style="display:flex;flex-direction:column;min-height:0;background:#0b0b0e;">
+          <div style="padding:6px 12px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--muted);">
+            <span>WORKSPACE TERMINAL (POWERSHELL)</span>
+            <button class="btn-dark" style="padding:2px 8px;font-size:11px;" onclick="document.getElementById('deskTermOut').textContent=''">Clear</button>
+          </div>
+          <pre id="deskTermOut" style="flex:1;margin:0;padding:10px;overflow:auto;font-size:11.5px;font-family:Consolas,monospace;color:#86efac;">Ready in active workspace.</pre>
+          <div style="display:flex;gap:6px;padding:8px;border-top:1px solid var(--border);">
+            <input id="deskTermInp" class="field-inp" style="padding:6px 10px;font-family:Consolas,monospace;font-size:12px;" placeholder="> Run PowerShell command in workspace..." onkeydown="if(event.key==='Enter')runDesktopTerminalCmd()" />
+            <button class="btn-white" style="padding:6px 12px;" onclick="runDesktopTerminalCmd()">Run</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Customise H.I.N.A Hub (Discover | Connectors | Skills) -->
+    <div id="viewCustomise" class="subview">
+      <div class="container">
+        <div style="display:flex;justify-content:center;align-items:center;position:relative;min-height:38px;flex-wrap:wrap;gap:12px;">
+          <div class="cust-tabs">
+            <button class="cust-tab active" id="custTabDiscover" onclick="setCustomiseTab('discover')">Discover</button>
+            <button class="cust-tab" id="custTabConnectors" onclick="setCustomiseTab('connectors')">Connectors</button>
+            <button class="cust-tab" id="custTabSkills" onclick="setCustomiseTab('skills')">Skills</button>
+          </div>
+          <button class="btn-dark" style="position:absolute;right:0;" onclick="openView('chat')">Back to Chat</button>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-top:4px;">
+          <div>
+            <h2 id="custHeading" style="margin:0;font-size:24px;">Customise H.I.N.A</h2>
+            <div id="custSub" style="font-size:13px;color:var(--muted);margin-top:3px;">Add connectors and skills so H.I.N.A can work smarter for you</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input id="custSearchInp" class="field-inp" style="width:220px;padding:7px 12px;border-radius:999px;" placeholder="🔍 Search apps &amp; skills" oninput="renderCustomiseHub()" />
+            <button class="btn-dark" id="custActionBtn" onclick="openCustomiseAction()">+ Custom</button>
+          </div>
+        </div>
+
+        <div id="custBody" style="display:grid;gap:20px;"></div>
+      </div>
+    </div>
 
     <!-- Multi-Agent & External Agents Hub Subview -->
     <div id="viewAgents" class="subview">
@@ -1338,13 +1412,14 @@
       const origFetch = window.fetch.bind(window);
       window.fetch = async function(input, init) {
         const urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-        const isApi = urlStr.startsWith('/api/') || urlStr.startsWith(location.origin + '/api/');
+        const isApi = urlStr.startsWith('/api/') || urlStr.startsWith('/desktop/') || urlStr.startsWith(location.origin + '/api/') || urlStr.startsWith(location.origin + '/desktop/');
         let opts = init ? { ...init } : {};
         if (isApi) {
           const hdrs = new Headers(opts.headers || {});
           let tok = '';
           try { tok = localStorage.getItem('hina_session_token') || ''; } catch {}
           if (tok && !hdrs.has('X-Session-Token')) hdrs.set('X-Session-Token', tok);
+          if (window.__HINA_DESKTOP_TOKEN__ && !hdrs.has('X-Desktop-Token')) hdrs.set('X-Desktop-Token', window.__HINA_DESKTOP_TOKEN__);
           opts.headers = hdrs;
           if (!opts.credentials) opts.credentials = 'same-origin';
         }
@@ -1600,6 +1675,11 @@
       applyVisualSettings();
       renderModelMenus();
       renderUserProfile();
+      if (window.__HINA_DESKTOP_MODE__) {
+        const dtb = document.getElementById('desktopTopBar');
+        if (dtb) dtb.style.display = 'inline-flex';
+        refreshDesktopState();
+      }
       initCookieBanner();
       initGoogleOneTap();
       if (STATE.user) {
@@ -1611,6 +1691,7 @@
     }
 
     function initCookieBanner() {
+      if (window.__HINA_DESKTOP_MODE__) return;
       const saved = localStorage.getItem('hina_cookie_consent');
       const b = document.getElementById('cookieBanner');
       if (b) b.classList.toggle('open', !saved);
@@ -1631,7 +1712,7 @@
     }
     function initGoogleOneTap() {
       const card = document.getElementById('googleOneTapCard');
-      if (STATE.user) { card?.classList.remove('open'); return; }
+      if (STATE.user || window.__HINA_DESKTOP_MODE__) { card?.classList.remove('open'); return; }
       if (!sessionStorage.getItem('hina_onetap_closed')) card?.classList.add('open');
       if (!STATE.googleClientId || window._gsiLoaded) return;
       window._gsiLoaded = true;
@@ -1755,9 +1836,11 @@
       document.getElementById('viewChat').style.display = (name === 'chat') ? 'flex' : 'none';
       document.getElementById('viewLibrary').classList.toggle('active', name === 'library');
       document.getElementById('viewAgents').classList.toggle('active', name === 'agents');
+      document.getElementById('viewCustomise').classList.toggle('active', name === 'customise');
       document.getElementById('viewUpgrade').classList.toggle('active', name === 'upgrade');
       if (name === 'library') loadLibrary();
       if (name === 'agents') loadAgentsHub();
+      if (name === 'customise') loadCustomiseHub();
       if (name === 'upgrade') loadUpgradeView();
     }
 
@@ -2016,6 +2099,8 @@
           attachment_text: att ? att.text : '',
           history: tabHistory,
           personal_memory: STATE.personalMemory,
+          allow_shell: window.__HINA_DESKTOP_MODE__ ? !!document.getElementById('deskShellChk')?.checked : false,
+          allow_pc_control: window.__HINA_DESKTOP_MODE__ ? !!document.getElementById('deskPcChk')?.checked : false,
         })
       });
       const data = await res.json();
@@ -2358,6 +2443,25 @@
         weather: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="10" cy="10" r="4" fill="#fbbf24"/><path d="M7 18h10a3.5 3.5 0 0 0 0-7 4.5 4.5 0 0 0-8.6-1.2A3 3 0 0 0 7 18z" fill="#93c5fd"/></svg>`,
         webhook: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>`,
         developer_api: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 7l-2 10"/></svg>`,
+        google_workspace: `<img src="/assets/logo_google.svg" width="17" height="17" alt="Workspace" />`,
+        google_photos: `<svg width="17" height="17" viewBox="0 0 24 24"><path d="M12 2a5 5 0 0 1 5 5h-5V2z" fill="#fbbc04"/><path d="M22 12a5 5 0 0 1-5 5v-5h5z" fill="#ea4335"/><path d="M12 22a5 5 0 0 1-5-5h5v5z" fill="#34a853"/><path d="M2 12a5 5 0 0 1 5-5v5H2z" fill="#4285f4"/></svg>`,
+        youtube: `<svg width="17" height="17" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="4" fill="#ff0000"/><polygon points="10,9 16,12 10,15" fill="#fff"/></svg>`,
+        youtube_music: `<svg width="17" height="17" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#ff0000"/><circle cx="12" cy="12" r="6" fill="none" stroke="#fff" stroke-width="1.3"/><polygon points="10,9 15.5,12 10,15" fill="#fff"/></svg>`,
+        canva: `<svg width="17" height="17" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#00c4cc"/><text x="12" y="16" text-anchor="middle" fill="#fff" font-size="11" font-weight="700" font-family="Georgia,serif">C</text></svg>`,
+        dropbox: `<svg width="17" height="17" viewBox="0 0 24 24" fill="#0061ff"><polygon points="7,4 12,7 7,10 2,7"/><polygon points="17,4 22,7 17,10 12,7"/><polygon points="7,11 12,14 7,17 2,14"/><polygon points="17,11 22,14 17,17 12,14"/></svg>`,
+        shopify: `<svg width="17" height="17" viewBox="0 0 24 24"><path d="M16 7h2l1 13H5L6 7h2a4 4 0 0 1 8 0z" fill="#95bf47"/><path d="M10 7a2 2 0 0 1 4 0" fill="none" stroke="#fff" stroke-width="1.5"/></svg>`,
+        monday: `<svg width="17" height="17" viewBox="0 0 24 24"><circle cx="6.5" cy="15" r="2.2" fill="#ff3d57"/><circle cx="12" cy="12" r="2.2" fill="#ffcb00"/><circle cx="17.5" cy="15" r="2.2" fill="#00ca72"/></svg>`,
+        adobe: `<svg width="17" height="17" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="3" fill="#ff0000"/><path d="M13.5 6H19v12l-5.5-12zM10.5 6H5v12l5.5-12zM12 11.5L14.8 18h-2l-.8-2H9.7l2.3-4.5z" fill="#fff"/></svg>`,
+        bigin: `<svg width="17" height="17" viewBox="0 0 24 24"><path d="M12 3l8 5v8l-8 5-8-5V8l8-5z" fill="#10b981"/><path d="M9 12l2 2 4-4" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>`,
+        wix: `<svg width="17" height="17" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#1e1b4b"/><text x="12" y="15.5" text-anchor="middle" fill="#fff" font-size="8.5" font-weight="800">WIX</text></svg>`,
+        anydo: `<svg width="17" height="17" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5" fill="#2563eb"/><path d="M8 12.5l2.5 2.5L16 9.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+        granola: `<svg width="17" height="17" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#65a30d"/><path d="M12 6a6 6 0 1 0 6 6h-3a3 3 0 1 1-3-3v-3z" fill="#fff"/></svg>`,
+        telegram: `<svg width="17" height="17" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#26a5e4"/><path d="M16.5 7.8L6.5 11.7l3 1.1 1.2 3.7 1.9-1.8 2.9 2.1 1-9z" fill="#fff"/></svg>`,
+        researcher: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>`,
+        coder: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 7l-2 10"/></svg>`,
+        planner: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 10h8M8 14h5"/></svg>`,
+        analyst: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2"><path d="M4 18V9M10 18V5M16 18v-7M22 18h-20"/></svg>`,
+        reviewer: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f472b6" stroke-width="2"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>`,
       };
       const inner = utilIcons[k] || `<img src="/assets/favicon.svg" alt="${k}" width="16" height="16" style="border-radius:4px;" />`;
       return `<span class="brand-ico">${inner}</span>`;
@@ -2370,7 +2474,10 @@
       const custom = d.custom || [];
       document.getElementById('agBuiltinGrid').innerHTML = builtins.map(a => `
         <div class="app-tile">
-          <div style="min-width:0;"><strong>${a.name}</strong> <span class="set-sub">(${a.role})</span><div class="set-sub">${a.desc}</div></div>
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            ${brandIconSvg(a.id)}
+            <div style="min-width:0;"><strong>${a.name}</strong> <span class="set-sub">(${a.role})</span><div class="set-sub">${a.desc}</div></div>
+          </div>
           <button class="btn-dark" onclick="document.getElementById('agTargetSel').value='${a.id}'">Select</button>
         </div>
       `).join('');
@@ -2383,9 +2490,12 @@
 
       document.getElementById('agCustomList').innerHTML = custom.map(a => `
         <div class="app-tile">
-          <div style="min-width:0;">
-            <strong>@${a.name}</strong> <span class="set-sub">· ${a.role} · <code>${a.type}</code> ${a.masked_secret ? `· <code>${a.masked_secret}</code>` : ''}</span>
-            <div class="set-sub">${a.endpoint_url || a.system_prompt || 'Custom specialist'}</div>
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            ${brandIconSvg(a.model && a.model.includes('gpt') ? 'openai' : (a.model && a.model.includes('claude') ? 'anthropic' : (a.model && a.model.includes('gemini') ? 'gemini' : 'webhook')))}
+            <div style="min-width:0;">
+              <strong>@${a.name}</strong> <span class="set-sub">· ${a.role} · <code>${a.type}</code> ${a.masked_secret ? `· <code>${a.masked_secret}</code>` : ''}</span>
+              <div class="set-sub">${a.endpoint_url || a.system_prompt || 'Custom specialist'}</div>
+            </div>
           </div>
           <div style="display:flex;gap:6px;">
             <button class="btn-dark" onclick="document.getElementById('agTargetSel').value='${a.id}'">Use</button>
@@ -3547,6 +3657,160 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       await saveSettingPatch({ automations: au });
       switchSettingsTab('automations');
     }
+
+    let CUSTOMISE_TAB = 'discover';
+    let CUSTOMISE_SKILLS = [];
+    async function loadCustomiseHub() {
+      const [plR, hmR] = await Promise.all([fetch('/api/plugins'), fetch('/api/hermes/memory')]);
+      if (plR.ok) STATE.plugins = (await plR.json()).plugins || [];
+      if (hmR.ok) CUSTOMISE_SKILLS = (await hmR.json()).skills || [];
+      renderCustomiseHub();
+    }
+    function setCustomiseTab(tab) {
+      CUSTOMISE_TAB = tab;
+      document.getElementById('custTabDiscover').classList.toggle('active', tab === 'discover');
+      document.getElementById('custTabConnectors').classList.toggle('active', tab === 'connectors');
+      document.getElementById('custTabSkills').classList.toggle('active', tab === 'skills');
+      const titles = {
+        discover: ['Customise H.I.N.A', 'Add apps and skills so H.I.N.A can work smarter for you', '+ Custom'],
+        connectors: ['Connectors', 'Connect your tools, APIs & MCP servers to get more done', '+ Custom'],
+        skills: ['Skills', 'Add or toggle starter & autonomous SKILL.md playbooks', '+ Create Skill'],
+      };
+      const t = titles[tab] || titles.discover;
+      document.getElementById('custHeading').textContent = t[0];
+      document.getElementById('custSub').textContent = t[1];
+      document.getElementById('custActionBtn').textContent = t[2];
+      renderCustomiseHub();
+    }
+    function openCustomiseAction() {
+      if (CUSTOMISE_TAB === 'skills') return createCustomiseSkillPrompt();
+      openSettings('apps');
+    }
+    function renderCustomiseCard(item) {
+      return `<div class="app-tile" style="padding:13px 14px;">
+        <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+          ${brandIconSvg(item.id)}
+          <div style="min-width:0;">
+            <strong style="font-size:13.5px;">${item.name}</strong>
+            <div class="set-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${item.desc || ''}</div>
+          </div>
+        </div>
+        <button class="btn-dark" style="min-width:34px;padding:5px 10px;" title="${item.connected ? 'Manage' : 'Connect'}" onclick="connectPlugin('${item.id}','${item.name}',${!!item.requires_secret},'${(item.placeholder||'').replace(/'/g,"\\'")}').then(()=>loadCustomiseHub())">${item.connected ? '•••' : '＋'}</button>
+      </div>`;
+    }
+    function renderSkillHubCard(sk) {
+      const enabled = sk.enabled !== false && sk.status !== 'disabled';
+      return `<div class="app-tile" style="padding:13px 14px;">
+        <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+          <span class="brand-ico">📄</span>
+          <div style="min-width:0;">
+            <strong style="font-size:13.5px;">${sk.name}</strong>
+            <div class="set-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${sk.description || 'SKILL.md playbook'}</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0;">
+          <button class="${enabled ? 'btn-white' : 'btn-dark'}" style="padding:5px 10px;" onclick="toggleCustomiseSkill('${sk.slug}')">${enabled ? 'On' : 'Off'}</button>
+          <button class="btn-dark" style="padding:5px 9px;" onclick="openView('chat');quickPrompt('/skill ${sk.name} ')">▶</button>
+        </div>
+      </div>`;
+    }
+    function renderCustomiseHub() {
+      const q = (document.getElementById('custSearchInp')?.value || '').trim().toLowerCase();
+      const box = document.getElementById('custBody');
+      if (!box) return;
+      const plugins = (STATE.plugins || []).filter(p => !q || (p.name + ' ' + p.desc + ' ' + p.cat).toLowerCase().includes(q));
+      const skills = (CUSTOMISE_SKILLS || []).filter(s => !q || (s.name + ' ' + (s.description || '')).toLowerCase().includes(q));
+      if (CUSTOMISE_TAB === 'connectors') {
+        const installed = plugins.filter(p => p.connected);
+        const others = plugins.filter(p => !p.connected);
+        box.innerHTML = `
+          <div><div style="font-size:13px;font-weight:600;margin-bottom:10px;">Installed (${installed.length})</div><div class="apps-grid">${installed.map(renderCustomiseCard).join('') || '<div class="set-sub">No connectors match.</div>'}</div></div>
+          <div><div style="font-size:13px;font-weight:600;margin-bottom:10px;">All (${others.length})</div><div class="apps-grid">${others.map(renderCustomiseCard).join('') || '<div class="set-sub">All connectors active!</div>'}</div></div>`;
+        return;
+      }
+      if (CUSTOMISE_TAB === 'skills') {
+        box.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="font-size:13px;font-weight:600;">Installed (${skills.length})</div>
+            <button class="btn-dark" onclick="fetch('/api/hermes/memory',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'curate'})}).then(()=>loadCustomiseHub())">🧹 Run Curator</button>
+          </div>
+          <div class="apps-grid">${skills.map(renderSkillHubCard).join('') || '<div class="set-sub">Sign in or launch Desktop mode to customize starter skills.</div>'}</div>`;
+        return;
+      }
+      const rec = plugins.filter(p => p.section === 'recommended');
+      const day = plugins.filter(p => p.section === 'everyday' || !p.section);
+      const biz = plugins.filter(p => p.section === 'business');
+      box.innerHTML = `
+        <div><div style="font-size:14px;font-weight:600;margin-bottom:10px;">Recommended</div><div class="apps-grid">${(rec.slice(0,4).map(renderCustomiseCard).join(''))}</div></div>
+        <div><div style="font-size:14px;font-weight:600;margin-bottom:10px;">Everyday tools &amp; Starter Skills</div><div class="apps-grid">${day.slice(0,4).map(renderCustomiseCard).join('')}${skills.slice(0,4).map(renderSkillHubCard).join('')}</div></div>
+        <div><div style="font-size:14px;font-weight:600;margin-bottom:10px;">Business essentials</div><div class="apps-grid">${biz.map(renderCustomiseCard).join('')}</div></div>`;
+    }
+    async function toggleCustomiseSkill(name) {
+      const r = await fetch('/api/hermes/skill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'toggle', name }) });
+      if (r.ok) { CUSTOMISE_SKILLS = (await r.json()).skills || []; renderCustomiseHub(); }
+    }
+    async function createCustomiseSkillPrompt() {
+      const name = prompt('Skill slug/name (e.g. cold-outreach):'); if (!name) return;
+      const desc = prompt('Short description:') || '';
+      const content = prompt('Skill step-by-step instructions:') || desc;
+      const r = await fetch('/api/hermes/skill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save', name, description: desc, content }) });
+      if (r.ok) { CUSTOMISE_SKILLS = (await r.json()).skills || []; setCustomiseTab('skills'); }
+    }
+
+    function toggleDesktopIdeDrawer(force) {
+      const el = document.getElementById('desktopIdeDrawer');
+      if (!el) return;
+      const open = force !== undefined ? !!force : !el.classList.contains('open');
+      el.classList.toggle('open', open);
+      if (open) refreshDesktopState();
+    }
+    async function refreshDesktopState() {
+      if (!window.__HINA_DESKTOP_MODE__) return;
+      const r = await fetch('/desktop/state');
+      if (!r.ok) return;
+      const d = await r.json();
+      const pEl = document.getElementById('deskWsPath');
+      if (pEl) pEl.textContent = d.workspace_root || '';
+      const fEl = document.getElementById('deskFilesList');
+      if (fEl) {
+        fEl.innerHTML = (d.files || []).map(f =>
+          f.type === 'dir'
+            ? `<div class="desk-file-row" style="color:var(--muted);">📁 ${f.path}</div>`
+            : `<div class="desk-file-row" onclick="previewDesktopFile('${f.path.replace(/'/g,"\\'")}')">📄 ${f.path}</div>`
+        ).join('') || '<div class="set-sub">Empty folder</div>';
+      }
+    }
+    async function previewDesktopFile(rel) {
+      const r = await fetch('/desktop/file?path=' + encodeURIComponent(rel));
+      const d = await r.json();
+      document.getElementById('deskFilePreview').textContent = r.ok ? (d.content || '') : (d.error || 'Error');
+    }
+    async function openDesktopFolder() {
+      let picked = null;
+      try { if (window.pywebview?.api?.pick_folder) picked = await window.pywebview.api.pick_folder(); } catch {}
+      if (!picked) picked = prompt('Enter full Windows folder path:', document.getElementById('deskWsPath')?.textContent || '');
+      if (!picked) return;
+      const r = await fetch('/desktop/workspace', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: picked }) });
+      if (r.ok) refreshDesktopState();
+    }
+    async function openDesktopVsCode() {
+      await fetch('/desktop/vscode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    }
+    async function runDesktopTerminalCmd() {
+      const inp = document.getElementById('deskTermInp');
+      const cmd = (inp?.value || '').trim();
+      if (!cmd) return;
+      inp.value = '';
+      const out = document.getElementById('deskTermOut');
+      out.textContent += `\n> ${cmd}\n`;
+      const r = await fetch('/desktop/shell', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ command: cmd }) });
+      const d = await r.json();
+      out.textContent += (d.output || d.error || '') + '\n';
+      out.scrollTop = out.scrollHeight;
+      refreshDesktopState();
+    }
+    function analyzeDesktopProject() { toggleDesktopIdeDrawer(false); openView('chat'); submitPrompt(document.getElementById('heroEmpty').style.display !== 'none' ? 'hero' : 'dock', 'List workspace files and summarize architecture & bugs'); }
+    function captureDesktopScreen() { toggleDesktopIdeDrawer(false); openView('chat'); submitPrompt(document.getElementById('heroEmpty').style.display !== 'none' ? 'hero' : 'dock', 'Take a screenshot of my desktop screen'); }
 
     window.addEventListener('focus', () => { bootstrap(); });
     bootstrap();

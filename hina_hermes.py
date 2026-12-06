@@ -233,13 +233,69 @@ class HinaSessionFTS:
 class HinaSkillStore:
     """Autonomous SKILL.md playbook repository & lifecycle Curator (7/30/90-day rules)."""
 
-    def __init__(self, skills_dir: Optional[str] = None) -> None:
+    STARTER_SKILLS: Tuple[Dict[str, str], ...] = (
+        {
+            "name": "generate-fresh-ideas",
+            "description": "Turns existing ideas or drafts into 5 fresh angles, hooks, and content directions.",
+            "content": "When generating ideas on any topic:\n1. Produce 5 distinct directions (contrarian, practical tutorial, visual story, data-driven, and quick-win).\n2. Explain the audience hook for each.",
+        },
+        {
+            "name": "match-my-writing-style",
+            "description": "Always-on style guide that matches your preferred tone, rhythm, and conciseness.",
+            "content": "Match the user's tone and USER.md preferences:\n1. Avoid generic corporate filler.\n2. Keep sentences direct, concrete, and formatted cleanly.",
+        },
+        {
+            "name": "focus-my-energy",
+            "description": "Matches tasks to your current energy level and cuts low-impact busywork.",
+            "content": "When asked to plan or prioritize work:\n1. Group tasks into High Impact, Quick Wins (<15 min), and Defer/Drop.\n2. Recommend the single best next step right now.",
+        },
+        {
+            "name": "get-more-perspectives",
+            "description": "Convenes a virtual advisory panel (Engineer, Designer, Founder, Customer) on your idea.",
+            "content": "Evaluate the user's proposal from 4 perspectives:\n1. Systems Engineer\n2. Product Designer\n3. Startup Founder\n4. First-Time User\nSynthesize one balanced decision.",
+        },
+        {
+            "name": "prep-for-meetings",
+            "description": "Scans notes, tasks, and open threads into a 1-page briefing and talking points.",
+            "content": "Prepare a concise pre-meeting brief:\n1. Key Context & Decisions Needed\n2. Open Risks / Questions\n3. Recommended Opening Talking Points.",
+        },
+    )
+
+    def __init__(self, skills_dir: Optional[str] = None, seed_starters: bool = False) -> None:
         self.skills_dir = skills_dir or os.path.join(DEFAULT_HERMES_DIR, "skills")
         self._lock = threading.RLock()
         os.makedirs(self.skills_dir, exist_ok=True)
         self._meta_path = os.path.join(self.skills_dir, "_registry.json")
         self._meta: Dict[str, Dict[str, Any]] = {}
         self._load_meta()
+        if seed_starters:
+            self.seed_starter_skills()
+
+    def seed_starter_skills(self) -> None:
+        with self._lock:
+            changed = False
+            for item in self.STARTER_SKILLS:
+                slug = self._slug(item["name"])
+                if slug not in self._meta:
+                    rec = self.save_skill(item["name"], item["content"], description=item["description"], tags=["starter"])
+                    rec["starter"] = True
+                    rec["enabled"] = True
+                    self._meta[slug] = rec
+                    changed = True
+            if changed:
+                self._save_meta()
+
+    def toggle_skill(self, name: str) -> Optional[Dict[str, Any]]:
+        slug = self._slug(name)
+        with self._lock:
+            rec = self._meta.get(slug)
+            if not rec:
+                return None
+            cur = bool(rec.get("enabled", True))
+            rec["enabled"] = not cur
+            rec["status"] = "active" if rec["enabled"] else "disabled"
+            self._save_meta()
+            return dict(rec)
 
     def _load_meta(self) -> None:
         with self._lock:

@@ -124,9 +124,7 @@ class TestHinaDesktopAndTools(unittest.TestCase):
                 use_base_ckpt=True,
                 enable_pro=False,
             )
-            ctx = HinaDesktopContext(workspace_root=ws, jarvis=jarvis, token="desk-test-token", enable_pro=False)
-            ctx.mcp_registry = HinaMcpRegistry(os.path.join(tmp, "mcp.json"), allow_stdio=True, allow_local_urls=True)
-            ctx.scheduler = HinaCronScheduler(os.path.join(tmp, "cron.json"))
+            ctx = HinaDesktopContext(workspace_root=ws, jarvis=jarvis, token="desk-test-token", enable_pro=False, data_dir=tmp)
             srv, _ = create_desktop_server(port=0, ctx=ctx)
             port = srv.server_address[1]
             threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -134,8 +132,41 @@ class TestHinaDesktopAndTools(unittest.TestCase):
                 base = f"http://127.0.0.1:{port}"
                 st_unauth, _ = _req(base + "/desktop/state")
                 self.assertEqual(st_unauth, 403)
+                st_api_unauth, _ = _req(base + "/api/auth/me")
+                self.assertEqual(st_api_unauth, 403)
+
+                # Unified Studio HTML & official SVG asset served cleanly on /
+                with urllib.request.urlopen(base + "/", timeout=10) as r_home:
+                    home_html = r_home.read().decode("utf-8")
+                    self.assertIn("__HINA_DESKTOP_MODE__", home_html)
+                    self.assertIn("viewCustomise", home_html)
+                with urllib.request.urlopen(base + "/assets/logo_google.svg", timeout=10) as r_logo:
+                    self.assertEqual(r_logo.status, 200)
 
                 hdr = {"X-Desktop-Token": "desk-test-token"}
+                st_me, me_d = _req(base + "/api/auth/me", headers=hdr)
+                self.assertEqual(st_me, 200)
+                self.assertEqual(me_d["user"]["plan"], "pro")
+
+                st_pl, pl_d = _req(base + "/api/plugins", headers=hdr)
+                self.assertEqual(st_pl, 200)
+                self.assertTrue(any(p["id"] == "canva" for p in pl_d["plugins"]))
+
+                st_ag, ag_d = _req(base + "/api/agents", headers=hdr)
+                self.assertEqual(st_ag, 200)
+                self.assertGreaterEqual(len(ag_d["builtin"]), 3)
+
+                st_hm, hm_d = _req(base + "/api/hermes/memory", headers=hdr)
+                self.assertEqual(st_hm, 200)
+                self.assertTrue(any(s["slug"] == "generate-fresh-ideas" for s in hm_d["skills"]))
+
+                st_tog, tog_d = _req(base + "/api/hermes/skill", method="POST", headers=hdr, body={"action": "toggle", "name": "generate-fresh-ideas"})
+                self.assertEqual(st_tog, 200)
+                self.assertFalse(tog_d["skill"]["enabled"])
+
+                st_dchat, dchat = _req(base + "/api/chat", method="POST", headers=hdr, body={"prompt": "calculate 12 + 8", "model": "hina-v3"})
+                self.assertEqual(st_dchat, 200)
+                self.assertIn("20", dchat["reply"])
                 st_ok, state = _req(base + "/desktop/state", headers=hdr)
                 self.assertEqual(st_ok, 200)
                 self.assertTrue(any(x["path"] == "main.py" for x in state["files"]))

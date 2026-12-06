@@ -45,6 +45,8 @@ def main() -> None:
         f"hina_desktop.html{os.pathsep}.",
         "--add-data",
         f"assets{os.pathsep}assets",
+        "--add-data",
+        f"{os.path.join('models', 'hina_base_v3.json')}{os.pathsep}models",
         "--hidden-import",
         "hina_browser",
         "--hidden-import",

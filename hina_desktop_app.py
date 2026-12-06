@@ -11,19 +11,40 @@ remote `safe_mode=True` public web server (`hina_server.py`).
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
+import multiprocessing
 import os
 import re
 import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import traceback
 import uuid
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
+
+
+def _boot_log(msg: str) -> None:
+    try:
+        p = os.path.join(tempfile.gettempdir(), "hina_desktop_boot.log")
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(f"[{time.strftime('%H:%M:%S')}] {msg}\n")
+    except Exception:
+        pass
+
+
+if getattr(sys, "frozen", False):
+    _frozen_data = os.path.join(os.path.expanduser("~"), ".hina_desktop")
+    os.makedirs(_frozen_data, exist_ok=True)
+    os.environ.setdefault("HINA_DATA_DIR", _frozen_data)
+    _boot_log(f"Frozen boot started pid={os.getpid()} exe={sys.executable}")
 
 from hina_browser import HinaBrowserController
 from hina_hermes import DEFAULT_HERMES_DIR, HinaHermesMemory, HinaProcessManager, HinaSessionFTS, HinaSkillStore, HinaTodoBoard
@@ -47,6 +68,7 @@ except Exception:  # pragma: no cover
 
 
 BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_WORKSPACE = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else BASE_DIR
 DESKTOP_HTML_PATH = os.path.join(BASE_DIR, "hina_desktop.html")
 DESKTOP_KEYS_PATH = os.path.join(os.environ.get("HINA_DATA_DIR", "").strip() or os.path.dirname(os.path.abspath(__file__)), "hina_desktop_keys.json")
 
@@ -64,7 +86,9 @@ class HinaDesktopContext:
         self.workspace_root = os.path.abspath(workspace_root or BASE_DIR)
         self.token = token or secrets.token_urlsafe(24)
         pro_flag = (PRO_LLM_READY and os.environ.get("HINA_PRO_ENGINE", "") != "0") if enable_pro is None else bool(enable_pro)
+        _boot_log("ctx: HinaPolicyEngine")
         self.policy = HinaPolicyEngine()
+        _boot_log("ctx: HinaJarvis")
         self.jarvis = jarvis or HinaJarvis(
             enable_voice=True,
             safe_mode=False,
@@ -74,14 +98,17 @@ class HinaDesktopContext:
         )
         self._lock = threading.Lock()
         self.jobs: Dict[str, Dict[str, Any]] = {}
+        _boot_log("ctx: mcp/browser/scheduler")
         self.mcp_registry = HinaMcpRegistry(DEFAULT_MCP_PATH, allow_stdio=True, allow_local_urls=True)
         self.browser_ctrl = HinaBrowserController(generated_dir=GENERATED_DIR, allow_local_urls=True)
         self.scheduler = HinaCronScheduler(DEFAULT_CRON_PATH, runner_fn=self._run_cron_job, start_daemon=False)
+        _boot_log("ctx: hermes")
         self.hermes_mem = HinaHermesMemory(DEFAULT_HERMES_DIR)
         self.session_fts = HinaSessionFTS(os.path.join(DEFAULT_HERMES_DIR, "hina_sessions.db"))
         self.skill_store = HinaSkillStore(os.path.join(DEFAULT_HERMES_DIR, "skills"))
         self.todo_board = HinaTodoBoard()
         self.process_mgr = HinaProcessManager()
+        _boot_log("ctx: done")
 
     def _run_cron_job(self, job: Dict[str, Any]) -> str:
         res = self.jarvis.handle(
@@ -483,21 +510,30 @@ class DesktopBridge:
 
 
 def main() -> None:
+    _boot_log("main() entered")
     parser = argparse.ArgumentParser(description="H.I.N.A v3.2 Desktop Workspace & PC Task App")
-    parser.add_argument("--workspace", type=str, default=BASE_DIR, help="Initial workspace folder path")
+    parser.add_argument("--workspace", type=str, default=DEFAULT_WORKSPACE, help="Initial workspace folder path")
     parser.add_argument("--port", type=int, default=0, help="Local port (default random ephemeral)")
     parser.add_argument("--headless", action="store_true", help="Run server only without native window (print URL)")
     args = parser.parse_args()
 
+    _boot_log("Initializing HinaDesktopContext...")
     ctx = HinaDesktopContext(workspace_root=args.workspace)
     ctx.scheduler.start()
     srv, ctx = create_desktop_server(port=args.port, ctx=ctx)
     actual_port = srv.server_address[1]
     url = f"http://127.0.0.1:{actual_port}/"
     threading.Thread(target=srv.serve_forever, daemon=True, name="HinaDesktopServer").start()
+    _boot_log(f"HTTP server listening at {url} WEBVIEW_AVAILABLE={WEBVIEW_AVAILABLE}")
 
     if args.headless or not WEBVIEW_AVAILABLE:
-        print(f"H.I.N.A Desktop Agent running at {url}")
+        print(f"H.I.N.A Desktop Agent running at {url}", flush=True)
+        if not args.headless and not WEBVIEW_AVAILABLE:
+            _boot_log("PyWebView unavailable, opening default browser fallback")
+            try:
+                webbrowser.open(url)
+            except Exception:
+                pass
         try:
             while True:
                 time.sleep(1.0)
@@ -511,6 +547,7 @@ def main() -> None:
         return
 
     bridge = DesktopBridge(ctx)
+    _boot_log("Creating PyWebView window...")
     win = webview.create_window(
         "H.I.N.A Desktop Agent — DynamicalStudios Pvt Ltd",
         url=url,
@@ -521,7 +558,17 @@ def main() -> None:
     )
     bridge.window = win
     try:
+        _boot_log("Calling webview.start()...")
         webview.start()
+        _boot_log("webview.start() exited cleanly")
+    except Exception as exc:
+        _boot_log(f"webview.start() error: {exc!r} — opening browser fallback")
+        try:
+            webbrowser.open(url)
+            while True:
+                time.sleep(1.0)
+        except KeyboardInterrupt:
+            pass
     finally:
         ctx.scheduler.stop()
         ctx.browser_ctrl.close()
@@ -530,4 +577,13 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    multiprocessing.freeze_support()
+    try:
+        main()
+    except Exception:
+        err = traceback.format_exc()
+        _boot_log(f"FATAL STARTUP ERROR:\n{err}")
+        try:
+            ctypes.windll.user32.MessageBoxW(0, err[:1500], "H.I.N.A Desktop Startup Error", 0x10)
+        except Exception:
+            pass

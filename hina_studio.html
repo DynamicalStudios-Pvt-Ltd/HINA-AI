@@ -560,10 +560,10 @@
     .plus-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; background: transparent; border: 0; color: #e4e4e7; font-size: 13px; padding: 8px 10px; border-radius: 10px; cursor: pointer; text-align: left; }
     .plus-item:hover { background: #2a2a30; color: #fff; }
     .plus-sep { height: 1px; background: var(--border); margin: 4px 6px; }
-    .canvas-drawer { position: fixed; top: 48px; right: 0; bottom: 0; width: min(560px, 50vw); background: #121215; border-left: 1px solid var(--border); z-index: 55; display: none; flex-direction: column; box-shadow: -16px 0 40px rgba(0,0,0,0.6); }
+    .canvas-drawer { position: fixed; top: 48px; right: 0; bottom: 0; width: min(540px, 46vw); background: #121215; border-left: 1px solid var(--border); z-index: 55; display: none; flex-direction: column; box-shadow: -16px 0 40px rgba(0,0,0,0.6); }
     .canvas-drawer.open { display: flex; }
     main { transition: margin-right 0.2s ease; }
-    body.canvas-open main { margin-right: min(560px, 50vw); }
+    body.canvas-open main { margin-right: min(540px, 46vw); }
     @media (max-width: 900px) { .canvas-drawer { width: 100vw; } body.canvas-open main { margin-right: 0; } }
     .mode-btn { background: transparent; border: 0; color: var(--text); font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 5px 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; }
     .mode-btn:hover { background: var(--surface-2); }
@@ -1475,6 +1475,12 @@
       if (el) { el.value = prefix; el.focus(); }
     }
     function openCanvas(title, lang, code) {
+      const sb = document.getElementById('sidebar');
+      if (window.innerWidth < 1280 && sb && !sb.classList.contains('collapsed')) {
+        sb.classList.add('collapsed');
+        document.getElementById('reopenSbBtn').style.display = 'inline-flex';
+        window._canvasAutoCollapsedSb = true;
+      }
       document.getElementById('canvasDrawer').classList.add('open');
       document.body.classList.add('canvas-open');
       document.getElementById('canvasTitle').textContent = title || 'H.I.N.A Canvas';
@@ -1497,6 +1503,11 @@
     function closeCanvas() {
       document.getElementById('canvasDrawer')?.classList.remove('open');
       document.body.classList.remove('canvas-open');
+      if (window._canvasAutoCollapsedSb) {
+        document.getElementById('sidebar')?.classList.remove('collapsed');
+        document.getElementById('reopenSbBtn').style.display = 'none';
+        window._canvasAutoCollapsedSb = false;
+      }
     }
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCanvas(); });
     function downloadCanvasFile() {

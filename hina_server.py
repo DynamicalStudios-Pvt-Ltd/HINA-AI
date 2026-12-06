@@ -30,18 +30,20 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
 from hina_auth import DEFAULT_USERS_PATH, HinaAccountManager, default_user_settings
-from hina_docs import DOCS_DIR, create_document
+from hina_docs import DOCS_DIR, create_document, read_document
 from hina_jarvis import (
     HinaJarvis,
     HinaTenantHub,
     PRO_IMAGE_READY,
     PRO_LLM_READY,
+    _live_web_lookup,
     get_shared_pro_engine,
     remote_generate_image,
     remote_image_configured,
     remote_llm_configured,
 )
 from hina_keys import DEFAULT_KEYS_PATH, HinaKeyManager, PLAN_PRESETS
+from hina_plugins import resolve_personal_skill_prompt, run_plugin_action
 from hina_policy import HinaPolicyEngine
 
 try:
@@ -274,7 +276,7 @@ def make_handler(ctx: HinaServerContext):
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 return b""
-            if length <= 0 or length > 1_048_576:
+            if length <= 0 or length > 4_194_304:
                 return b""
             return self.rfile.read(length)
 
@@ -358,18 +360,27 @@ def make_handler(ctx: HinaServerContext):
                 self.wfile.write(txt)
                 return
 
-            if path in ("/terms", "/privacy"):
-                is_terms = path == "/terms"
-                title = "Terms of Service" if is_terms else "Privacy Policy"
-                body_copy = (
-                    "<h3>1. Service &amp; Acceptable Use</h3><p>H.I.N.A AI Studio is provided by DynamicalStudios Pvt Ltd. Do not use the platform for illegal abuse, malware generation, or automated scraping beyond your plan RPM quota.</p>"
-                    "<h3>2. Plans &amp; API Keys</h3><p>Free Studio accounts receive 50 monthly requests and a personal <code>ds-hina-...</code> key. Commercial plans increase rate limits and quotas immediately upon activation.</p>"
-                    "<h3>3. Availability</h3><p>Generated images, documents, and code are yours to use commercially.</p>"
-                ) if is_terms else (
-                    "<h3>1. Account &amp; Session Data</h3><p>We store your email, display name, salted PBKDF2 password hash, encrypted API key hash, saved chats, and settings locally or on our hosted storage so your workspace persists across devices.</p>"
-                    "<h3>2. Private Chats</h3><p>Chats started in <strong>Private</strong> mode are never written to saved chat history.</p>"
-                    "<h3>3. Deletion &amp; Control</h3><p>You can delete chats, revoke shared links, rotate API keys, or sign out of all devices anytime in Settings.</p>"
-                )
+            if path in ("/terms", "/privacy", "/cookies"):
+                if path == "/terms":
+                    title = "Terms of Service"
+                    body_copy = (
+                        "<h3>1. Service &amp; Acceptable Use</h3><p>H.I.N.A AI Studio is provided by DynamicalStudios Pvt Ltd. Do not use the platform for illegal abuse, malware generation, or automated scraping beyond your plan RPM quota.</p>"
+                        "<h3>2. Plans &amp; API Keys</h3><p>Free Studio accounts receive 50 monthly requests and a personal <code>ds-hina-...</code> key. Commercial plans increase rate limits and quotas immediately upon activation.</p>"
+                        "<h3>3. Availability</h3><p>Generated images, documents, and code are yours to use commercially.</p>"
+                    )
+                elif path == "/privacy":
+                    title = "Privacy Policy"
+                    body_copy = (
+                        "<h3>1. Account &amp; Session Data</h3><p>We store your email, display name, salted PBKDF2 password hash, encrypted API key hash, saved chats, and settings locally or on our hosted storage so your workspace persists across devices.</p>"
+                        "<h3>2. Private Chats</h3><p>Chats started in <strong>Private</strong> mode are never written to saved chat history.</p>"
+                        "<h3>3. Deletion &amp; Control</h3><p>You can delete chats, revoke shared links, rotate API keys, or sign out of all devices anytime in Settings.</p>"
+                    )
+                else:
+                    title = "Cookie Policy"
+                    body_copy = (
+                        "<h3>1. Essential Cookies</h3><p>We use essential HTTP-only session cookies (<code>hina_session</code>) strictly to keep your sign-in active and secure.</p>"
+                        "<h3>2. Optional Preferences</h3><p>Optional UI preferences (such as theme, cookie choice, and sidebar layout) are saved locally in your browser and can be changed anytime via <strong>Your privacy choices</strong>.</p>"
+                    )
                 self._send_html(
                     200,
                     f'<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -458,6 +469,7 @@ def make_handler(ctx: HinaServerContext):
                     "usage": usage,
                     "guest_usage": {"remaining": g_rem, "limit": g_lim},
                     "google_oauth_enabled": integ["google_oauth"],
+                    "google_client_id": os.environ.get("GOOGLE_CLIENT_ID", "").strip() if integ["google_oauth"] else "",
                     "github_oauth_enabled": integ["github_oauth"],
                     "smtp_otp_enabled": integ["smtp_otp"],
                     "stripe_enabled": integ["stripe"],
@@ -706,6 +718,11 @@ def make_handler(ctx: HinaServerContext):
                 self._send_json(200, {"settings": u.get("settings", default_user_settings()) if u else default_user_settings()})
                 return
 
+            if path == "/api/plugins":
+                u = self._current_user()
+                self._send_json(200, {"plugins": ctx.accounts.get_plugins_view(u["id"] if u else None)})
+                return
+
             if path == "/api/library":
                 u = self._current_user()
                 if u:
@@ -814,11 +831,37 @@ def make_handler(ctx: HinaServerContext):
                 "/api/auth/apikey",
                 "/api/auth/otp/request",
                 "/api/auth/otp/verify",
+                "/api/auth/google/onetap",
                 "/api/auth/password/forgot",
                 "/api/auth/password/reset",
             ):
                 if not ctx.check_auth_rate(self._client_ip()):
                     self._send_json(429, {"error": "Too many authentication attempts. Please wait a few minutes and try again."})
+                    return
+
+            if path == "/api/auth/google/onetap":
+                cid = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+                cred = str(body.get("credential", "")).strip()
+                if not cid or not cred:
+                    self._send_json(400, {"error": "Missing Google credential or client ID"})
+                    return
+                try:
+                    turl = "https://oauth2.googleapis.com/tokeninfo?" + urllib.parse.urlencode({"id_token": cred})
+                    with urllib.request.urlopen(urllib.request.Request(turl), timeout=10) as tresp:
+                        tinfo = json.loads(tresp.read().decode("utf-8"))
+                    if tinfo.get("aud") != cid or not tinfo.get("email"):
+                        self._send_json(401, {"error": "Invalid Google ID token audience or email"})
+                        return
+                    uinfo = ctx.accounts.upsert_oauth_user(
+                        email=tinfo["email"],
+                        name=tinfo.get("name", ""),
+                        provider="google",
+                        key_factory=lambda lbl, em: ctx.user_key_factory(lbl, em, plan="free", prefix_tag="Google"),
+                    )
+                    self._send_json(200, uinfo, extra_headers={"Set-Cookie": self._session_cookie_header(uinfo["session_token"])})
+                    return
+                except Exception as exc:
+                    self._send_json(401, {"error": f"Google One-Tap verification failed: {exc}"})
                     return
 
             if path == "/api/auth/signup":
@@ -1076,30 +1119,44 @@ def make_handler(ctx: HinaServerContext):
 
                 runner = ctx.tenants.get_tenant(u["tenant_id"]) if u else ctx.jarvis
                 hist = None
-                effective_prompt = prompt
-                if u:
-                    # Apply custom bot / project context when active
-                    extra_ctx: List[str] = []
-                    if bot_id:
-                        for b in u.get("bots", []):
-                            if b["id"] == bot_id and b.get("system_prompt"):
-                                extra_ctx.append(f"[Bot '{b['name']}': {b['system_prompt']}]")
-                    if project_id:
-                        for p in u.get("projects", []):
-                            if p["id"] == project_id and (p.get("description") or p.get("system_prompt")):
-                                extra_ctx.append(f"[Project '{p['name']}': {p.get('system_prompt') or p.get('description')}]")
-                    cust_inst = (u.get("settings", {}).get("customize", {}).get("custom_instructions") or "").strip()
-                    if cust_inst:
-                        extra_ctx.append(f"[User Instructions: {cust_inst}]")
-                    wants_pro_ctx = runner.enable_pro or ((req_model or "").lower() in ("hina-pro", "hina-coder", "hina-agent"))
-                    if extra_ctx and wants_pro_ctx and not prompt.startswith("/"):
-                        effective_prompt = "\n".join(extra_ctx) + "\nUser request: " + prompt
-                    if chat_id and not is_private:
-                        existing_chat = ctx.accounts.get_chat(u["id"], chat_id)
-                        if existing_chat:
-                            hist = [{"role": "user" if m["role"] == "user" else "assistant", "content": m["text"]} for m in existing_chat.get("messages", [])[-6:]]
+                p_secrets = ctx.accounts.get_plugin_secrets(u["id"]) if u else {}
+                eff_input, skill_notes = resolve_personal_skill_prompt(prompt, u)
+                effective_prompt = eff_input
+                attach_txt = str(body.get("attachment_text", "")).strip()
+                attach_name = str(body.get("attachment_name", "")).strip()[:80]
+                if u or attach_txt:
+                    extra_ctx: List[str] = list(skill_notes)
+                    if attach_txt:
+                        extra_ctx.append(f"[Attached File '{attach_name or 'document'}':\n{attach_txt[:4500]}]")
+                    if u:
+                        if bot_id:
+                            for b in u.get("bots", []):
+                                if b["id"] == bot_id and b.get("system_prompt"):
+                                    extra_ctx.append(f"[Bot '{b['name']}': {b['system_prompt']}]")
+                        if project_id:
+                            for p in u.get("projects", []):
+                                if p["id"] == project_id and (p.get("description") or p.get("system_prompt")):
+                                    extra_ctx.append(f"[Project '{p['name']}': {p.get('system_prompt') or p.get('description')}]")
+                        cust_inst = (u.get("settings", {}).get("customize", {}).get("custom_instructions") or "").strip()
+                        if cust_inst:
+                            extra_ctx.append(f"[User Instructions: {cust_inst}]")
+                        if chat_id and not is_private:
+                            existing_chat = ctx.accounts.get_chat(u["id"], chat_id)
+                            if existing_chat:
+                                hist = [{"role": "user" if m["role"] == "user" else "assistant", "content": m["text"]} for m in existing_chat.get("messages", [])[-6:]]
+                    wants_pro_ctx = runner.enable_pro or remote_llm_configured() or ((req_model or "").lower() in ("hina-pro", "hina-coder", "hina-agent"))
+                    if extra_ctx and (wants_pro_ctx or attach_txt) and not eff_input.startswith("/"):
+                        effective_prompt = "\n".join(extra_ctx) + "\nUser request: " + eff_input
 
-                res = runner.handle(effective_prompt, speak=False, allow_shell=False, conversation_history=hist, requested_model=req_model)
+                res = runner.handle(
+                    effective_prompt,
+                    speak=False,
+                    allow_shell=False,
+                    conversation_history=hist,
+                    requested_model=req_model,
+                    plugin_secrets=p_secrets,
+                    user_record=u,
+                )
                 res["private"] = is_private
                 if u and bound_key_id:
                     used_toks = max(1, len(prompt.split()) + len(str(res.get("reply", "")).split()))
@@ -1198,6 +1255,73 @@ def make_handler(ctx: HinaServerContext):
                     self._send_json(201, info)
                 except Exception as exc:
                     self._send_json(400, {"error": str(exc)})
+                return
+
+            if path == "/api/docs/upload":
+                fname = os.path.basename(str(body.get("filename", "upload.txt")).strip() or "upload.txt")
+                raw_b64 = str(body.get("content_b64", "")).strip()
+                if not raw_b64:
+                    self._send_json(400, {"error": "Missing file data (content_b64)"})
+                    return
+                try:
+                    raw_bytes = base64.b64decode(raw_b64)
+                    if len(raw_bytes) > 2_500_000:
+                        self._send_json(413, {"error": "Uploaded file exceeds 2.5 MB limit."})
+                        return
+                    os.makedirs(DOCS_DIR, exist_ok=True)
+                    safe_name = re.sub(r"[^a-zA-Z0-9._\-]", "_", fname)[:64]
+                    tmp_path = os.path.join(DOCS_DIR, f"up_{uuid.uuid4().hex[:6]}_{safe_name}")
+                    with open(tmp_path, "wb") as uf:
+                        uf.write(raw_bytes)
+                    try:
+                        extracted = read_document(tmp_path)
+                    finally:
+                        try:
+                            os.remove(tmp_path)
+                        except OSError:
+                            pass
+                    self._send_json(200, {
+                        "filename": fname,
+                        "chars": len(extracted),
+                        "text": extracted[:6000],
+                    })
+                except Exception as exc:
+                    self._send_json(400, {"error": f"Could not read file: {exc}"})
+                return
+
+            if path == "/api/plugins/connect":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in to connect apps & plugins."})
+                    return
+                pid = str(body.get("id", "")).strip().lower()
+                connected = bool(body.get("connected", True))
+                detail = str(body.get("detail", "")).strip()
+                secret = body.get("secret")
+                sec_str = None if secret is None else str(secret)
+                res_conn = ctx.accounts.set_plugin_connection(u["id"], pid, connected, detail=detail, secret=sec_str)
+                if not res_conn:
+                    self._send_json(404, {"error": "Unknown user or plugin"})
+                    return
+                test_msg = None
+                if connected and bool(body.get("test", False)):
+                    p_sec = ctx.accounts.get_plugin_secrets(u["id"]).get(pid, "")
+                    _, test_msg = run_plugin_action(pid, action="test", secret=p_sec, web_lookup_fn=_live_web_lookup)
+                self._send_json(200, {
+                    **res_conn,
+                    "test_result": test_msg,
+                    "plugins": ctx.accounts.get_plugins_view(u["id"]),
+                })
+                return
+
+            if path == "/api/plugins/run":
+                u = self._current_user()
+                pid = str(body.get("id", "")).strip().lower()
+                query = str(body.get("query", "")).strip()
+                action = str(body.get("action", "query")).strip()
+                p_sec = ctx.accounts.get_plugin_secrets(u["id"]).get(pid, "") if u else ""
+                ok_p, out_p = run_plugin_action(pid, query=query, action=action, secret=p_sec, web_lookup_fn=_live_web_lookup)
+                self._send_json(200 if ok_p else 400, {"ok": ok_p, "plugin": pid, "output": out_p} if ok_p else {"error": out_p, "ok": False})
                 return
 
             if path == "/api/chats/restore":

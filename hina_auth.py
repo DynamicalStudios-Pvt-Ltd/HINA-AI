@@ -209,6 +209,7 @@ class HinaAccountManager:
                 "pw_hash": pw_hash,
                 "created_at": datetime.now().isoformat(timespec="seconds"),
                 "settings": default_user_settings(),
+                "plugin_secrets": {},
                 "chats": [],
                 "projects": [],
                 "bots": [
@@ -286,6 +287,7 @@ class HinaAccountManager:
                     "pw_hash": "",
                     "created_at": datetime.now().isoformat(timespec="seconds"),
                     "settings": default_user_settings(),
+                    "plugin_secrets": {},
                     "chats": [],
                     "projects": [],
                     "bots": [
@@ -744,6 +746,70 @@ class HinaAccountManager:
             if user_id:
                 return [dict(o) for o in self.orders if o.get("user_id") == user_id]
             return [dict(o) for o in self.orders]
+
+    def set_plugin_connection(
+        self,
+        user_id: str,
+        plugin_id: str,
+        connected: bool,
+        detail: str = "",
+        secret: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Persist user plugin connection & private credential without exposing raw tokens publicly."""
+        pid = (plugin_id or "").strip().lower()
+        if not pid:
+            return None
+        with self._lock:
+            u = self.users.get(user_id)
+            if not u:
+                return None
+            st = u.setdefault("settings", default_user_settings())
+            ca = st.setdefault("connected_apps", {})
+            p_sec = u.setdefault("plugin_secrets", {})
+            if not connected:
+                p_sec.pop(pid, None)
+                ca[pid] = {"connected": False, "detail": ""}
+            else:
+                if secret is not None:
+                    clean_sec = secret.strip()
+                    if clean_sec:
+                        p_sec[pid] = clean_sec
+                    else:
+                        p_sec.pop(pid, None)
+                from hina_plugins import mask_secret
+                masked = mask_secret(p_sec.get(pid, ""))
+                eff_detail = detail.strip() or (f"Token {masked}" if masked else "Configured")
+                ca[pid] = {"connected": True, "detail": eff_detail}
+            self._save_unlocked()
+            return {"connected": bool(connected), "detail": ca[pid].get("detail", ""), "has_secret": bool(p_sec.get(pid))}
+
+    def get_plugin_secrets(self, user_id: str) -> Dict[str, str]:
+        with self._lock:
+            u = self.users.get(user_id)
+            return dict((u or {}).get("plugin_secrets") or {})
+
+    def get_plugins_view(self, user_id: Optional[str]) -> List[Dict[str, Any]]:
+        from hina_plugins import PLUGIN_CATALOG, mask_secret
+        with self._lock:
+            u = self.users.get(user_id) if user_id else None
+            ca = ((u or {}).get("settings") or default_user_settings()).get("connected_apps") or {}
+            p_sec = (u or {}).get("plugin_secrets") or {}
+            out: List[Dict[str, Any]] = []
+            for item in PLUGIN_CATALOG:
+                pid = item["id"]
+                entry = ca.get(pid)
+                raw_conn = entry.get("connected", False) if isinstance(entry, dict) else bool(entry)
+                is_conn = bool(raw_conn or item.get("builtin_active", False))
+                sec_val = str(p_sec.get(pid, ""))
+                out.append({
+                    **item,
+                    "connected": is_conn,
+                    "user_connected": bool(raw_conn),
+                    "detail": entry.get("detail", "") if isinstance(entry, dict) else "",
+                    "has_secret": bool(sec_val),
+                    "masked_secret": mask_secret(sec_val),
+                })
+            return out
 
     def mark_order_paid(self, order_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:

@@ -1117,6 +1117,8 @@ class HinaJarvis:
         workspace_root: Optional[str] = None,
         allow_pc_control: bool = False,
         progress_cb: Optional[Any] = None,
+        plugin_secrets: Optional[Dict[str, str]] = None,
+        user_record: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Process a user prompt cleanly under thread lock: enforce policy, evolve, execute tools/LLM, style & speak."""
         with self._handle_lock:
@@ -1147,6 +1149,14 @@ class HinaJarvis:
             thinking = self.think(prompt)
 
             slash_out = self._handle_slash_command(prompt)
+            if slash_out is None and prompt.strip().startswith("/"):
+                from hina_plugins import execute_chat_slash_skill_or_plugin
+                slash_out = execute_chat_slash_skill_or_plugin(
+                    prompt,
+                    user_record=user_record,
+                    plugin_secrets=plugin_secrets,
+                    web_lookup_fn=_live_web_lookup,
+                )
             if slash_out is not None:
                 reply = slash_out["reply"]
                 self.memory.add_chat("hina", reply)
@@ -1160,6 +1170,7 @@ class HinaJarvis:
                     "learned": slash_out["learned"],
                     "evolved": slash_out["evolved"],
                     "images": slash_out.get("images", []),
+                    "docs": slash_out.get("docs", []),
                     "tool_trace": slash_out.get("tool_trace", []),
                     "preferences": dict(self.memory.data.get("preferences", {})),
                     "model_stats": self.brain.stats(),
@@ -1182,6 +1193,7 @@ class HinaJarvis:
             wants_pro = False if req_m == "hina-v3" else (self.enable_pro or (req_m in ("hina-pro", "hina-coder", "hina-agent", "hina-image")))
             task_res = self.execute_pc_task(prompt, allow_shell=allow_shell)
             images_out: List[Dict[str, Any]] = []
+            docs_out: List[Dict[str, Any]] = []
             tool_trace_out: List[str] = []
             steps_log_out: List[Dict[str, Any]] = []
             preserve_structured = False
@@ -1206,10 +1218,12 @@ class HinaJarvis:
                     workspace_root=workspace_root,
                     allow_pc_control=bool(can_shell_eff and allow_pc_control),
                     progress_cb=progress_cb,
+                    plugin_secrets=plugin_secrets,
                 )
                 backend = pro_res["backend"]
                 raw_reply = pro_res["reply"]
                 images_out = pro_res.get("images", [])
+                docs_out = pro_res.get("docs", [])
                 tool_trace_out = pro_res.get("tool_trace", [])
                 steps_log_out = pro_res.get("steps_log", [])
                 preserve_structured = True
@@ -1258,6 +1272,7 @@ class HinaJarvis:
                 "learned": learned,
                 "evolved": evolved,
                 "images": images_out,
+                "docs": docs_out,
                 "tool_trace": tool_trace_out,
                 "steps_log": steps_log_out,
                 "preferences": dict(self.memory.data.get("preferences", {})),

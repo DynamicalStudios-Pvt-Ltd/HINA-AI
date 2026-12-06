@@ -496,6 +496,84 @@
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
     th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
     th { color: var(--muted); }
+    .code-wrap { margin: 8px 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: #0d0d10; }
+    .code-hdr { display: flex; justify-content: space-between; align-items: center; padding: 5px 10px; background: #16161a; border-bottom: 1px solid var(--border); font-size: 11px; color: var(--muted); }
+    .code-wrap pre.code-block { margin: 0; border: 0; border-radius: 0; }
+    .legal-foot {
+      text-align: center;
+      font-size: 11.5px;
+      color: var(--muted);
+      padding: 6px 14px 10px;
+      line-height: 1.5;
+      flex-shrink: 0;
+    }
+    .legal-foot a { color: #d4d4d8; text-decoration: none; font-weight: 500; }
+    .legal-foot a:hover { text-decoration: underline; }
+    .onetap-card {
+      position: fixed;
+      top: 56px;
+      right: 18px;
+      width: 318px;
+      background: #ffffff;
+      color: #1f1f1f;
+      border-radius: 14px;
+      padding: 14px 16px 16px;
+      box-shadow: 0 18px 48px rgba(0,0,0,0.55);
+      z-index: 90;
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+    }
+    .onetap-card.open { display: flex; }
+    .onetap-btn {
+      width: 100%;
+      background: #1a73e8;
+      color: #fff;
+      border: 0;
+      border-radius: 999px;
+      padding: 9px 14px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .onetap-btn:hover { background: #155ec4; }
+    .cookie-card {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      width: 380px;
+      max-width: calc(100vw - 32px);
+      background: #18181b;
+      border: 1px solid #2e2e34;
+      border-radius: 16px;
+      padding: 14px 16px;
+      box-shadow: 0 18px 50px rgba(0,0,0,0.65);
+      z-index: 88;
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #d4d4d8;
+    }
+    .cookie-card.open { display: flex; }
+    .cookie-card a { color: #fff; text-decoration: underline; }
+    .canvas-pane {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: 480px;
+      max-width: 100vw;
+      height: 100vh;
+      background: #111113;
+      border-left: 1px solid var(--border);
+      z-index: 95;
+      display: none;
+      flex-direction: column;
+      box-shadow: -16px 0 44px rgba(0,0,0,0.6);
+    }
+    .canvas-pane.open { display: flex; }
     @media (max-width: 780px) {
       aside#sidebar { position: fixed; z-index: 40; height: 100vh; }
       .settings-modal { grid-template-columns: 1fr; height: auto; }
@@ -559,7 +637,11 @@
         <button class="top-pill" id="shareBtn" style="display:none;" onclick="shareActiveChat()">🔗 Share</button>
         <button class="top-pill" onclick="openSettings('account')">🤖 <span id="topBotLabel">H.I.N.A Bot</span></button>
         <button class="top-pill" id="privateBtn" onclick="togglePrivate()">🕶️ Private</button>
-        <button class="icon-btn" title="Settings" onclick="openSettings('appearance')">⊞</button>
+        <button class="icon-btn" title="Settings" onclick="openSettings('appearance')">⚙️</button>
+        <span id="topAuthBtns" style="display:inline-flex;gap:6px;align-items:center;">
+          <button class="top-pill" onclick="openAuthModal('login')">Sign in</button>
+          <button class="btn-white" style="padding:6px 14px;border-radius:999px;font-size:12.5px;" onclick="openAuthModal('signup')">Sign up</button>
+        </span>
       </div>
     </div>
 
@@ -569,8 +651,9 @@
         <h1>What's on the agenda today?</h1>
         <div class="composer-shell">
           <div class="pill-box">
-            <button class="icon-btn" title="Quick Skills" onclick="openSettings('skills')">＋</button>
-            <input id="promptHero" placeholder="Ask, create images, or build anything..." autocomplete="off" onkeydown="handleKey(event, 'hero')" />
+            <button class="icon-btn" title="Attach file (.pdf, .docx, .py, .txt, .csv)" onclick="triggerAttach()">📎</button>
+            <button class="icon-btn" title="Skills &amp; Plugins" onclick="openSettings('skills')">＋</button>
+            <input id="promptHero" placeholder="Ask, attach a file, /doc pdf, /github, /weather..." autocomplete="off" onkeydown="handleKey(event, 'hero')" />
             <div class="mode-wrap">
               <button type="button" class="mode-btn" onclick="toggleModeMenu('hero')"><span id="modeLabelHero">Auto</span> ▾</button>
               <div id="modePopHero" class="mode-pop">
@@ -588,7 +671,9 @@
             <button class="icon-btn" onclick="toggleMic('hero')" title="Voice Dictation">🎙️</button>
             <button class="send-wave" onclick="submitPrompt('hero')" title="Send">✦</button>
           </div>
+          <div id="attachChipHero" style="display:none;margin-top:8px;font-size:12px;color:#93c5fd;text-align:center;"></div>
         </div>
+        <input type="file" id="attachFileInp" style="display:none;" accept=".txt,.md,.py,.js,.ts,.json,.csv,.pdf,.docx,.pptx,.xlsx" onchange="handleAttachUpload(this)" />
         <div id="suggestionsBox" class="suggestions">
           <div class="sug-item" onclick="quickPrompt('/imagine futuristic neon cyberpunk studio, clean 4k digital art')">🖼️ &nbsp;Create an image</div>
           <div class="sug-item" onclick="quickPrompt('Write a clean, thread-safe Python LRU cache class with unit tests.')">💻 &nbsp;Build complex code</div>
@@ -598,9 +683,11 @@
 
       <div id="chatScroll" class="chat-scroll"></div>
       <div id="composerDock" class="composer-dock">
+        <div id="attachChipDock" style="display:none;max-width:740px;margin:0 auto 6px;font-size:12px;color:#93c5fd;"></div>
         <div class="pill-box">
-          <button class="icon-btn" title="Quick Skills" onclick="openSettings('skills')">＋</button>
-          <input id="promptDock" placeholder="Ask, create images, or build anything..." autocomplete="off" onkeydown="handleKey(event, 'dock')" />
+          <button class="icon-btn" title="Attach file (.pdf, .docx, .py, .txt, .csv)" onclick="triggerAttach()">📎</button>
+          <button class="icon-btn" title="Skills &amp; Plugins" onclick="openSettings('skills')">＋</button>
+          <input id="promptDock" placeholder="Ask, attach a file, /doc pdf, /github, /weather..." autocomplete="off" onkeydown="handleKey(event, 'dock')" />
           <div class="mode-wrap">
             <button type="button" class="mode-btn" onclick="toggleModeMenu('dock')"><span id="modeLabelDock">Auto</span> ▾</button>
             <div id="modePopDock" class="mode-pop up">
@@ -618,6 +705,10 @@
           <button class="icon-btn" onclick="toggleMic('dock')" title="Voice Dictation">🎙️</button>
           <button class="send-wave" onclick="submitPrompt('dock')" title="Send">➤</button>
         </div>
+      </div>
+      <div class="legal-foot">
+        By messaging H.I.N.A, you agree to our <a href="/terms" target="_blank">Terms</a> and <a href="/privacy" target="_blank">Privacy Policy</a>.<br />
+        <a href="#" onclick="openCookieModal(event)" style="color:var(--muted);font-weight:400;">Your privacy choices</a>
       </div>
     </div>
 
@@ -656,7 +747,9 @@
           <div id="trialOut" style="display:none;margin-top:10px;background:#102216;border:1px solid #22c55e66;padding:10px;border-radius:10px;font-size:12.5px;">
             <strong>Copy API Key (shown once):</strong> <code id="trialKeyCode"></code>
           </div>
+          <div id="attachChipHero" style="display:none;margin-top:8px;font-size:12px;color:#93c5fd;text-align:center;"></div>
         </div>
+        <input type="file" id="attachFileInp" style="display:none;" accept=".txt,.md,.py,.js,.ts,.json,.csv,.pdf,.docx,.pptx,.xlsx" onchange="handleAttachUpload(this)" />
         <div class="panel-card">
           <h3 style="margin:0 0 8px;">OpenAI-Compatible SDK &amp; Image API</h3>
           <pre id="apiSnippets" class="code-block"></pre>
@@ -778,6 +871,66 @@
     </div>
   </div>
 
+  <!-- Top-Right Google One-Tap Sign-In Prompt -->
+  <div id="googleOneTapCard" class="onetap-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #ececec;padding-bottom:8px;">
+      <div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;">
+        <span style="display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#4285f4;color:#fff;font-size:11px;font-weight:700;">G</span>
+        <span>Sign in to H.I.N.A with Google</span>
+      </div>
+      <button onclick="dismissOneTap()" style="background:transparent;border:0;color:#666;cursor:pointer;font-size:15px;">✕</button>
+    </div>
+    <div style="font-size:12px;color:#555;">Save your chats, bots, personal API keys, and sync preferences across devices.</div>
+    <button class="onetap-btn" onclick="googleOAuth()">Continue with Google</button>
+    <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#555;">
+      <a href="#" onclick="dismissOneTap();openAuthModal('signup');return false;" style="color:#1a73e8;text-decoration:none;">Use Gmail / Email</a>
+      <a href="#" onclick="dismissOneTap();githubOAuth();return false;" style="color:#555;text-decoration:none;">GitHub Sign-In</a>
+    </div>
+  </div>
+
+  <!-- Bottom-Right Cookie & Privacy Consent Banner -->
+  <div id="cookieBanner" class="cookie-card">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+      <div>
+        We use essential cookies that keep H.I.N.A and your account sign-in working cleanly. Optional cookies help with performance and personalization — accept, reject, or manage them. Learn more in our
+        <a href="/cookies" target="_blank">Cookie Policy</a>, <a href="/privacy" target="_blank">Privacy Policy</a>, and <a href="/terms" target="_blank">Terms of Service</a>.
+      </div>
+      <button onclick="saveCookieChoice('essential')" style="background:transparent;border:0;color:var(--muted);cursor:pointer;font-size:14px;">✕</button>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+      <button class="btn-dark" style="padding:6px 12px;border-radius:999px;font-size:11.5px;" onclick="openCookieModal()">Cookies Settings</button>
+      <button class="btn-white" style="padding:6px 12px;border-radius:999px;font-size:11.5px;" onclick="saveCookieChoice('reject')">Reject All</button>
+      <button class="btn-white" style="padding:6px 12px;border-radius:999px;font-size:11.5px;" onclick="saveCookieChoice('accept')">Accept All Cookies</button>
+    </div>
+  </div>
+
+  <!-- Cookie Preferences Modal -->
+  <div id="cookieBackdrop" class="modal-backdrop" onclick="if(event.target===this) closeCookieModal()">
+    <div class="auth-card" style="max-width:440px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="margin:0;">Your Privacy &amp; Cookie Choices</h3>
+        <button class="icon-btn" onclick="closeCookieModal()">✕</button>
+      </div>
+      <div class="set-group">
+        <div class="set-row"><div><strong>Essential Session Cookies</strong><div class="set-sub">Required for login security &amp; workspace isolation</div></div><span style="color:var(--ok);font-size:12px;">Always On</span></div>
+        <div class="set-row"><div><strong>Personalization &amp; Analytics</strong><div class="set-sub">Remember UI layout &amp; theme preferences</div></div><label class="switch"><input id="ckOptToggle" type="checkbox" checked /><span class="slider"></span></label></div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button class="btn-dark" onclick="saveCookieChoice('reject')">Reject Optional</button>
+        <button class="btn-white" onclick="saveCookieChoice(document.getElementById('ckOptToggle').checked?'accept':'essential')">Save Preferences</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Live Code / Canvas Preview Panel -->
+  <aside id="canvasPane" class="canvas-pane">
+    <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+      <strong>🎨 H.I.N.A Live Canvas Preview</strong>
+      <button class="icon-btn" onclick="closeCanvas()">✕</button>
+    </div>
+    <iframe id="canvasFrame" sandbox="allow-scripts" style="flex:1;border:0;background:#fff;"></iframe>
+  </aside>
+
   <script>
     const STATE = {
       user: null,
@@ -790,6 +943,8 @@
       paymentLink: '',
       publicUrl: '',
       settings: null,
+      plugins: [],
+      attachment: null,
       chats: [],
       bots: [],
       projects: [],
@@ -876,13 +1031,15 @@
     }
 
     async function bootstrap() {
-      const [meRes, stRes] = await Promise.all([fetch('/api/auth/me'), fetch('/api/stats')]);
+      const [meRes, stRes, plRes] = await Promise.all([fetch('/api/auth/me'), fetch('/api/stats'), fetch('/api/plugins')]);
       const me = await meRes.json();
       STATE.appStats = await stRes.json();
+      STATE.plugins = (await plRes.json()).plugins || [];
       STATE.user = me.user;
       STATE.usage = me.usage || null;
       STATE.guestUsage = me.guest_usage || { remaining: 25, limit: 25 };
       STATE.googleOAuthEnabled = !!me.google_oauth_enabled;
+      STATE.googleClientId = me.google_client_id || '';
       STATE.githubOAuthEnabled = !!me.github_oauth_enabled;
       STATE.smtpOtpEnabled = !!me.smtp_otp_enabled;
       STATE.stripeEnabled = !!me.stripe_enabled;
@@ -893,6 +1050,8 @@
       const ght = document.getElementById('ghOAuthTag'); if (ght) ght.textContent = STATE.githubOAuthEnabled ? '· Live' : '';
       applyVisualSettings();
       renderUserProfile();
+      initCookieBanner();
+      initGoogleOneTap();
       if (STATE.user) {
         await refreshSidebarCollections();
       } else {
@@ -901,12 +1060,62 @@
       }
     }
 
+    function initCookieBanner() {
+      const saved = localStorage.getItem('hina_cookie_consent');
+      const b = document.getElementById('cookieBanner');
+      if (b) b.classList.toggle('open', !saved);
+    }
+    function saveCookieChoice(mode) {
+      localStorage.setItem('hina_cookie_consent', mode);
+      document.getElementById('cookieBanner')?.classList.remove('open');
+      closeCookieModal();
+    }
+    function openCookieModal(e) {
+      if (e) e.preventDefault();
+      document.getElementById('cookieBackdrop')?.classList.add('open');
+    }
+    function closeCookieModal() { document.getElementById('cookieBackdrop')?.classList.remove('open'); }
+    function dismissOneTap() {
+      sessionStorage.setItem('hina_onetap_closed', '1');
+      document.getElementById('googleOneTapCard')?.classList.remove('open');
+    }
+    function initGoogleOneTap() {
+      const card = document.getElementById('googleOneTapCard');
+      if (STATE.user) { card?.classList.remove('open'); return; }
+      if (!sessionStorage.getItem('hina_onetap_closed')) card?.classList.add('open');
+      if (!STATE.googleClientId || window._gsiLoaded) return;
+      window._gsiLoaded = true;
+      const s = document.createElement('script');
+      s.src = 'https://accounts.google.com/gsi/client';
+      s.async = true;
+      s.onload = () => {
+        if (!window.google?.accounts?.id || STATE.user) return;
+        window.google.accounts.id.initialize({
+          client_id: STATE.googleClientId,
+          callback: async (resp) => {
+            const r = await fetch('/api/auth/google/onetap', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ credential: resp.credential })
+            });
+            if (r.ok) { dismissOneTap(); await bootstrap(); }
+          },
+        });
+        window.google.accounts.id.prompt((notif) => {
+          if (notif.isDisplayed()) card?.classList.remove('open');
+        });
+      };
+      document.head.appendChild(s);
+    }
+
     function renderUserProfile() {
       const av = document.getElementById('sbAvatar');
       const nm = document.getElementById('sbUserName');
       const sub = document.getElementById('sbUserSub');
       const pTag = document.getElementById('sbPlanTag');
       const qCnt = document.getElementById('sbQuotaCount');
+      const topBtns = document.getElementById('topAuthBtns');
+      if (topBtns) topBtns.style.display = STATE.user ? 'none' : 'inline-flex';
+      if (STATE.user) document.getElementById('googleOneTapCard')?.classList.remove('open');
       if (STATE.user) {
         av.textContent = (STATE.user.name || STATE.user.email || 'U')[0].toUpperCase();
         nm.textContent = STATE.user.name;
@@ -1035,18 +1244,40 @@
       document.getElementById('composerDock').style.display = 'flex';
     }
 
+    window._CODE_CACHE = [];
+    function copyCodeBlock(idx, btn) {
+      navigator.clipboard?.writeText(window._CODE_CACHE[idx] || '');
+      const old = btn.textContent; btn.textContent = 'Copied ✓';
+      setTimeout(() => btn.textContent = old, 1400);
+    }
+    function previewCodeCanvas(idx) {
+      const src = window._CODE_CACHE[idx] || '';
+      document.getElementById('canvasFrame').srcdoc = src;
+      document.getElementById('canvasPane').classList.add('open');
+    }
+    function closeCanvas() { document.getElementById('canvasPane').classList.remove('open'); }
+
     function formatReplyHtml(text) {
       const esc = (s) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
       const parts = String(text || '').split(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g);
       let html = '';
       for (let i = 0; i < parts.length; i += 3) {
         if (parts[i]) html += esc(parts[i]).replace(/\n/g, '<br>');
-        if (i + 2 < parts.length) html += `<pre class="code-block">${esc(parts[i + 2].trim())}</pre>`;
+        if (i + 2 < parts.length) {
+          const lang = (parts[i + 1] || 'code').toLowerCase();
+          const codeTxt = parts[i + 2].trim();
+          const cIdx = window._CODE_CACHE.push(codeTxt) - 1;
+          const canPrev = (lang === 'html' || lang === 'svg' || codeTxt.startsWith('<!DOCTYPE') || codeTxt.startsWith('<html') || codeTxt.startsWith('<svg'));
+          html += `<div class="code-wrap"><div class="code-hdr"><span>${esc(lang)}</span><div style="display:flex;gap:6px;">` +
+            (canPrev ? `<button class="mini-act" onclick="previewCodeCanvas(${cIdx})">🎨 Preview</button>` : '') +
+            `<button class="mini-act" onclick="copyCodeBlock(${cIdx},this)">📋 Copy</button></div></div>` +
+            `<pre class="code-block">${esc(codeTxt)}</pre></div>`;
+        }
       }
       return html;
     }
 
-    function appendMessage(role, text, meta) {
+    function appendMessage(role, text, meta, promptRef = '') {
       const scroll = document.getElementById('chatScroll');
       const wrap = document.createElement('div');
       wrap.className = 'msg-wrap ' + role;
@@ -1064,18 +1295,42 @@
           b.appendChild(img);
         });
       }
+      if (meta && Array.isArray(meta.docs) && meta.docs.length) {
+        meta.docs.forEach(dc => {
+          const a = document.createElement('a');
+          a.href = dc.url;
+          a.target = '_blank';
+          a.style.cssText = 'display:inline-flex;align-items:center;gap:8px;margin-top:10px;padding:8px 12px;border-radius:10px;background:#18181b;border:1px solid #3f3f46;color:#fff;text-decoration:none;font-size:12.5px;';
+          a.textContent = `📄 Download ${dc.filename} (${Math.max(1, Math.round((dc.bytes || 0) / 1024))} KB)`;
+          b.appendChild(document.createElement('br'));
+          b.appendChild(a);
+        });
+      }
       wrap.appendChild(b);
 
       if (role === 'hina' && meta) {
         const m = document.createElement('div');
         m.className = 'msg-meta';
         m.innerHTML = `<span>${meta.backend || 'hina'}</span>`;
+        const bCopy = document.createElement('button');
+        bCopy.className = 'mini-act'; bCopy.textContent = '📋 Copy';
+        bCopy.onclick = () => { navigator.clipboard?.writeText(text || ''); bCopy.textContent = 'Copied ✓'; setTimeout(() => bCopy.textContent = '📋 Copy', 1300); };
+        const bSpk = document.createElement('button');
+        bSpk.className = 'mini-act'; bSpk.textContent = '🔊 Speak';
+        bSpk.onclick = () => { STATE.speakOut = true; speakIfEnabled(text); };
         const bGood = document.createElement('button');
         bGood.className = 'mini-act'; bGood.textContent = '👍 Good';
         bGood.onclick = () => sendFeedback('positive');
         const bFix = document.createElement('button');
         bFix.className = 'mini-act'; bFix.textContent = '✏️ Rule';
         bFix.onclick = () => { const r = prompt('Teach H.I.N.A a rule:'); if (r) sendFeedback('correction', r); };
+        m.appendChild(bCopy); m.appendChild(bSpk);
+        if (promptRef) {
+          const bRetry = document.createElement('button');
+          bRetry.className = 'mini-act'; bRetry.textContent = '↻ Retry';
+          bRetry.onclick = () => { document.getElementById('promptDock').value = promptRef; submitPrompt('dock'); };
+          m.appendChild(bRetry);
+        }
         m.appendChild(bGood); m.appendChild(bFix);
         wrap.appendChild(m);
       }
@@ -1097,15 +1352,49 @@
       submitPrompt('hero');
     }
 
+    function triggerAttach() { document.getElementById('attachFileInp').click(); }
+    function clearAttachment() { STATE.attachment = null; renderAttachmentChips(); }
+    function renderAttachmentChips() {
+      const html = STATE.attachment
+        ? `📎 Attached: <strong>${STATE.attachment.filename}</strong> (${STATE.attachment.chars} chars) <a href="#" style="color:#f87171;margin-left:6px;" onclick="clearAttachment();return false;">✕ Remove</a>`
+        : '';
+      ['attachChipHero', 'attachChipDock'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.innerHTML = html;
+        el.style.display = STATE.attachment ? 'block' : 'none';
+      });
+    }
+    async function handleAttachUpload(inp) {
+      const f = inp.files && inp.files[0];
+      inp.value = '';
+      if (!f) return;
+      if (f.size > 2_500_000) { alert('File must be 2.5 MB or smaller.'); return; }
+      const buf = await f.arrayBuffer();
+      let bin = '';
+      const bytes = new Uint8Array(buf);
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const res = await fetch('/api/docs/upload', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: f.name, content_b64: btoa(bin) })
+      });
+      const d = await res.json();
+      if (!res.ok) { alert(d.error || 'Upload failed'); return; }
+      STATE.attachment = d;
+      renderAttachmentChips();
+    }
+
     async function submitPrompt(where) {
       const inp = document.getElementById(where === 'hero' ? 'promptHero' : 'promptDock');
       const text = inp.value.trim();
       if (!text) return;
+      const att = STATE.attachment;
       inp.value = '';
+      clearAttachment();
       showActiveThread();
-      appendMessage('user', text);
+      appendMessage('user', att ? `${text}\n[📎 ${att.filename}]` : text);
 
-      const thinkingEl = appendMessage('hina', 'Thinking on RTX 3060...', { backend: STATE.model });
+      const thinkingEl = appendMessage('hina', 'Thinking...', { backend: STATE.model });
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1116,6 +1405,8 @@
           chat_id: STATE.activeChatId,
           bot_id: STATE.activeBotId,
           project_id: STATE.activeProjectId,
+          attachment_name: att ? att.filename : '',
+          attachment_text: att ? att.text : '',
         })
       });
       const data = await res.json();
@@ -1124,7 +1415,7 @@
       if (data.usage) { STATE.usage = data.usage; renderUserProfile(); }
       else if (data.guest_remaining !== undefined) { STATE.guestUsage.remaining = data.guest_remaining; renderUserProfile(); }
       updateContextBadge();
-      appendMessage('hina', data.reply || data.error || 'No response.', data);
+      appendMessage('hina', data.reply || data.error || 'No response.', data, text);
       if (res.status === 402 || (res.status === 429 && !STATE.user)) {
         if (!STATE.user) openAuthModal('signup');
         else openView('upgrade');
@@ -1590,50 +1881,51 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
             <div id="companyPolBox" style="padding:12px;display:none;"></div>
           </div>`;
       } else if (tab === 'apps') {
-        const appsCatalog = [
-          { id: 'gmail', name: 'Gmail', cat: 'Google', desc: 'Connect via GOOGLE_CLIENT_ID / IMAP bridge' },
-          { id: 'google_drive', name: 'Google Drive', cat: 'Google', desc: 'Find files & docs via OAuth scopes' },
-          { id: 'google_calendar', name: 'Google Calendar', cat: 'Google', desc: 'Check schedules & events' },
-          { id: 'github', name: 'GitHub', cat: 'Developer', desc: 'Code, issues & DynamicalStudios repos' },
-          { id: 'notion', name: 'Notion', cat: 'Productivity', desc: 'Search workspace pages via token' },
-          { id: 'developer_api', name: 'Developer API', cat: 'Developer', desc: 'ds-hina-... OpenAI-compatible SDK' },
-          { id: 'web_search', name: 'Live Web Search', cat: 'Apps', desc: 'DuckDuckGo & Wikipedia lookup' },
-          { id: 'webhook', name: 'Custom Webhook', cat: 'Developer', desc: 'Connect external company REST endpoints' },
-        ];
-        const ca = st.connected_apps || {};
-        const connCount = Object.values(ca).filter(v => (typeof v === 'object' ? v.connected : !!v)).length;
+        const appsCatalog = STATE.plugins || [];
+        const connCount = appsCatalog.filter(a => a.connected).length;
         body.innerHTML = `
-          <div class="set-hdr"><h2>Connect Apps</h2><span style="font-size:12px;color:var(--muted);">${connCount} connected</span></div>
-          <input id="appSearchInp" class="field-inp" placeholder="🔍 Search apps" oninput="filterAppsGrid()" />
+          <div class="set-hdr"><h2>Connect Apps &amp; Plugins</h2><span style="font-size:12px;color:var(--muted);">${connCount} active</span></div>
+          <input id="appSearchInp" class="field-inp" placeholder="🔍 Search plugins" oninput="filterAppsGrid()" />
           <div style="display:flex;gap:6px;flex-wrap:wrap;" id="appCatRow">
-            ${['All','Google','Developer','Productivity','Apps'].map((c,i)=>`<button class="btn-dark ${i===0?'btn-white':''}" style="padding:4px 10px;font-size:11.5px;" onclick="setAppCat('${c}',this)">${c}</button>`).join('')}
+            ${['All','Apps','Developer','Productivity','Research','Google'].map((c,i)=>`<button class="btn-dark ${i===0?'btn-white':''}" style="padding:4px 10px;font-size:11.5px;" onclick="setAppCat('${c}',this)">${c}</button>`).join('')}
           </div>
           <div class="apps-grid" id="appsGrid">
             ${appsCatalog.map(a => {
-              const entry = ca[a.id];
-              const isConn = typeof entry === 'object' ? !!entry.connected : !!entry;
+              const badge = a.masked_secret ? `<code>${a.masked_secret}</code>` : (a.detail || '');
               return `<div class="app-tile" data-name="${a.name.toLowerCase()}" data-cat="${a.cat}">
-                <div><strong>${a.name}</strong><div class="set-sub">${a.desc}</div></div>
-                <button class="${isConn?'btn-white':'btn-dark'}" onclick="connectApp('${a.id}','${a.name}')">${isConn?'Connected':'Connect'}</button>
+                <div>
+                  <strong>${a.name}</strong>
+                  <div class="set-sub">${a.desc} ${badge ? '· ' + badge : ''}</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-shrink:0;">
+                  ${a.sample_cmd ? `<button class="btn-dark" style="padding:5px 9px;" onclick="tryPluginCmd('${a.sample_cmd.replace(/'/g,"\\'")}')">Try</button>` : ''}
+                  <button class="${a.connected?'btn-white':'btn-dark'}" onclick="connectPlugin('${a.id}','${a.name}',${!!a.requires_secret},'${(a.placeholder||'').replace(/'/g,"\\'")}')">${a.user_connected?'Edit / Test':(a.connected?'Active':'Connect')}</button>
+                </div>
               </div>`;
             }).join('')}
           </div>`;
       } else if (tab === 'skills') {
-        const sk = (st.skills || []).filter(s => !s.builtin);
+        const allSk = st.skills || [];
         body.innerHTML = `
-          <div class="set-hdr"><h2>Skills</h2></div>
-          <div style="font-size:12px;color:var(--muted);">Personal</div>
-          <div class="panel-card" style="text-align:center;">
-            <div style="font-size:13px;color:var(--muted);margin-bottom:10px;">Teach H.I.N.A a repeatable task it follows whenever a request matches.</div>
-            <button class="btn-dark" onclick="addPersonalSkill()">New Skill</button>
+          <div class="set-hdr"><h2>Skills &amp; Document Tools</h2></div>
+          <div style="font-size:12px;color:var(--muted);">Personal Skills (run with <code>/skill name ...</code> or auto-matched)</div>
+          <div class="panel-card" style="display:grid;gap:8px;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <input id="skNewName" class="field-inp" style="flex:1;min-width:130px;" placeholder="Skill name (e.g. BugAudit)" />
+              <input id="skNewTrig" class="field-inp" style="flex:1;min-width:120px;" placeholder="Trigger word (optional)" />
+            </div>
+            <div style="display:flex;gap:8px;">
+              <input id="skNewPrompt" class="field-inp" placeholder="Instruction template H.I.N.A should follow..." />
+              <button class="btn-white" onclick="addPersonalSkillInline()">+ Add Skill</button>
+            </div>
           </div>
-          ${sk.length ? `<div class="set-group">${sk.map(s=>`<div class="set-row"><div><strong>${s.name}</strong><div class="set-sub">${s.description}</div></div><button class="btn-dark" onclick="closeSettings();quickPrompt('${(s.prompt||s.description).replace(/'/g,"\\'")}')">Run</button></div>`).join('')}</div>` : ''}
-          <div style="font-size:12px;color:var(--muted);">Built-in</div>
+          ${allSk.filter(s => !s.builtin).length ? `<div class="set-group">${allSk.map((s,idx)=> s.builtin ? '' : `<div class="set-row"><div><strong>${s.name}</strong> ${s.trigger?`<code>${s.trigger}</code>`:''}<div class="set-sub">${s.description}</div></div><div style="display:flex;gap:6px;"><button class="btn-dark" onclick="closeSettings();quickPrompt('/skill ${s.name.replace(/'/g,"\\'")} ')">Run</button><button class="btn-dark" onclick="removePersonalSkill(${idx})">✕</button></div></div>`).join('')}</div>` : ''}
+          <div style="font-size:12px;color:var(--muted);">Built-in Document &amp; Chat Commands</div>
           <div class="set-group">
-            <div class="set-row"><div><strong>docx</strong><div class="set-sub">Create, read, and edit Word documents (.docx)</div></div><button class="btn-dark" onclick="createDocQuick('docx')">Create</button></div>
-            <div class="set-row"><div><strong>pdf</strong><div class="set-sub">Create, merge, split, and extract from PDFs</div></div><button class="btn-dark" onclick="createDocQuick('pdf')">Create</button></div>
-            <div class="set-row"><div><strong>pptx</strong><div class="set-sub">Create, read, and edit PowerPoint presentations (.pptx)</div></div><button class="btn-dark" onclick="createDocQuick('pptx')">Create</button></div>
-            <div class="set-row"><div><strong>xlsx</strong><div class="set-sub">Create, read, and edit spreadsheet files (.xlsx, .csv)</div></div><button class="btn-dark" onclick="createDocQuick('xlsx')">Create</button></div>
+            <div class="set-row"><div><strong>pdf</strong><div class="set-sub">Instant PDF reports · chat command: <code>/doc pdf Title | Body</code></div></div><button class="btn-dark" onclick="createDocQuick('pdf')">Create</button></div>
+            <div class="set-row"><div><strong>docx</strong><div class="set-sub">Word docs · chat command: <code>/doc docx Title | Body</code></div></div><button class="btn-dark" onclick="createDocQuick('docx')">Create</button></div>
+            <div class="set-row"><div><strong>pptx</strong><div class="set-sub">Slide decks · chat command: <code>/doc pptx Title | Slide1 --- Slide2</code></div></div><button class="btn-dark" onclick="createDocQuick('pptx')">Create</button></div>
+            <div class="set-row"><div><strong>xlsx</strong><div class="set-sub">Spreadsheets · chat command: <code>/doc xlsx Title | Col1,Col2</code></div></div><button class="btn-dark" onclick="createDocQuick('xlsx')">Create</button></div>
           </div>`;
       } else if (tab === 'automations') {
         const au = st.automations || [];
@@ -1700,19 +1992,46 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         el.style.display = (matchQ && matchC) ? 'flex' : 'none';
       });
     }
-    async function connectApp(id, name) {
+    function tryPluginCmd(cmd) {
+      closeSettings();
+      quickPrompt(cmd);
+    }
+    async function connectPlugin(id, name, reqSecret, placeholder) {
       if (id === 'developer_api') { closeSettings(); openView('upgrade'); return; }
-      if (id.startsWith('google') || id === 'gmail') {
+      if (id === 'gmail') {
         if (STATE.googleOAuthEnabled) { window.location.href = '/api/auth/google/start'; return; }
         alert(`${name} OAuth requires GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in .env.`);
         return;
       }
-      const val = prompt(`Enter ${name} token / URL (leave blank to disconnect):`);
+      if (!STATE.user) { closeSettings(); openAuthModal('signup'); return; }
+      const promptMsg = placeholder ? `Enter ${name} (${placeholder}) — leave blank to disconnect:` : `Connect ${name}? Enter optional note/default (or leave blank to disconnect):`;
+      const val = prompt(promptMsg, '');
       if (val === null) return;
-      const ca = { ...(STATE.settings.connected_apps || {}) };
-      ca[id] = { connected: !!val.trim(), detail: val.trim() ? 'Configured' : '' };
-      await saveSettingPatch({ connected_apps: ca });
+      const isConn = !!val.trim() || !reqSecret;
+      const res = await fetch('/api/plugins/connect', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, connected: !!val.trim(), secret: val.trim(), test: !!val.trim() })
+      });
+      const d = await res.json();
+      if (!res.ok) { alert(d.error || 'Plugin update failed'); return; }
+      STATE.plugins = d.plugins || STATE.plugins;
+      if (d.test_result) alert(d.test_result);
       switchSettingsTab('apps');
+    }
+    async function addPersonalSkillInline() {
+      const name = document.getElementById('skNewName').value.trim();
+      const trigger = document.getElementById('skNewTrig').value.trim();
+      const p = document.getElementById('skNewPrompt').value.trim();
+      if (!name || !p) { alert('Enter both a Skill name and instruction.'); return; }
+      const sk = [...(STATE.settings.skills || []), { id: 'sk_' + Date.now(), name, trigger, description: p, prompt: p }];
+      await saveSettingPatch({ skills: sk });
+      switchSettingsTab('skills');
+    }
+    async function removePersonalSkill(idx) {
+      const sk = [...(STATE.settings.skills || [])];
+      sk.splice(idx, 1);
+      await saveSettingPatch({ skills: sk });
+      switchSettingsTab('skills');
     }
 
     async function createDocQuick(fmt) {

@@ -15,6 +15,7 @@ from hina_auth import HinaAccountManager
 from hina_docs import create_document, read_document
 from hina_jarvis import HinaJarvis, HinaTenantHub
 from hina_keys import HinaKeyManager
+from hina_plugins import _is_safe_public_url
 from hina_policy import HinaPolicyEngine
 from hina_server import create_server
 
@@ -472,7 +473,7 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 adm = {"X-Admin-Key": "admin-sec-999"}
 
                 # Legal & SEO pages
-                for route, needle in (("/terms", "Terms of Service"), ("/privacy", "Privacy Policy"), ("/robots.txt", "Allow: /")):
+                for route, needle in (("/terms", "Terms of Service"), ("/privacy", "Privacy Policy"), ("/cookies", "Cookie Policy"), ("/robots.txt", "Allow: /")):
                     with urllib.request.urlopen(base + route, timeout=5) as r:
                         self.assertEqual(r.status, 200)
                         self.assertIn(needle, r.read().decode("utf-8"))
@@ -566,6 +567,65 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 st_lo, lo = _http_json(base + "/api/auth/logout-all", method="POST", headers={"X-Session-Token": pr["session_token"]}, body={})
                 self.assertEqual(st_lo, 200)
                 self.assertGreaterEqual(lo["logged_out_sessions"], 1)
+
+                # Plugins, masked secret storage, SSRF guard, /doc pdf skill, file upload, & custom /skill execution
+                self.assertFalse(_is_safe_public_url("http://127.0.0.1:8787/secret")[0])
+                self.assertFalse(_is_safe_public_url("http://localhost/admin")[0])
+                self.assertTrue(_is_safe_public_url("https://example.com/page")[0])
+
+                st_pl, pl_user = _http_json(base + "/api/auth/signup", method="POST", body={"name": "PlugDev", "email": "plug@gmail.com", "password": "plugpass123"})
+                self.assertEqual(st_pl, 201)
+                p_hdr = {"X-Session-Token": pl_user["session_token"]}
+
+                st_pc, pc = _http_json(
+                    base + "/api/plugins/connect",
+                    method="POST",
+                    headers=p_hdr,
+                    body={"id": "notion", "connected": True, "secret": "ntn_super_secret_token_9876"},
+                )
+                self.assertEqual(st_pc, 200)
+                self.assertTrue(pc["has_secret"])
+                st_pg, pg = _http_json(base + "/api/plugins", headers=p_hdr)
+                self.assertEqual(st_pg, 200)
+                notion_row = next(p for p in pg["plugins"] if p["id"] == "notion")
+                self.assertTrue(notion_row["connected"])
+                self.assertNotIn("ntn_super_secret_token_9876", json.dumps(pg))
+
+                # /doc pdf slash skill inside chat creates downloadable PDF
+                st_doc_chat, doc_chat = _http_json(
+                    base + "/api/chat",
+                    method="POST",
+                    headers=p_hdr,
+                    body={"prompt": "/doc pdf Studio Brief | DynamicalStudios automated PDF", "model": "hina-v3"},
+                )
+                self.assertEqual(st_doc_chat, 200)
+                self.assertEqual(len(doc_chat.get("docs", [])), 1)
+                with urllib.request.urlopen(base + doc_chat["docs"][0]["url"], timeout=5) as dr:
+                    self.assertEqual(dr.status, 200)
+                    self.assertTrue(dr.read(4) == b"%PDF")
+
+                # /api/docs/upload extracts text cleanly
+                import base64
+                b64 = base64.b64encode(b"Project note: release v3.5").decode("ascii")
+                st_up, up_res = _http_json(base + "/api/docs/upload", method="POST", body={"filename": "notes.txt", "content_b64": b64})
+                self.assertEqual(st_up, 200)
+                self.assertIn("release v3.5", up_res["text"])
+
+                # Custom personal skill + /skill execution
+                _http_json(
+                    base + "/api/settings",
+                    method="POST",
+                    headers=p_hdr,
+                    body={"skills": [{"id": "sk_1", "name": "Standup", "trigger": "standup", "description": "Format 3 bullets", "prompt": "Summarize in 3 bullets"}]},
+                )
+                st_sk, sk_res = _http_json(
+                    base + "/api/chat",
+                    method="POST",
+                    headers=p_hdr,
+                    body={"prompt": "/skill Standup Finished plugins and auth", "model": "hina-v3"},
+                )
+                self.assertEqual(st_sk, 200)
+                self.assertTrue(sk_res.get("reply"))
             finally:
                 srv.shutdown()
                 srv.server_close()

@@ -410,7 +410,11 @@ class HinaProEngine:
             'pc_stats(): Inspect local RAM, Disk C/D free space, and CUDA GPU VRAM.',
         ]
         if allow_web:
-            tools_list.append('web_search(query): Fetch live factual summary from the web.')
+            tools_list.extend([
+                'web_search(query): Fetch live factual summary from the web.',
+                'fetch_url(url): Read readable text from any public https:// webpage.',
+            ])
+        tools_list.append('plugin_action(plugin, query): Call a connected plugin ("github", "wiki", "weather", "notion", "webhook").')
         if allow_shell:
             tools_list.extend([
                 'list_dir(path="."): List files and folders inside the workspace.',
@@ -472,6 +476,7 @@ class HinaProEngine:
         web_lookup_fn: Optional[Callable[[str], Optional[str]]],
         workspace_root: Optional[str] = None,
         allow_pc_control: bool = False,
+        plugin_secrets: Optional[Dict[str, str]] = None,
     ) -> Tuple[str, Optional[Dict[str, Any]]]:
         t = tool_name.strip().lower()
         if t == "generate_image":
@@ -503,9 +508,31 @@ class HinaProEngine:
                     content=str(args.get("content", "")),
                     rows=args.get("rows") if isinstance(args.get("rows"), list) else None,
                 )
-                return f"Created {info['format'].upper()} document ({info['bytes']} bytes) -> {info['url']}", None
+                return f"Created {info['format'].upper()} document ({info['bytes']} bytes) -> {info['url']}", {"_kind": "doc", **info}
             except Exception as exc:
                 return f"Document creation error: {exc}", None
+
+        if t == "fetch_url":
+            if not allow_web:
+                return "Web fetching is disabled by company policy.", None
+            from hina_plugins import run_plugin_action
+            _, out = run_plugin_action("fetch_url", query=str(args.get("url", args.get("query", ""))), web_lookup_fn=web_lookup_fn)
+            return out, None
+
+        if t == "plugin_action":
+            from hina_plugins import run_plugin_action
+            pname = str(args.get("plugin", "")).strip().lower()
+            if pname in ("web_search", "fetch_url", "fetch") and not allow_web:
+                return "Web plugins are disabled by company policy.", None
+            sec = (plugin_secrets or {}).get(pname, "")
+            _, out = run_plugin_action(
+                pname,
+                query=str(args.get("query", "")),
+                action=str(args.get("action", "query")),
+                secret=sec,
+                web_lookup_fn=web_lookup_fn,
+            )
+            return out, None
 
         if t == "calc":
             return _safe_calc(str(args.get("expression", args.get("expr", "")))), None
@@ -771,9 +798,11 @@ class HinaProEngine:
         allow_pc_control: bool = False,
         max_steps: int = 10,
         progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None,
+        plugin_secrets: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
         """Handle complex coding, image generation, and multi-step workspace/PC tasks."""
         images: List[Dict[str, Any]] = []
+        docs: List[Dict[str, Any]] = []
         tool_trace: List[str] = []
         steps_log: List[Dict[str, Any]] = []
 
@@ -827,7 +856,7 @@ class HinaProEngine:
 
             t_name = str(tc.get("tool", ""))
             t_args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
-            obs, img_info = self._run_tool(
+            obs, extra_info = self._run_tool(
                 t_name,
                 t_args,
                 allow_shell=allow_shell,
@@ -835,9 +864,13 @@ class HinaProEngine:
                 web_lookup_fn=web_lookup_fn,
                 workspace_root=workspace_root,
                 allow_pc_control=allow_pc_control,
+                plugin_secrets=plugin_secrets,
             )
-            if img_info is not None:
-                images.append(img_info)
+            if extra_info is not None:
+                if extra_info.get("_kind") == "doc":
+                    docs.append({k: v for k, v in extra_info.items() if k != "_kind"})
+                else:
+                    images.append(extra_info)
             tool_trace.append(f"{t_name} -> {obs[:120]}")
             step_rec = {"step": step_idx, "tool": t_name, "args": t_args, "result": obs[:500]}
             steps_log.append(step_rec)
@@ -855,6 +888,7 @@ class HinaProEngine:
             "backend": f"hina_pro_coder:{self.coder_model_id} ({self._llm_quant})",
             "reply": final_reply,
             "images": images,
+            "docs": docs,
             "tool_trace": tool_trace,
             "steps_log": steps_log,
             "tokens_generated": total_gen_tokens,

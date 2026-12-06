@@ -38,7 +38,7 @@ except Exception:  # pragma: no cover - optional runtime dependency
 
 from hina_llm import HinaAIAgent, TORCH_AVAILABLE, _load_corpus_file
 from hina_policy import HinaPolicyEngine
-from hina_providers import call_provider_chat, get_catalog_entry, resolve_provider_key
+from hina_providers import PROVIDER_META, call_provider_chat, get_catalog_entry, resolve_provider_key
 
 try:
     from hina_pro_engine import HinaProEngine, PRO_IMAGE_READY, PRO_LLM_READY
@@ -1214,13 +1214,15 @@ class HinaJarvis:
                 is_paid_user = bool(user_record and user_record.get("plan", "free") in ("starter", "pro", "enterprise"))
                 if api_k and key_src == "server" and server_pro_gate and not is_paid_user:
                     backend = f"upgrade_required:{prov}"
-                    raw_reply = f"**{cloud_entry['name']}** on server credits requires Pro, or paste your own free/paid `{cloud_entry.get('env_var', 'API')}` key in **Settings → Models & API Keys**."
+                    env_name = PROVIDER_META.get(prov, {}).get("env_var", "API")
+                    raw_reply = f"**{cloud_entry['name']}** on server credits requires Pro, or paste your own free/paid `{env_name}` key in **Settings → Models & API Keys**."
                     extra_meta["key_required"] = prov
                 elif not api_k:
                     backend = f"key_required:{prov}"
+                    env_name = PROVIDER_META.get(prov, {}).get("env_var", "API")
                     raw_reply = (
                         f"**{cloud_entry['name']}** isn't connected yet. Open **Settings → 🧠 Models & API Keys** "
-                        f"and paste a `{cloud_entry.get('env_var', 'API')}` key (or set it in `.env`), then ask again."
+                        f"and paste a `{env_name}` key (or set it in `.env`), then ask again."
                     )
                     extra_meta["key_required"] = prov
                 else:

@@ -667,11 +667,13 @@
       z-index: 94;
       display: none;
       align-items: center;
-      gap: 5px;
+      justify-content: center;
+      gap: 4px;
       flex-wrap: wrap;
-      padding: 6px 9px;
-      border-radius: 999px;
-      background: rgba(16, 17, 24, 0.88);
+      max-width: calc(100vw - 24px);
+      padding: 5px 10px;
+      border-radius: 16px;
+      background: rgba(16, 17, 24, 0.90);
       border: 1px solid #32323e;
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
       backdrop-filter: blur(10px);
@@ -1319,6 +1321,21 @@
       STATE.paymentLink = me.payment_link || '';
       STATE.publicUrl = me.public_url || '';
       STATE.settings = (me.user && me.user.settings) ? me.user.settings : me.guest_settings;
+      if (!me.user) {
+        try {
+          const savedG = JSON.parse(localStorage.getItem('hina_guest_settings') || 'null');
+          if (savedG && typeof savedG === 'object') {
+            ['appearance', 'behavior', 'notifications', 'customize', 'data_controls'].forEach(sec => {
+              if (savedG[sec]) STATE.settings[sec] = { ...(STATE.settings[sec] || {}), ...savedG[sec] };
+            });
+          }
+        } catch {}
+      }
+      if (STATE.settings?.behavior?.speak_out !== undefined) {
+        STATE.speakOut = !!STATE.settings.behavior.speak_out;
+        const vb = document.getElementById('roamVoiceBtn');
+        if (vb) vb.textContent = STATE.speakOut ? '🔊 Voice' : '🔇 Muted';
+      }
       const gt = document.getElementById('gOAuthTag'); if (gt) gt.textContent = STATE.googleOAuthEnabled ? '· Live' : '';
       const ght = document.getElementById('ghOAuthTag'); if (ght) ght.textContent = STATE.githubOAuthEnabled ? '· Live' : '';
       applyVisualSettings();
@@ -2255,6 +2272,8 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       applyVisualSettings();
       if (STATE.user) {
         await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+      } else {
+        try { localStorage.setItem('hina_guest_settings', JSON.stringify(STATE.settings)); } catch {}
       }
     }
 
@@ -2332,7 +2351,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         body.innerHTML = `
           <div class="set-hdr"><h2>Appearance</h2></div>
           <div class="set-group">
-            <div class="set-row"><div>Theme</div><select class="sel-dark" onchange="saveSettingPatch({appearance:{theme:this.value}})"><option value="dark" ${ap.theme==='dark'?'selected':''}>System</option><option value="dark" ${ap.theme==='dark'?'selected':''}>Obsidian Dark</option><option value="midnight" ${ap.theme==='midnight'?'selected':''}>Midnight</option></select></div>
+            <div class="set-row"><div>Theme</div><select class="sel-dark" onchange="saveSettingPatch({appearance:{theme:this.value}})"><option value="system" ${ap.theme==='system'?'selected':''}>System</option><option value="dark" ${(ap.theme==='dark'||!ap.theme)?'selected':''}>Obsidian Dark</option><option value="midnight" ${ap.theme==='midnight'?'selected':''}>Midnight</option></select></div>
             <div class="set-row"><div>Wrap Long Code Blocks<div class="set-sub">Wrap long lines in code blocks by default</div></div><label class="switch"><input type="checkbox" ${ap.wrap_code_blocks!==false?'checked':''} onchange="saveSettingPatch({appearance:{wrap_code_blocks:this.checked}})" /><span class="slider"></span></label></div>
             <div class="set-row"><div>Reduce motion</div><label class="switch"><input type="checkbox" ${ap.reduce_motion?'checked':''} onchange="saveSettingPatch({appearance:{reduce_motion:this.checked}})" /><span class="slider"></span></label></div>
             <div class="set-row"><div>Show suggestions<div class="set-sub">Starter prompts on new chats and follow-ups under replies</div></div><label class="switch"><input type="checkbox" ${ap.show_suggestions!==false?'checked':''} onchange="saveSettingPatch({appearance:{show_suggestions:this.checked}})" /><span class="slider"></span></label></div>
@@ -2360,10 +2379,16 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
                 <button class="btn-dark" onclick="speakIfEnabled('Hey boss, missing me already? Give me a real problem to solve!', true)">▶ Test</button>
               </div>
             </div>
-            <div class="set-row"><div>Speak Replies Out Loud</div><label class="switch"><input type="checkbox" ${STATE.speakOut?'checked':''} onchange="STATE.speakOut=this.checked;const vb=document.getElementById('roamVoiceBtn');if(vb)vb.textContent=STATE.speakOut?'🔊 Voice':'🔇 Muted';" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Speak Replies Out Loud</div><label class="switch"><input type="checkbox" ${STATE.speakOut?'checked':''} onchange="STATE.speakOut=this.checked;saveSettingPatch({behavior:{speak_out:this.checked}});const vb=document.getElementById('roamVoiceBtn');if(vb)vb.textContent=STATE.speakOut?'🔊 Voice':'🔇 Muted';" /><span class="slider"></span></label></div>
             <div class="set-row"><div>Speed</div><select class="sel-dark" onchange="saveSettingPatch({behavior:{speed:this.value}})"><option ${bh.speed==='Normal'?'selected':''}>Normal</option><option ${bh.speed==='Fast'?'selected':''}>Fast</option><option ${bh.speed==='Slow'?'selected':''}>Slow</option></select></div>
             <div class="set-row"><div>Personality</div><select class="sel-dark" onchange="saveSettingPatch({behavior:{personality:this.value}})"><option ${bh.personality==='Warm & Witty'?'selected':''}>Warm &amp; Witty</option><option ${bh.personality==='Assistant'?'selected':''}>Assistant</option><option ${bh.personality==='Formal'?'selected':''}>Formal</option><option ${bh.personality==='Playful'?'selected':''}>Playful</option></select></div>
             <div class="set-row"><div>Dictation Refinement<div class="set-sub">How much H.I.N.A refines speech-to-text transcriptions</div></div><select class="sel-dark" onchange="saveSettingPatch({behavior:{dictation_refinement:this.value}})"><option ${bh.dictation_refinement==='Tidy up'?'selected':''}>Tidy up</option><option ${bh.dictation_refinement==='Raw'?'selected':''}>Raw</option></select></div>
+          </div>
+          <div style="font-size:12px;color:var(--muted);">3D Companion (H.I.N.A)</div>
+          <div class="set-group">
+            <div class="set-row"><div>Free-Roam 3D Mode<div class="set-sub">Let H.I.N.A walk freely across the screen without blocking clicks</div></div><button class="btn-dark" onclick="closeSettings();if(!window._HINA_3D?.open)toggleHinaAvatar();">Open 3D H.I.N.A</button></div>
+            <div class="set-row"><div>Autonomous Idle Thoughts<div class="set-sub">Allow H.I.N.A to tease or check in when you pause</div></div><label class="switch"><input type="checkbox" ${window._HINA_3D?.autonomousMind!==false?'checked':''} onchange="if(window._HINA_3D){window._HINA_3D.autonomousMind=this.checked;const mb=document.getElementById('roamMindBtn');if(mb)mb.textContent=this.checked?'💭 Mind: On':'💭 Mind: Off';}" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Default Companion Size</div><select class="sel-dark" onchange="if(window._HINA_3D){const map={S:0.42,M:0.56,L:0.74};window._HINA_3D.sizeLabel=this.value;window._HINA_3D.roamScale=map[this.value]||0.56;const sb=document.getElementById('roamSizeBtn');if(sb)sb.textContent='📏 Size: '+this.value;}"><option value="S" ${window._HINA_3D?.sizeLabel==='S'?'selected':''}>Small (S)</option><option value="M" ${(window._HINA_3D?.sizeLabel||'M')==='M'?'selected':''}>Medium (M)</option><option value="L" ${window._HINA_3D?.sizeLabel==='L'?'selected':''}>Large (L)</option></select></div>
           </div>`;
       } else if (tab === 'notifications') {
         const nf = st.notifications || {};
@@ -2371,6 +2396,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
           <div class="set-hdr"><h2>Notifications</h2></div>
           <div class="set-group">
             <div class="set-row"><div>Browser Notifications<div class="set-sub">When a long answer or image finishes and when H.I.N.A finishes a task</div></div><label class="switch"><input type="checkbox" ${nf.browser_notifications?'checked':''} onchange="if(this.checked&&'Notification'in window)Notification.requestPermission();saveSettingPatch({notifications:{browser_notifications:this.checked}})" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Proactive H.I.N.A Thoughts<div class="set-sub">Show speech bubble check-ins while H.I.N.A roams on screen</div></div><label class="switch"><input type="checkbox" ${window._HINA_3D?.autonomousMind!==false?'checked':''} onchange="if(window._HINA_3D){window._HINA_3D.autonomousMind=this.checked;const mb=document.getElementById('roamMindBtn');if(mb)mb.textContent=this.checked?'💭 Mind: On':'💭 Mind: Off';}" /><span class="slider"></span></label></div>
           </div>
           <div style="font-size:12px;color:var(--muted);">Email</div>
           <div class="set-group">
@@ -2687,6 +2713,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
           <button class="btn-dark" onclick="revokeSharedLink('${s.id}')">Revoke</button>
         </div>
       `).join('') || '<div class="set-row"><span class="set-sub">No shared links yet. Enable Link Sharing and click Share in a saved chat.</span></div>';
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
     async function revokeSharedLink(id) {
       await fetch('/api/chats/shared?id=' + encodeURIComponent(id), { method: 'DELETE' });
@@ -2703,6 +2730,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
           <button class="btn-white" onclick="restoreDeletedChat('${c.id}')">Restore</button>
         </div>
       `).join('') || '<div class="set-row"><span class="set-sub">No deleted conversations in Trash.</span></div>';
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
     async function restoreDeletedChat(id) {
       await fetch('/api/chats/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
@@ -2988,9 +3016,9 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       };
 
       let roamX = 0.78;
-      let roamY = -0.22;
+      let roamY = -0.18;
       let targetX = 0.78;
-      let targetY = -0.22;
+      let targetY = -0.18;
       let nextWanderAt = 2.5;
       let yaw = 0;
       let waveUntil = 0;
@@ -2999,7 +3027,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * camera.position.z;
         const maxX = Math.max(0.45, halfH * camera.aspect - 0.34);
         targetX = (Math.random() * 2 - 1) * maxX;
-        targetY = -0.44 + Math.random() * 0.44;
+        targetY = -0.22 + Math.random() * 0.36;
       }
 
       state3D.cycleSize = () => {

@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
 from hina_browser import HinaBrowserController
+from hina_hermes import DEFAULT_HERMES_DIR, HinaHermesMemory, HinaProcessManager, HinaSessionFTS, HinaSkillStore, HinaTodoBoard
 from hina_jarvis import HinaJarvis, PRO_IMAGE_READY, PRO_LLM_READY, get_shared_pro_engine
 from hina_mcp import DEFAULT_MCP_PATH, HinaMcpRegistry
 from hina_policy import HinaPolicyEngine
@@ -76,6 +77,11 @@ class HinaDesktopContext:
         self.mcp_registry = HinaMcpRegistry(DEFAULT_MCP_PATH, allow_stdio=True, allow_local_urls=True)
         self.browser_ctrl = HinaBrowserController(generated_dir=GENERATED_DIR, allow_local_urls=True)
         self.scheduler = HinaCronScheduler(DEFAULT_CRON_PATH, runner_fn=self._run_cron_job, start_daemon=False)
+        self.hermes_mem = HinaHermesMemory(DEFAULT_HERMES_DIR)
+        self.session_fts = HinaSessionFTS(os.path.join(DEFAULT_HERMES_DIR, "hina_sessions.db"))
+        self.skill_store = HinaSkillStore(os.path.join(DEFAULT_HERMES_DIR, "skills"))
+        self.todo_board = HinaTodoBoard()
+        self.process_mgr = HinaProcessManager()
 
     def _run_cron_job(self, job: Dict[str, Any]) -> str:
         res = self.jarvis.handle(
@@ -198,6 +204,11 @@ class HinaDesktopContext:
                     mcp_registry=self.mcp_registry,
                     scheduler=self.scheduler,
                     browser_ctrl=self.browser_ctrl,
+                    hermes_mem=self.hermes_mem,
+                    session_fts=self.session_fts,
+                    skill_store=self.skill_store,
+                    todo_board=self.todo_board,
+                    process_mgr=self.process_mgr,
                 )
                 with self._lock:
                     job_rec["result"] = res

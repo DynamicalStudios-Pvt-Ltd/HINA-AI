@@ -13,6 +13,8 @@ import urllib.request
 
 from hina_auth import HinaAccountManager
 from hina_docs import create_document, read_document
+from hina_gateways import HinaGatewayRegistry
+from hina_hermes import HinaSessionFTS, HinaSkillStore
 from hina_jarvis import HinaJarvis, HinaTenantHub
 from hina_keys import HinaKeyManager
 from hina_mcp import HinaMcpRegistry
@@ -470,6 +472,10 @@ class TestHinaServerAndKeys(unittest.TestCase):
             ctx.guest_daily_limit = 2
             ctx.mcp_registry = HinaMcpRegistry(os.path.join(tmp, "mcp.json"), allow_stdio=False, allow_local_urls=False)
             ctx.scheduler = HinaCronScheduler(os.path.join(tmp, "cron.json"), runner_fn=ctx._run_cron_job)
+            ctx.hermes_root = os.path.join(tmp, "hermes")
+            ctx.session_fts = HinaSessionFTS(os.path.join(ctx.hermes_root, "hina_sessions.db"))
+            ctx.skill_store = HinaSkillStore(os.path.join(ctx.hermes_root, "skills"))
+            ctx.gateways = HinaGatewayRegistry(os.path.join(tmp, "gateways.json"))
             port = srv.server_address[1]
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             try:
@@ -796,6 +802,45 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 st_del_ag, del_ag = _http_json(base + f"/api/agents?id={ext_id}", method="DELETE", headers=p_hdr)
                 self.assertEqual(st_del_ag, 200)
                 self.assertTrue(all(a["id"] != ext_id for a in del_ag["agents"]))
+
+                # Hermes Memory (MEMORY.md / USER.md / SOUL.md), FTS5 Recall, Skill Curator, Batch & Gateways
+                st_hm_post, hm_post = _http_json(
+                    base + "/api/hermes/memory", method="POST", headers=p_hdr,
+                    body={"file": "MEMORY.md", "action": "append", "content": "Kubernetes cluster runs in ap-south-1"},
+                )
+                self.assertEqual(st_hm_post, 200)
+                self.assertIn("ap-south-1", hm_post["memory_md"])
+                ctx.skill_store.save_skill("api-check", "1. Hit /api/health", description="Health check skill")
+                st_cur, cur_res = _http_json(base + "/api/hermes/memory", method="POST", headers=p_hdr, body={"action": "curate"})
+                self.assertEqual(st_cur, 200)
+                self.assertGreaterEqual(cur_res["curator"]["reviewed"], 1)
+                st_del_sk, del_sk = _http_json(base + "/api/hermes/skill?name=api-check", method="DELETE", headers=p_hdr)
+                self.assertEqual(st_del_sk, 200)
+                self.assertTrue(del_sk["deleted"])
+
+                # Chat /model switch + FTS5 auto-indexing recall + batch endpoint
+                st_mod, mod_res = _http_json(base + "/api/chat", method="POST", headers=p_hdr, body={"prompt": "/model gemini-2.5-flash"})
+                self.assertEqual(st_mod, 200)
+                self.assertEqual(mod_res.get("switched_model"), "gemini-2.5-flash")
+                _http_json(base + "/api/chat", method="POST", headers=p_hdr, body={"prompt": "Remember Artemis launch telemetry check", "personal_memory": True})
+                st_rec, rec_res = _http_json(base + "/api/hermes/recall?q=Artemis", headers=p_hdr)
+                self.assertEqual(st_rec, 200)
+                self.assertGreaterEqual(len(rec_res["hits"]), 1)
+
+                st_bat, bat_res = _http_json(base + "/api/agents/batch", method="POST", headers=p_hdr, body={"prompts": ["Ping alpha", "Ping beta"]})
+                self.assertEqual(st_bat, 200)
+                self.assertEqual(bat_res["count"], 2)
+
+                # Omnichannel Gateway creation, secret verification, inbound trigger & deletion
+                st_gw, gw_res = _http_json(base + "/api/gateways", method="POST", headers=p_hdr, body={"name": "GitHub Hook", "platform": "github"})
+                self.assertEqual(st_gw, 201)
+                gid = gw_res["gateway"]["id"]
+                gsec = gw_res["gateway"]["secret"]
+                self.assertEqual(_http_json(base + f"/api/gateways/inbound/{gid}", method="POST", headers={"X-Hina-Hook-Secret": "wrong"}, body={"text": "push"})[0], 401)
+                st_in, in_res = _http_json(base + f"/api/gateways/inbound/{gid}", method="POST", headers={"X-Hina-Hook-Secret": gsec}, body={"text": "Review PR #42"})
+                self.assertEqual(st_in, 200)
+                self.assertTrue(in_res["ok"])
+                self.assertEqual(_http_json(base + f"/api/gateways?id={gid}", method="DELETE", headers=p_hdr)[0], 200)
 
                 # Self-serve account deletion revokes session, revokes API key, and wipes tenant dir
                 st_del_acc, del_acc = _http_json(base + "/api/auth/account", method="DELETE", headers=p_hdr)

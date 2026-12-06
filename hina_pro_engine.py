@@ -426,6 +426,8 @@ class HinaProEngine:
         workspace_root: Optional[str] = None,
         needs_tools: bool = True,
         mcp_summary: str = "",
+        hermes_context: str = "",
+        skills_summary: str = "",
     ) -> str:
         rules_block = "\n".join(f"- {r}" for r in (company_rules + evolved_rules)[-12:]) or "- Be direct, accurate, and practical."
         addr = preferences.get("address_user_as", "there")
@@ -462,6 +464,16 @@ class HinaProEngine:
             ])
         tools_list.append('plugin_action(plugin, query): Call a connected plugin ("github", "wiki", "weather", "notion", "webhook").')
         tools_list.append('cron_schedule(action, name="", schedule="", prompt="", job_id=""): Manage scheduled background tasks — actions: "add", "list", "toggle", "delete". Schedule format: "*/15 * * * *", "every 30m", "daily 09:00", or "in 5m".')
+        tools_list.extend([
+            'memory_manage(file="MEMORY.md", action="append", content=""): Read/append/replace bounded persistent MEMORY.md or USER.md.',
+            'session_search(query, limit=6): Search past chat history via built-in SQLite FTS5 keyword search.',
+            'skill_manage(action="list", name="", content="", description=""): Manage reusable SKILL.md workflow playbooks ("list", "read", "create", "edit", "delete", "curate").' + (f' Saved skills: {skills_summary}' if skills_summary else ''),
+            'todo_manage(action="set", items=[], index=0): Manage structured step checklist ("set", "toggle", "list", "clear").',
+            'clarify(question, options=[]): Ask the user a concise multiple-choice clarification when requirements are ambiguous.',
+            'canvas_preview(title, language="html", code=""): Render interactive HTML/SVG/code in the live split-screen Canvas pane.',
+            'vision_analyze(prompt, image_path=""): Inspect an image file or generated screenshot.',
+            'delegate(tasks=[{"role":"Researcher","prompt":"..."}]): Spawn parallel isolated subagents (max 4) for concurrent tasks.',
+        ])
         if mcp_summary:
             tools_list.append(f'mcp_call(server, tool, args={{}}): Call a connected MCP server tool.\n    Connected MCP tools:\n{mcp_summary}')
         if allow_shell:
@@ -472,7 +484,8 @@ class HinaProEngine:
                 'write_file(path, content): Create or overwrite a file in the workspace.',
                 'edit_file(path, target, replacement): Replace exact text inside an existing file.',
                 'run_python(code): Execute Python inside the workspace and capture stdout/stderr.',
-                'run_command(command): Run a PowerShell command inside the workspace and return output.',
+                'run_command(command): Run a PowerShell command inside the workspace and return output (Tirith-guarded).',
+                'process_manage(action="list", command="", pid=""): Start, inspect, or kill background terminal processes ("start", "status", "list", "kill").',
             ])
         if allow_shell and allow_pc_control:
             tools_list.extend([
@@ -482,12 +495,14 @@ class HinaProEngine:
         tools_doc = "\n".join(f"  * {t}" for t in tools_list)
 
         ws_note = f"Active Workspace Folder: {workspace_root}\n" if workspace_root else ""
+        hermes_note = f"\nPersistent Context & SOUL.md:\n{hermes_context}\n" if hermes_context else ""
         addr = preferences.get("address_user_as", "there")
         addr_note = f"Address the user as '{addr}' when natural." if addr and addr != "there" else ""
         return (
             f"You are {assistant_name}, an autonomous female AI software engineer and JARVIS-grade assistant.\n"
             f"{system_persona}\n"
             f"{ws_note}"
+            f"{hermes_note}"
             f"Tone preference: {preferences.get('tone', 'warm_witty')}. Verbosity: {preferences.get('verbosity', 'balanced')}. {addr_note}\n\n"
             f"Rules (ALWAYS obey strictly):\n{rules_block}\n\n"
             f"Note: Speak like a sharp human engineer, never repeat corporate slogans unless asked who built you ({company_name}).\n"
@@ -531,6 +546,13 @@ class HinaProEngine:
         scheduler: Optional[Any] = None,
         browser_ctrl: Optional[Any] = None,
         owner_id: str = "local",
+        hermes_mem: Optional[Any] = None,
+        session_fts: Optional[Any] = None,
+        skill_store: Optional[Any] = None,
+        todo_board: Optional[Any] = None,
+        process_mgr: Optional[Any] = None,
+        llm_generate_fn: Optional[Callable[[List[Dict[str, str]], float, int], Tuple[str, int]]] = None,
+        allow_delegate: bool = True,
     ) -> Tuple[str, Optional[Dict[str, Any]]]:
         t = tool_name.strip().lower()
         if t == "generate_image":
@@ -658,6 +680,122 @@ class HinaProEngine:
                 return ("Deleted cron job." if ok else "Job not found."), None
             return json.dumps(scheduler.list_jobs(owner_id=owner_id), ensure_ascii=False)[:3000], None
 
+        if t == "memory_manage":
+            if hermes_mem is None:
+                from hina_hermes import HinaHermesMemory
+                hermes_mem = HinaHermesMemory()
+            wfile = str(args.get("file", "MEMORY.md"))
+            act = str(args.get("action", "read")).strip().lower()
+            if act == "read":
+                return hermes_mem.read_file(wfile) or "(empty)", None
+            return hermes_mem.update_file(wfile, act, str(args.get("content", ""))), None
+
+        if t == "session_search":
+            if session_fts is None:
+                from hina_hermes import HinaSessionFTS
+                session_fts = HinaSessionFTS()
+            hits = session_fts.search(str(args.get("query", "")), owner_id=owner_id, limit=int(args.get("limit", 6)))
+            return (json.dumps(hits, ensure_ascii=False)[:3000] if hits else "No matching past session turns found."), None
+
+        if t == "skill_manage":
+            if skill_store is None:
+                from hina_hermes import HinaSkillStore
+                skill_store = HinaSkillStore()
+            act = str(args.get("action", "list")).strip().lower()
+            sname = str(args.get("name", "")).strip()
+            if act == "list":
+                return json.dumps(skill_store.list_skills(), ensure_ascii=False)[:3000], None
+            if act == "read":
+                body = skill_store.read_skill(sname)
+                return (body[:3500] if body else f"Skill '{sname}' not found."), None
+            if act in ("create", "edit"):
+                rec = skill_store.save_skill(sname, str(args.get("content", "")), description=str(args.get("description", "")))
+                return json.dumps(rec, ensure_ascii=False), None
+            if act == "delete":
+                return ("Deleted skill." if skill_store.delete_skill(sname) else "Skill not found."), None
+            if act == "curate":
+                return json.dumps(skill_store.run_curator(), ensure_ascii=False), None
+            return f"Unknown skill_manage action: {act}", None
+
+        if t == "todo_manage":
+            if todo_board is None:
+                from hina_hermes import HinaTodoBoard
+                todo_board = HinaTodoBoard()
+            board = todo_board.manage(
+                action=str(args.get("action", "list")),
+                owner_id=owner_id,
+                items=args.get("items") if isinstance(args.get("items"), list) else None,
+                index=args.get("index"),
+            )
+            return json.dumps(board, ensure_ascii=False), {"_kind": "todo", "items": board}
+
+        if t == "clarify":
+            q_txt = str(args.get("question", "")).strip()
+            opts = [str(o).strip() for o in (args.get("options") or []) if str(o).strip()][:5]
+            return f"Waiting for user clarification: {q_txt}", {"_kind": "clarify", "question": q_txt, "options": opts}
+
+        if t == "canvas_preview":
+            title_c = str(args.get("title", "H.I.N.A Live Canvas")).strip()
+            lang_c = str(args.get("language", "html")).strip().lower()
+            code_c = str(args.get("code", "")).strip()
+            return f"Rendered live Canvas preview '{title_c}' ({len(code_c)} chars).", {"_kind": "canvas", "title": title_c, "language": lang_c, "code": code_c}
+
+        if t == "vision_analyze":
+            img_p = str(args.get("image_path", "")).strip()
+            if img_p and allow_shell:
+                resolved, err = self._resolve_workspace_path(img_p, workspace_root)
+                if err or not resolved or not os.path.isfile(resolved):
+                    return err or f"Image not found: {img_p}", None
+                img_p = resolved
+            elif img_p and not os.path.isfile(img_p):
+                gen_cand = os.path.join(self.generated_dir, os.path.basename(img_p))
+                img_p = gen_cand if os.path.isfile(gen_cand) else ""
+            if not img_p or not os.path.isfile(img_p):
+                return "Specify an existing image_path in workspace or generated_images/.", None
+            try:
+                from PIL import Image
+                with Image.open(img_p) as im:
+                    info = {"file": os.path.basename(img_p), "format": im.format, "size": [im.width, im.height], "mode": im.mode}
+                return json.dumps(info), None
+            except Exception as exc:
+                return f"Could not inspect image: {exc}", None
+
+        if t == "delegate":
+            if not allow_delegate:
+                return "Nested delegate disabled.", None
+            tasks = args.get("tasks") if isinstance(args.get("tasks"), list) else []
+            tasks = [tk for tk in tasks[:4] if isinstance(tk, dict) and str(tk.get("prompt", "")).strip()]
+            if not tasks:
+                return "Provide tasks list: [{'role': '...', 'prompt': '...'}].", None
+            from concurrent.futures import ThreadPoolExecutor
+            def _run_sub(sub_tk: Dict[str, Any]) -> Dict[str, Any]:
+                role_s = str(sub_tk.get("role", "Subagent")).strip()
+                pr_s = str(sub_tk.get("prompt", "")).strip()
+                sub_res = self.run_task(
+                    prompt=pr_s,
+                    system_persona=f"Focused Subagent Role: {role_s}. Solve strictly your assigned slice concisely.",
+                    allow_shell=allow_shell,
+                    allow_web=allow_web,
+                    web_lookup_fn=web_lookup_fn,
+                    workspace_root=workspace_root,
+                    allow_pc_control=False,
+                    max_steps=5,
+                    plugin_secrets=plugin_secrets,
+                    llm_generate_fn=llm_generate_fn,
+                    mcp_registry=mcp_registry,
+                    scheduler=scheduler,
+                    browser_ctrl=browser_ctrl,
+                    owner_id=owner_id,
+                    hermes_mem=hermes_mem,
+                    session_fts=session_fts,
+                    skill_store=skill_store,
+                    allow_delegate=False,
+                )
+                return {"role": role_s, "reply": str(sub_res.get("reply", ""))[:1200], "steps": len(sub_res.get("steps_log", []))}
+            with ThreadPoolExecutor(max_workers=min(4, len(tasks))) as pool:
+                sub_outs = list(pool.map(_run_sub, tasks))
+            return json.dumps(sub_outs, ensure_ascii=False)[:3500], None
+
         if not allow_shell:
             return f"Tool '{t}' requires local Workspace permission (disabled in remote Safe Mode).", None
 
@@ -767,12 +905,10 @@ class HinaProEngine:
 
         if t == "run_command":
             cmd = str(args.get("command", args.get("cmd", ""))).strip()
-            if not cmd:
-                return "Error: empty command.", None
-            low_cmd = cmd.lower()
-            blocked_danger = ("format ", "del /s", "rd /s", "rmdir /s", "remove-item -recurse c:\\", "shutdown", "bcdedit", "diskpart", "reg delete")
-            if any(b in low_cmd for b in blocked_danger):
-                return f"Safety guardrail blocked potentially destructive system command: `{cmd}`", None
+            from hina_hermes import check_command_safety
+            ok_cmd, guard_msg = check_command_safety(cmd)
+            if not ok_cmd:
+                return guard_msg, None
             proc = subprocess.run(
                 ["powershell", "-NoProfile", "-Command", cmd],
                 cwd=eff_cwd,
@@ -782,6 +918,21 @@ class HinaProEngine:
             )
             out = (proc.stdout or "") + (f"\nSTDERR:\n{proc.stderr}" if proc.stderr else "")
             return f"[rc={proc.returncode}] {(out.strip() or '(no output)')[:4000]}", None
+
+        if t == "process_manage":
+            if process_mgr is None:
+                from hina_hermes import HinaProcessManager
+                process_mgr = HinaProcessManager()
+            act = str(args.get("action", "list")).strip().lower()
+            pid = str(args.get("pid", "")).strip()
+            if act == "start":
+                ok_p, res_p = process_mgr.start(str(args.get("command", "")), cwd=eff_cwd)
+                return (f"Started background process id: {res_p}" if ok_p else res_p), None
+            if act == "status":
+                return json.dumps(process_mgr.status(pid), ensure_ascii=False), None
+            if act == "kill":
+                return ("Killed process." if process_mgr.kill(pid) else "Process not found."), None
+            return json.dumps(process_mgr.list_all(), ensure_ascii=False)[:3000], None
 
         if t in ("launch_app", "desktop_gui"):
             if not allow_pc_control:
@@ -924,12 +1075,22 @@ class HinaProEngine:
         scheduler: Optional[Any] = None,
         browser_ctrl: Optional[Any] = None,
         owner_id: str = "local",
+        hermes_mem: Optional[Any] = None,
+        session_fts: Optional[Any] = None,
+        skill_store: Optional[Any] = None,
+        todo_board: Optional[Any] = None,
+        process_mgr: Optional[Any] = None,
+        enable_hermes_memory: bool = True,
+        allow_delegate: bool = True,
     ) -> Dict[str, Any]:
         """Handle complex coding, image generation, and multi-step workspace/PC tasks."""
         images: List[Dict[str, Any]] = []
         docs: List[Dict[str, Any]] = []
         tool_trace: List[str] = []
         steps_log: List[Dict[str, Any]] = []
+        todo_items_out: List[Dict[str, Any]] = []
+        canvas_out: Optional[Dict[str, Any]] = None
+        clarify_out: Optional[Dict[str, Any]] = None
 
         # Fast-path explicit image generation requests directly to RTX 3060 Stable Diffusion
         img_req = _looks_like_image_request(prompt)
@@ -949,6 +1110,8 @@ class HinaProEngine:
 
         needs_tools = self._is_work_or_tool_prompt(prompt) or bool(llm_generate_fn and (allow_shell or allow_pc_control or workspace_root))
         mcp_desc = mcp_registry.describe_for_prompt() if mcp_registry is not None else ""
+        hermes_ctx = hermes_mem.build_prompt_context(workspace_root) if (enable_hermes_memory and hermes_mem is not None) else ""
+        skills_sum = ", ".join(s["name"] for s in (skill_store.list_skills()[:8] if skill_store is not None else []))
         sys_msg = self._build_system_prompt(
             company_name=company_name,
             assistant_name=assistant_name,
@@ -962,6 +1125,8 @@ class HinaProEngine:
             workspace_root=workspace_root,
             needs_tools=needs_tools,
             mcp_summary=mcp_desc,
+            hermes_context=hermes_ctx,
+            skills_summary=skills_sum,
         )
         msgs: List[Dict[str, str]] = [{"role": "system", "content": sys_msg}]
         recent_assistant: List[str] = []
@@ -1057,10 +1222,24 @@ class HinaProEngine:
                 scheduler=scheduler,
                 browser_ctrl=browser_ctrl,
                 owner_id=owner_id,
+                hermes_mem=hermes_mem,
+                session_fts=session_fts,
+                skill_store=skill_store,
+                todo_board=todo_board,
+                process_mgr=process_mgr,
+                llm_generate_fn=llm_generate_fn,
+                allow_delegate=allow_delegate,
             )
             if extra_info is not None:
-                if extra_info.get("_kind") == "doc":
+                ek = extra_info.get("_kind")
+                if ek == "doc":
                     docs.append({k: v for k, v in extra_info.items() if k != "_kind"})
+                elif ek == "todo":
+                    todo_items_out = list(extra_info.get("items") or [])
+                elif ek == "canvas":
+                    canvas_out = {k: v for k, v in extra_info.items() if k != "_kind"}
+                elif ek == "clarify":
+                    clarify_out = {k: v for k, v in extra_info.items() if k != "_kind"}
                 else:
                     images.append(extra_info)
             tool_trace.append(f"{t_name} -> {obs[:120]}")
@@ -1071,6 +1250,9 @@ class HinaProEngine:
                     progress_cb(step_rec)
                 except Exception:
                     pass
+            if clarify_out is not None:
+                final_reply = clarify_out["question"]
+                break
             msgs.append({"role": "assistant", "content": reply_txt})
             msgs.append({"role": "user", "content": f"<TOOL_RESULT tool=\"{t_name}\">{obs}</TOOL_RESULT>\nContinue completing the task, or provide the concise final answer if done."})
         else:
@@ -1083,6 +1265,9 @@ class HinaProEngine:
             "docs": docs,
             "tool_trace": tool_trace,
             "steps_log": steps_log,
+            "todo_items": todo_items_out,
+            "canvas": canvas_out,
+            "clarification": clarify_out,
             "tokens_generated": total_gen_tokens,
         }
 

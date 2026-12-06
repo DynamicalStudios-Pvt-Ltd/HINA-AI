@@ -33,6 +33,8 @@ from hina_agents import BUILTIN_AGENTS, HinaAgentOrchestrator
 from hina_auth import DEFAULT_USERS_PATH, HinaAccountManager, default_user_settings
 from hina_browser import HinaBrowserController
 from hina_docs import DOCS_DIR, create_document, read_document
+from hina_gateways import DEFAULT_GATEWAYS_PATH, HinaGatewayRegistry
+from hina_hermes import DEFAULT_HERMES_DIR, HinaHermesMemory, HinaSessionFTS, HinaSkillStore, HinaTodoBoard
 from hina_jarvis import (
     HinaJarvis,
     HinaTenantHub,
@@ -93,6 +95,12 @@ class HinaServerContext:
         self.mcp_registry = HinaMcpRegistry(DEFAULT_MCP_PATH, allow_stdio=False, allow_local_urls=False)
         self.browser_ctrl = HinaBrowserController(allow_local_urls=False)
         self.scheduler = HinaCronScheduler(DEFAULT_CRON_PATH, runner_fn=self._run_cron_job, start_daemon=False)
+        self.hermes_root = DEFAULT_HERMES_DIR
+        self._hermes_cache: Dict[str, HinaHermesMemory] = {}
+        self.session_fts = HinaSessionFTS(os.path.join(self.hermes_root, "hina_sessions.db"))
+        self.skill_store = HinaSkillStore(os.path.join(self.hermes_root, "skills"))
+        self.todo_board = HinaTodoBoard()
+        self.gateways = HinaGatewayRegistry(DEFAULT_GATEWAYS_PATH)
         env_sec = os.environ.get("HINA_ADMIN_SECRET", "").strip()
         self.admin_secret = admin_secret if admin_secret is not None else env_sec
         self.bind_host = bind_host
@@ -110,6 +118,13 @@ class HinaServerContext:
         self.guest_daily_limit = int(os.environ.get("HINA_GUEST_DAILY_LIMIT", "25") or "25")
         self._oauth_states: Dict[str, float] = {}
         self.studio_html = self._load_studio_html()
+
+    def get_hermes_mem(self, owner_id: str = "local") -> HinaHermesMemory:
+        clean_id = re.sub(r"[^a-zA-Z0-9_\-]", "", owner_id or "") or "local"
+        if clean_id not in self._hermes_cache:
+            mdir = os.path.join(self.hermes_root, "users", clean_id)
+            self._hermes_cache[clean_id] = HinaHermesMemory(mdir)
+        return self._hermes_cache[clean_id]
 
     def _run_cron_job(self, job: Dict[str, Any]) -> str:
         owner_id = str(job.get("owner_id") or "local")
@@ -809,6 +824,45 @@ def make_handler(ctx: HinaServerContext):
                 self.end_headers()
                 return
 
+            if path == "/api/hermes/memory":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                owner_id = u["id"] if u else "local"
+                hm = ctx.get_hermes_mem(owner_id)
+                self._send_json(200, {
+                    "memory_md": hm.read_file("MEMORY.md"),
+                    "user_md": hm.read_file("USER.md"),
+                    "soul_md": hm.read_file("SOUL.md"),
+                    "skills": ctx.skill_store.list_skills(),
+                    "todos": ctx.todo_board.manage("list", owner_id=owner_id),
+                })
+                return
+
+            if path == "/api/hermes/recall":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                owner_id = u["id"] if u else "local"
+                qs = parse_qs(parsed.query)
+                q_str = (qs.get("q") or [""])[0].strip()
+                self._send_json(200, {"hits": ctx.session_fts.search(q_str, owner_id=owner_id, limit=8)})
+                return
+
+            if path == "/api/gateways":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                owner_id = u["id"] if u else "local"
+                self._send_json(200, {
+                    "gateways": ctx.gateways.list_gateways(owner_id),
+                    "logs": ctx.gateways.list_logs(owner_id),
+                })
+                return
+
             if path == "/api/billing/orders":
                 u = self._current_user()
                 if not u:
@@ -1462,6 +1516,8 @@ def make_handler(ctx: HinaServerContext):
 
                 prov_key = str(body.get("provider_key") or self.headers.get("X-Provider-Key") or "").strip()
                 pkm = ctx.accounts.get_raw_provider_keys(u["id"]) if u else None
+                pers_mem = bool(body.get("personal_memory", True)) and not is_private
+                hm = ctx.get_hermes_mem(u["id"] if u else "guest") if (pers_mem and u) else None
                 res = runner.handle(
                     effective_prompt,
                     speak=False,
@@ -1476,6 +1532,11 @@ def make_handler(ctx: HinaServerContext):
                     mcp_registry=ctx.mcp_registry,
                     scheduler=ctx.scheduler,
                     browser_ctrl=ctx.browser_ctrl,
+                    hermes_mem=hm,
+                    session_fts=ctx.session_fts,
+                    skill_store=ctx.skill_store,
+                    todo_board=ctx.todo_board,
+                    enable_hermes_memory=pers_mem,
                 )
                 res["private"] = is_private
                 if u and bound_key_id:
@@ -1490,6 +1551,9 @@ def make_handler(ctx: HinaServerContext):
                     )
                     res["chat_id"] = saved_chat["id"]
                     res["chat_title"] = saved_chat["title"]
+                    if pers_mem:
+                        ctx.session_fts.index_turn(u["id"], saved_chat["id"], saved_chat["title"], "user", prompt)
+                        ctx.session_fts.index_turn(u["id"], saved_chat["id"], saved_chat["title"], "assistant", str(res["reply"]))
                 self._send_json(200, res)
                 return
 
@@ -1973,6 +2037,96 @@ def make_handler(ctx: HinaServerContext):
                 self._send_json(201 if ok_s else 400, {**info, "servers": ctx.mcp_registry.list_public_servers()})
                 return
 
+            if path == "/api/hermes/memory":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                owner_id = u["id"] if u else "local"
+                act = str(body.get("action", "update")).strip().lower()
+                if act == "curate":
+                    self._send_json(200, {"curator": ctx.skill_store.run_curator(), "skills": ctx.skill_store.list_skills()})
+                    return
+                hm = ctx.get_hermes_mem(owner_id)
+                msg = hm.update_file(str(body.get("file", "MEMORY.md")), act, str(body.get("content", "")))
+                self._send_json(200, {"message": msg, "memory_md": hm.read_file("MEMORY.md"), "user_md": hm.read_file("USER.md"), "soul_md": hm.read_file("SOUL.md")})
+                return
+
+            if path == "/api/agents/batch":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                prompts_in = body.get("prompts") if isinstance(body.get("prompts"), list) else []
+                clean_prompts = [str(p).strip() for p in prompts_in[:8] if str(p).strip()]
+                if not clean_prompts:
+                    self._send_json(400, {"error": "Provide a non-empty 'prompts' list."})
+                    return
+                runner = ctx.tenants.get_tenant(u["tenant_id"]) if u else ctx.jarvis
+                pkm = ctx.accounts.get_raw_provider_keys(u["id"]) if u else None
+                req_m = str(body.get("model", "")).strip() or None
+                from concurrent.futures import ThreadPoolExecutor
+                def _run_one(pr: str) -> Dict[str, Any]:
+                    r = runner.handle(pr, speak=False, allow_shell=False, requested_model=req_m, user_record=u, provider_keys_map=pkm, isolate_history=True)
+                    return {"prompt": pr, "backend": r.get("backend"), "reply": r.get("reply", "")}
+                with ThreadPoolExecutor(max_workers=min(4, len(clean_prompts))) as pool:
+                    results = list(pool.map(_run_one, clean_prompts))
+                self._send_json(200, {"count": len(results), "results": results})
+                return
+
+            if path == "/api/gateways":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                owner_id = u["id"] if u else "local"
+                gw = ctx.gateways.create_gateway(
+                    owner_id=owner_id,
+                    name=str(body.get("name", "Webhook Bridge")),
+                    platform=str(body.get("platform", "webhook")),
+                    bot_token=str(body.get("bot_token", "")),
+                    prompt_prefix=str(body.get("prompt_prefix", "")),
+                    bot_id=str(body.get("bot_id", "")),
+                )
+                self._send_json(201, {"gateway": gw, "gateways": ctx.gateways.list_gateways(owner_id)})
+                return
+
+            if path.startswith("/api/gateways/inbound/"):
+                gid = path[len("/api/gateways/inbound/"):].strip("/")
+                sec = str(
+                    self.headers.get("X-Hina-Hook-Secret")
+                    or self.headers.get("X-Telegram-Bot-Api-Secret-Token")
+                    or parse_qs(parsed.query).get("secret", [""])[0]
+                    or ""
+                ).strip()
+                ok_gw, gw = ctx.gateways.verify_inbound(gid, sec)
+                if not ok_gw or gw is None:
+                    self._send_json(401, {"error": "Invalid or disabled gateway webhook secret"})
+                    return
+                tg_msg = body.get("message") if isinstance(body.get("message"), dict) else {}
+                tg_chat_id = (tg_msg.get("chat") or {}).get("id") if isinstance(tg_msg.get("chat"), dict) else None
+                in_text = str(
+                    tg_msg.get("text")
+                    or body.get("prompt")
+                    or body.get("text")
+                    or (f"GitHub event on {(body.get('repository') or {}).get('full_name', 'repo')}: {body.get('action', 'push')}" if body.get("repository") else "")
+                ).strip()
+                if not in_text:
+                    self._send_json(400, {"error": "Empty inbound event text"})
+                    return
+                pref = gw.get("prompt_prefix") or ""
+                eff_in = f"{pref}\n{in_text}".strip() if pref else in_text
+                owner_rec = ctx.accounts.users.get(gw["owner_id"])
+                runner = ctx.tenants.get_tenant(owner_rec["tenant_id"]) if (owner_rec and owner_rec.get("tenant_id")) else ctx.jarvis
+                pkm = ctx.accounts.get_raw_provider_keys(owner_rec["id"]) if owner_rec else None
+                res = runner.handle(eff_in, speak=False, allow_shell=False, user_record=owner_rec, provider_keys_map=pkm, isolate_history=True)
+                reply_txt = str(res.get("reply", ""))
+                ctx.gateways.record_event(gid, gw.get("platform", "webhook"), in_text, reply_txt)
+                if gw.get("platform") == "telegram" and gw.get("bot_token") and tg_chat_id is not None:
+                    ctx.gateways.send_telegram_reply(gw["bot_token"], tg_chat_id, reply_txt)
+                self._send_json(200, {"ok": True, "reply": reply_txt, "backend": res.get("backend")})
+                return
+
             self._send_json(404, {"error": f"Unknown POST endpoint: {path}"})
 
         def do_DELETE(self) -> None:
@@ -1997,6 +2151,27 @@ def make_handler(ctx: HinaServerContext):
                 sid = (qs.get("id") or [""])[0]
                 ok = ctx.mcp_registry.remove_server(sid)
                 self._send_json(200 if ok else 404, {"deleted": ok, "servers": ctx.mcp_registry.list_public_servers()})
+                return
+
+            if parsed.path == "/api/gateways":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                owner_id = u["id"] if u else "local"
+                gid = (qs.get("id") or [""])[0]
+                ok = ctx.gateways.delete_gateway(gid, owner_id=owner_id)
+                self._send_json(200 if ok else 404, {"deleted": ok, "gateways": ctx.gateways.list_gateways(owner_id)})
+                return
+
+            if parsed.path == "/api/hermes/skill":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                sname = (qs.get("name") or [""])[0]
+                ok = ctx.skill_store.delete_skill(sname)
+                self._send_json(200 if ok else 404, {"deleted": ok, "skills": ctx.skill_store.list_skills()})
                 return
 
             if parsed.path == "/api/auth/account":

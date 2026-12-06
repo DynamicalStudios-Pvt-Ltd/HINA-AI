@@ -38,7 +38,7 @@ except Exception:  # pragma: no cover - optional runtime dependency
 
 from hina_llm import HinaAIAgent, TORCH_AVAILABLE, _load_corpus_file
 from hina_policy import HinaPolicyEngine
-from hina_providers import PROVIDER_META, call_provider_chat, call_provider_messages, get_catalog_entry, resolve_provider_key
+from hina_providers import MODEL_CATALOG, PROVIDER_META, call_provider_chat, call_provider_messages, get_catalog_entry, resolve_provider_key
 
 try:
     from hina_pro_engine import HinaProEngine, PRO_IMAGE_READY, PRO_LLM_READY
@@ -1023,7 +1023,13 @@ class HinaJarvis:
 
         return None
 
-    def _handle_slash_command(self, prompt: str) -> Optional[Dict[str, Any]]:
+    def _handle_slash_command(
+        self,
+        prompt: str,
+        session_fts: Optional[Any] = None,
+        skill_store: Optional[Any] = None,
+        owner_id: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
         stripped = prompt.strip()
         if not stripped.startswith("/"):
             return None
@@ -1111,6 +1117,37 @@ class HinaJarvis:
                     return {"backend": "cloud_image:error", "reply": f"Cloud image generation error: {exc}", "evolved": [], "learned": []}
             return {"backend": "command:imagine", "reply": "Image engine (local GPU or HINA_REMOTE_IMAGE_URL) is not configured on this server.", "evolved": [], "learned": []}
 
+        if cmd == "/model":
+            q = (arg or "").strip().lower()
+            if not q:
+                choices = ", ".join(m["id"] for m in MODEL_CATALOG)
+                return {"backend": "command:model", "reply": f"Available models: `{choices}`. Usage: `/model gemini-2.5-flash`.", "evolved": [], "learned": []}
+            hit = next((m for m in MODEL_CATALOG if m["id"].lower() == q), None) or next(
+                (m for m in MODEL_CATALOG if q in m["id"].lower() or q in m["name"].lower()), None
+            )
+            if not hit:
+                return {"backend": "command:model", "reply": f"Unknown model `{arg}`.", "evolved": [], "learned": []}
+            return {"backend": "command:model", "reply": f"Switched active model to **{hit['name']}** (`{hit['id']}`).", "switched_model": hit["id"], "evolved": [], "learned": []}
+
+        if cmd == "/recall":
+            from hina_hermes import HinaSessionFTS
+            fts = session_fts or HinaSessionFTS()
+            hits = fts.search(arg or "", owner_id=owner_id)
+            if not hits:
+                return {"backend": "command:recall", "reply": "No matching indexed session snippets found.", "evolved": [], "learned": []}
+            lines = [f"- **{h['title']}** ({h['created_at']}): {h['excerpt']}" for h in hits]
+            return {"backend": "command:recall", "reply": "Cross-session recall:\n" + "\n".join(lines), "evolved": [], "learned": []}
+
+        if cmd in ("/curate", "/skills"):
+            from hina_hermes import HinaSkillStore
+            store = skill_store or HinaSkillStore()
+            if cmd == "/curate":
+                rep = store.run_curator()
+                return {"backend": "command:curate", "reply": f"Skill Curator complete — active: {rep['active']}, stale (30d+): {rep['stale']}, archived (90d+): {rep['archived']}.", "evolved": [], "learned": []}
+            sks = store.list_skills()
+            txt = "\n".join(f"- **{s['name']}** ({s['status']}, used {s['use_count']}x)" for s in sks) if sks else "No autonomous SKILL.md playbooks saved yet."
+            return {"backend": "command:skills", "reply": txt, "evolved": [], "learned": []}
+
         if cmd == "/cron":
             from hina_scheduler import HinaCronScheduler
             sched = HinaCronScheduler()
@@ -1169,6 +1206,12 @@ class HinaJarvis:
         mcp_registry: Optional[Any] = None,
         scheduler: Optional[Any] = None,
         browser_ctrl: Optional[Any] = None,
+        hermes_mem: Optional[Any] = None,
+        session_fts: Optional[Any] = None,
+        skill_store: Optional[Any] = None,
+        todo_board: Optional[Any] = None,
+        process_mgr: Optional[Any] = None,
+        enable_hermes_memory: bool = True,
     ) -> Dict[str, Any]:
         """Process a user prompt cleanly under thread lock: enforce policy, evolve, execute tools/LLM, style & speak."""
         with self._handle_lock:
@@ -1199,7 +1242,13 @@ class HinaJarvis:
                 self.memory.add_chat("user", prompt)
             thinking = self.think(prompt)
 
-            slash_out = self._handle_slash_command(prompt)
+            cur_owner = str(user_record.get("id") or "local") if user_record else "local"
+            slash_out = self._handle_slash_command(
+                prompt,
+                session_fts=session_fts,
+                skill_store=skill_store,
+                owner_id=cur_owner,
+            )
             if slash_out is None and prompt.strip().startswith("/"):
                 from hina_plugins import execute_chat_slash_skill_or_plugin
                 slash_out = execute_chat_slash_skill_or_plugin(
@@ -1229,6 +1278,7 @@ class HinaJarvis:
                     "model_stats": self.brain.stats(),
                     "reply": reply,
                     "spoken": spoken,
+                    "switched_model": slash_out.get("switched_model"),
                 }
 
             if isolate_history:
@@ -1260,6 +1310,9 @@ class HinaJarvis:
             docs_out: List[Dict[str, Any]] = []
             tool_trace_out: List[str] = []
             steps_log_out: List[Dict[str, Any]] = []
+            todo_items_out: List[Dict[str, Any]] = []
+            canvas_out: Optional[Dict[str, Any]] = None
+            clarify_out: Optional[Dict[str, Any]] = None
             extra_meta: Dict[str, Any] = {}
             preserve_structured = False
             if cloud_entry and cloud_entry.get("group") == "cloud":
@@ -1328,6 +1381,12 @@ class HinaJarvis:
                                 scheduler=scheduler,
                                 browser_ctrl=browser_ctrl,
                                 owner_id=str(user_record.get("id")) if user_record else "local",
+                                hermes_mem=hermes_mem,
+                                session_fts=session_fts,
+                                skill_store=skill_store,
+                                todo_board=todo_board,
+                                process_mgr=process_mgr,
+                                enable_hermes_memory=enable_hermes_memory,
                             )
                             backend = pro_res["backend"]
                             raw_reply = pro_res["reply"]
@@ -1335,6 +1394,9 @@ class HinaJarvis:
                             docs_out = pro_res.get("docs", [])
                             tool_trace_out = pro_res.get("tool_trace", [])
                             steps_log_out = pro_res.get("steps_log", [])
+                            todo_items_out = pro_res.get("todo_items", [])
+                            canvas_out = pro_res.get("canvas")
+                            clarify_out = pro_res.get("clarification")
                         else:
                             backend, raw_reply = call_provider_chat(
                                 model_id=cloud_entry["id"],
@@ -1378,6 +1440,12 @@ class HinaJarvis:
                     scheduler=scheduler,
                     browser_ctrl=browser_ctrl,
                     owner_id=str(user_record.get("id")) if user_record else "local",
+                    hermes_mem=hermes_mem,
+                    session_fts=session_fts,
+                    skill_store=skill_store,
+                    todo_board=todo_board,
+                    process_mgr=process_mgr,
+                    enable_hermes_memory=enable_hermes_memory,
                 )
                 backend = f"hina_uncensored:{pro_res['backend']}" if wants_uncensored else pro_res["backend"]
                 raw_reply = pro_res["reply"]
@@ -1385,6 +1453,9 @@ class HinaJarvis:
                 docs_out = pro_res.get("docs", [])
                 tool_trace_out = pro_res.get("tool_trace", [])
                 steps_log_out = pro_res.get("steps_log", [])
+                todo_items_out = pro_res.get("todo_items", [])
+                canvas_out = pro_res.get("canvas")
+                clarify_out = pro_res.get("clarification")
                 preserve_structured = True
             elif wants_pro and remote_llm_configured():
                 try:
@@ -1438,6 +1509,9 @@ class HinaJarvis:
                 "docs": docs_out,
                 "tool_trace": tool_trace_out,
                 "steps_log": steps_log_out,
+                "todo_items": todo_items_out,
+                "canvas": canvas_out,
+                "clarification": clarify_out,
                 "preferences": dict(self.memory.data.get("preferences", {})),
                 "model_stats": self.brain.stats(),
                 "reply": reply,

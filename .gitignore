@@ -26,3 +26,5 @@ generated_docs/
 hf_cache/
 models/hina_coder_lora/
 .env
+hermes_store/
+hina_gateways.json

@@ -59,6 +59,10 @@ def main() -> None:
         "hina_plugins",
         "--hidden-import",
         "hina_pro_engine",
+        "--hidden-import",
+        "hina_hermes",
+        "--hidden-import",
+        "hina_gateways",
     ]
     if built_ico:
         cmd.extend(["--icon", built_ico])

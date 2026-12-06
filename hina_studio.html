@@ -553,7 +553,16 @@
     .auth-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: #121214; padding: 4px; border-radius: 10px; border: 1px solid var(--border); }
     .auth-tab { background: transparent; border: 0; color: var(--muted); font-size: 12px; font-weight: 500; padding: 6px 4px; border-radius: 7px; cursor: pointer; }
     .auth-tab.active { background: #26262b; color: #fff; }
-    .mode-wrap { position: relative; }
+    .mode-wrap, .plus-wrap { position: relative; }
+    .plus-pop { position: absolute; left: 0; top: calc(100% + 8px); width: 256px; background: #1e1e21; border: 1px solid var(--border); border-radius: 16px; padding: 6px; box-shadow: 0 18px 44px rgba(0,0,0,0.7); display: none; z-index: 62; }
+    .plus-pop.up { top: auto; bottom: calc(100% + 8px); }
+    .plus-pop.open { display: block; }
+    .plus-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; background: transparent; border: 0; color: #e4e4e7; font-size: 13px; padding: 8px 10px; border-radius: 10px; cursor: pointer; text-align: left; }
+    .plus-item:hover { background: #2a2a30; color: #fff; }
+    .plus-sep { height: 1px; background: var(--border); margin: 4px 6px; }
+    .canvas-drawer { position: fixed; top: 48px; right: 0; bottom: 0; width: min(560px, 50vw); background: #121215; border-left: 1px solid var(--border); z-index: 55; display: none; flex-direction: column; box-shadow: -16px 0 40px rgba(0,0,0,0.6); }
+    .canvas-drawer.open { display: flex; }
+    @media (max-width: 900px) { .canvas-drawer { width: 100vw; } }
     .mode-btn { background: transparent; border: 0; color: var(--text); font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 5px 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; }
     .mode-btn:hover { background: var(--surface-2); }
     .mode-pop { position: absolute; right: 0; top: calc(100% + 8px); width: 304px; max-height: min(350px, 46vh); overflow-y: auto; background: #1e1e21; border: 1px solid var(--border); border-radius: 14px; padding: 6px; box-shadow: 0 16px 42px rgba(0,0,0,0.65); display: none; z-index: 60; scrollbar-width: thin; scrollbar-color: #383842 transparent; }
@@ -853,8 +862,11 @@
         <h1>What's on the agenda today?</h1>
         <div class="composer-shell">
           <div class="pill-box">
-            <button class="icon-btn" title="Attach file (.pdf, .docx, .py, .txt, .csv)" onclick="triggerAttach()">📎</button>
-            <button class="icon-btn" title="Skills &amp; Plugins" onclick="openSettings('skills')">＋</button>
+            <button class="icon-btn" title="Attach file" onclick="triggerAttach()">📎</button>
+            <div class="plus-wrap">
+              <button type="button" class="icon-btn" title="Tools &amp; Canvas" onclick="togglePlusMenu('hero', event)">＋</button>
+              <div id="plusPopHero" class="plus-pop"></div>
+            </div>
             <input id="promptHero" placeholder="Ask, attach a file, /doc pdf, /github, /weather..." autocomplete="off" onkeydown="handleKey(event, 'hero')" />
             <div class="mode-wrap">
               <button type="button" class="mode-btn" onclick="toggleModeMenu('hero')"><span id="modeLabelHero">Auto</span> ▾</button>
@@ -874,7 +886,7 @@
           </div>
           <div id="attachChipHero" style="display:none;margin-top:8px;font-size:12px;color:#93c5fd;text-align:center;"></div>
         </div>
-        <input type="file" id="attachFileInp" style="display:none;" accept=".txt,.md,.py,.js,.ts,.json,.csv,.pdf,.docx,.pptx,.xlsx" onchange="handleAttachUpload(this)" />
+        <input type="file" id="attachFileInp" style="display:none;" accept=".txt,.md,.py,.js,.ts,.json,.csv,.pdf,.docx,.pptx,.xlsx,.png,.jpg,.jpeg,.webp" onchange="handleAttachUpload(this)" />
         <div id="suggestionsBox" class="suggestions">
           <div class="sug-item" onclick="quickPrompt('/imagine futuristic neon cyberpunk studio, clean 4k digital art')">🖼️ &nbsp;Create an image</div>
           <div class="sug-item" onclick="quickPrompt('Write a clean, thread-safe Python LRU cache class with unit tests.')">💻 &nbsp;Build complex code</div>
@@ -890,8 +902,11 @@
       <div id="composerDock" class="composer-dock">
         <div id="attachChipDock" style="display:none;max-width:740px;margin:0 auto 6px;font-size:12px;color:#93c5fd;"></div>
         <div class="pill-box">
-          <button class="icon-btn" title="Attach file (.pdf, .docx, .py, .txt, .csv)" onclick="triggerAttach()">📎</button>
-          <button class="icon-btn" title="Skills &amp; Plugins" onclick="openSettings('skills')">＋</button>
+          <button class="icon-btn" title="Attach file" onclick="triggerAttach()">📎</button>
+          <div class="plus-wrap">
+            <button type="button" class="icon-btn" title="Tools &amp; Canvas" onclick="togglePlusMenu('dock', event)">＋</button>
+            <div id="plusPopDock" class="plus-pop up"></div>
+          </div>
           <input id="promptDock" placeholder="Ask, attach a file, /doc pdf, /github, /weather..." autocomplete="off" onkeydown="handleKey(event, 'dock')" oninput="updateVoiceTypedBtn()" />
           <div class="mode-wrap" id="dockModeWrap">
             <button type="button" class="mode-btn" onclick="toggleModeMenu('dock')"><span id="modeLabelDock">Auto</span> ▾</button>
@@ -933,6 +948,23 @@
         <div id="libraryGrid" class="lib-grid"></div>
       </div>
     </div>
+
+    <!-- Split-Screen Live Canvas Preview & Code Drawer -->
+    <aside id="canvasDrawer" class="canvas-drawer">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--border);background:#18181c;">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+          <strong id="canvasTitle" style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">H.I.N.A Canvas</strong>
+          <button class="btn-dark" style="padding:3px 9px;font-size:11px;" onclick="setCanvasTab('preview')">Preview</button>
+          <button class="btn-dark" style="padding:3px 9px;font-size:11px;" onclick="setCanvasTab('code')">Code</button>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="downloadCanvasFile()">Download</button>
+          <button class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="closeCanvas()">✕</button>
+        </div>
+      </div>
+      <iframe id="canvasFrame" sandbox="allow-scripts" style="flex:1;width:100%;border:0;background:#fff;"></iframe>
+      <textarea id="canvasCode" class="field-inp" style="display:none;flex:1;border:0;border-radius:0;font-family:Consolas,monospace;font-size:12px;resize:none;" oninput="syncCanvasPreview()"></textarea>
+    </aside>
 
     <!-- Multi-Agent & External Agents Hub Subview -->
     <div id="viewAgents" class="subview">
@@ -1021,9 +1053,7 @@
           <div id="trialOut" style="display:none;margin-top:10px;background:#102216;border:1px solid #22c55e66;padding:10px;border-radius:10px;font-size:12.5px;">
             <strong>Copy API Key (shown once):</strong> <code id="trialKeyCode"></code>
           </div>
-          <div id="attachChipHero" style="display:none;margin-top:8px;font-size:12px;color:#93c5fd;text-align:center;"></div>
         </div>
-        <input type="file" id="attachFileInp" style="display:none;" accept=".txt,.md,.py,.js,.ts,.json,.csv,.pdf,.docx,.pptx,.xlsx" onchange="handleAttachUpload(this)" />
         <div class="panel-card">
           <h3 style="margin:0 0 8px;">OpenAI-Compatible SDK &amp; Image API</h3>
           <pre id="apiSnippets" class="code-block"></pre>
@@ -1290,6 +1320,8 @@
       activeBotId: null,
       activeProjectId: null,
       guestHistory: [],
+      personalMemory: localStorage.getItem('hina_personal_memory') !== '0',
+      canvasTab: 'preview',
       privateMode: false,
       speakOut: false,
       voiceModeActive: false,
@@ -1416,7 +1448,65 @@
       renderModelMenus();
       closeModeMenus();
     }
-    document.addEventListener('click', (e) => { if (!e.target.closest('.mode-wrap')) closeModeMenus(); });
+    document.addEventListener('click', (e) => { if (!e.target.closest('.mode-wrap')) closeModeMenus(); if (!e.target.closest('.plus-wrap')) closePlusMenus(); });
+    function closePlusMenus() {
+      document.getElementById('plusPopHero')?.classList.remove('open');
+      document.getElementById('plusPopDock')?.classList.remove('open');
+    }
+    function togglePlusMenu(where, ev) {
+      if (ev) ev.stopPropagation();
+      const pop = document.getElementById(where === 'hero' ? 'plusPopHero' : 'plusPopDock');
+      const wasOpen = pop.classList.contains('open');
+      closePlusMenus();
+      closeModeMenus();
+      if (wasOpen) return;
+      pop.innerHTML = `
+        <button type="button" class="plus-item" onclick="closePlusMenus();triggerAttach()"><span>📎 &nbsp;Upload files</span></button>
+        <div class="plus-sep"></div>
+        <button type="button" class="plus-item" onclick="closePlusMenus();prefillComposer('${where}','search online for ')"><span>🔍 &nbsp;Search the web</span></button>
+        <button type="button" class="plus-item" onclick="closePlusMenus();prefillComposer('${where}','/imagine ')"><span>🖼️ &nbsp;Create image</span></button>
+        <button type="button" class="plus-item" onclick="closePlusMenus();openCanvasSample()"><span>📐 &nbsp;Canvas</span></button>
+        <button type="button" class="plus-item" onclick="closePlusMenus();prefillComposer('${where}','/doc pdf Report | ')"><span>📄 &nbsp;Create document</span></button>
+        <button type="button" class="plus-item" onclick="closePlusMenus();prefillComposer('${where}','/agent ')"><span>🤖 &nbsp;Delegate Team</span></button>
+        <button type="button" class="plus-item" onclick="closePlusMenus();openSettings('automations')"><span>⏰ &nbsp;Scheduled Task</span></button>
+        <div class="plus-sep"></div>
+        <div class="plus-item" onclick="event.stopPropagation()">
+          <span>🧠 &nbsp;Personal Memory</span>
+          <label class="switch" style="transform:scale(0.85);"><input type="checkbox" ${STATE.personalMemory ? 'checked' : ''} onchange="STATE.personalMemory=this.checked;localStorage.setItem('hina_personal_memory', this.checked ? '1' : '0');" /><span class="slider"></span></label>
+        </div>`;
+      pop.classList.add('open');
+    }
+    function prefillComposer(where, prefix) {
+      const id = where === 'hero' && document.getElementById('heroEmpty').style.display !== 'none' ? 'promptHero' : 'promptDock';
+      const el = document.getElementById(id);
+      if (el) { el.value = prefix; el.focus(); }
+    }
+    function openCanvas(title, lang, code) {
+      document.getElementById('canvasDrawer').classList.add('open');
+      document.getElementById('canvasTitle').textContent = title || 'H.I.N.A Canvas';
+      document.getElementById('canvasCode').value = code || '';
+      syncCanvasPreview();
+      setCanvasTab('preview');
+    }
+    function openCanvasSample() {
+      openCanvas('Interactive Canvas', 'html', '<div style="font-family:system-ui;padding:24px;"><h2>H.I.N.A Live Canvas</h2><p>Ask H.I.N.A to build any HTML app, dashboard, or SVG diagram using <code>canvas_preview</code>, or edit this HTML directly.</p></div>');
+    }
+    function syncCanvasPreview() {
+      const src = document.getElementById('canvasCode').value || '';
+      const frame = document.getElementById('canvasFrame');
+      frame.srcdoc = /<html|<body|<div|<svg|<script/i.test(src) ? src : `<pre style="font-family:monospace;padding:16px;">${src.replace(/</g,'&lt;')}</pre>`;
+    }
+    function setCanvasTab(tab) {
+      document.getElementById('canvasFrame').style.display = tab === 'preview' ? 'block' : 'none';
+      document.getElementById('canvasCode').style.display = tab === 'code' ? 'block' : 'none';
+    }
+    function closeCanvas() { document.getElementById('canvasDrawer').classList.remove('open'); }
+    function downloadCanvasFile() {
+      const code = document.getElementById('canvasCode').value || '';
+      const blob = new Blob([code], { type: 'text/html' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'hina_canvas.html'; a.click();
+    }
 
     function adminHeaders(extra = {}) {
       const k = sessionStorage.getItem('hina_admin_key') || '';
@@ -1634,9 +1724,22 @@
       updateContextBadge();
       refreshSidebarCollections();
     }
-    function filterChatsPrompt() {
-      const q = prompt('Search chats by title:');
-      if (q !== null) renderSidebarLists(q);
+    async function filterChatsPrompt() {
+      const q = prompt('Search chats & past sessions (FTS5 recall):');
+      if (q === null) return;
+      renderSidebarLists(q);
+      if (q.trim() && STATE.user) {
+        const res = await fetch('/api/hermes/recall?q=' + encodeURIComponent(q.trim()));
+        if (res.ok) {
+          const d = await res.json();
+          if (Array.isArray(d.hits) && d.hits.length) {
+            const first = d.hits[0];
+            if (confirm(`Found ${d.hits.length} FTS5 match(es) — open "${first.title}"?\n\n${first.excerpt}`)) {
+              loadChat(first.session_id);
+            }
+          }
+        }
+      }
     }
 
     function openView(name) {
@@ -1748,6 +1851,25 @@
       if (role === 'user') bodySpan.textContent = text;
       else bodySpan.innerHTML = formatReplyHtml(text);
       b.appendChild(bodySpan);
+
+      if (role === 'hina' && meta && Array.isArray(meta.todo_items) && meta.todo_items.length) {
+        const tb = document.createElement('div');
+        tb.style.cssText = 'margin-top:8px;padding:8px 10px;border-radius:10px;background:#18181b;border:1px solid var(--border);font-size:12px;display:grid;gap:4px;';
+        tb.innerHTML = meta.todo_items.map(it => `<div>${it.status === 'done' ? '✅' : '⬜'} ${String(it.title || '').replace(/</g, '&lt;')}</div>`).join('');
+        b.appendChild(tb);
+      }
+      if (role === 'hina' && meta && meta.clarification && Array.isArray(meta.clarification.options) && meta.clarification.options.length) {
+        const cb = document.createElement('div');
+        cb.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;';
+        meta.clarification.options.forEach(opt => {
+          const btn = document.createElement('button');
+          btn.className = 'btn-dark';
+          btn.textContent = opt;
+          btn.onclick = () => submitPrompt('dock', opt);
+          cb.appendChild(btn);
+        });
+        b.appendChild(cb);
+      }
 
       if (meta && Array.isArray(meta.images) && meta.images.length) {
         meta.images.forEach(im => {
@@ -1882,11 +2004,14 @@
           attachment_name: att ? att.filename : '',
           attachment_text: att ? att.text : '',
           history: tabHistory,
+          personal_memory: STATE.personalMemory,
         })
       });
       const data = await res.json();
       thinkingEl.remove();
       if (data.chat_id) STATE.activeChatId = data.chat_id;
+      if (data.switched_model) { STATE.model = data.switched_model; renderModelMenus(); }
+      if (data.canvas && data.canvas.code) openCanvas(data.canvas.title, data.canvas.language, data.canvas.code);
       if (!STATE.user || STATE.privateMode) {
         STATE.guestHistory.push({ role: 'user', content: text.slice(0, 1000) });
         if (data.reply) STATE.guestHistory.push({ role: 'assistant', content: String(data.reply).slice(0, 1000) });
@@ -2762,7 +2887,16 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
           <div class="set-group">
             <div class="set-row"><div><strong>Admin Global Company Rules</strong></div><button class="btn-dark" onclick="loadCompanyPolicyInline()">Load / Edit</button></div>
             <div id="companyPolBox" style="padding:12px;display:none;"></div>
+          </div>
+          <div style="font-size:12px;color:var(--muted);">Bounded Disk Memory (MEMORY.md, USER.md &amp; SOUL.md)</div>
+          <div class="panel-card" style="display:grid;gap:8px;">
+            <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;">
+              <select id="hmFileSel" class="sel-dark" onchange="loadHermesMemoryBox()"><option>MEMORY.md</option><option>USER.md</option><option>SOUL.md</option></select>
+              <button class="btn-white" onclick="saveHermesMemoryBox()">Save Markdown</button>
+            </div>
+            <textarea id="hmFileTxt" class="field-inp" rows="4" placeholder="Persistent Markdown memory..."></textarea>
           </div>`;
+        loadHermesMemoryBox();
       } else if (tab === 'models') {
         const pm = STATE.providers || {};
         const pkMasked = st.provider_keys || {};
@@ -2829,8 +2963,19 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
               <button class="btn-white" onclick="addMcpServerFromUi()">+ Connect MCP</button>
             </div>
             <div id="mcpServerList" style="display:grid;gap:6px;"><span class="set-sub">Loading MCP servers...</span></div>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-top:8px;">Messaging Gateways &amp; Inbound Webhooks (Telegram / Slack / GitHub)</div>
+          <div class="panel-card" style="display:grid;gap:8px;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <select id="gwPlatSel" class="sel-dark"><option value="webhook">Webhook</option><option value="telegram">Telegram Bot</option><option value="discord">Discord / Slack</option></select>
+              <input id="gwNameInp" class="field-inp" style="flex:1;min-width:120px;" placeholder="Bridge name" />
+              <input id="gwTokInp" type="password" class="field-inp" style="flex:1;min-width:140px;" placeholder="Telegram Bot Token (optional)" />
+              <button class="btn-white" onclick="addGatewayFromUi()">+ Create Bridge</button>
+            </div>
+            <div id="gwList" style="display:grid;gap:6px;"><span class="set-sub">Loading gateways...</span></div>
           </div>`;
         loadMcpServersPanel();
+        loadGatewaysPanel();
       } else if (tab === 'skills') {
         const allSk = st.skills || [];
         body.innerHTML = `
@@ -2853,7 +2998,13 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
             <div class="set-row"><div><strong>docx</strong><div class="set-sub">Word docs · chat command: <code>/doc docx Title | Body</code></div></div><button class="btn-dark" onclick="createDocQuick('docx')">Create</button></div>
             <div class="set-row"><div><strong>pptx</strong><div class="set-sub">Slide decks · chat command: <code>/doc pptx Title | Slide1 --- Slide2</code></div></div><button class="btn-dark" onclick="createDocQuick('pptx')">Create</button></div>
             <div class="set-row"><div><strong>xlsx</strong><div class="set-sub">Spreadsheets · chat command: <code>/doc xlsx Title | Col1,Col2</code></div></div><button class="btn-dark" onclick="createDocQuick('xlsx')">Create</button></div>
-          </div>`;
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
+            <span style="font-size:12px;color:var(--muted);">Autonomous SKILL.md Playbooks</span>
+            <button class="btn-dark" style="padding:4px 10px;font-size:11.5px;" onclick="runSkillCurator()">Run Curator</button>
+          </div>
+          <div id="hermesSkillsList" class="set-group"><div class="set-row"><span class="set-sub">Loading playbooks...</span></div></div>`;
+        loadHermesSkillsList();
       } else if (tab === 'automations') {
         const au = st.automations || [];
         body.innerHTML = `
@@ -3175,6 +3326,84 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
     async function deleteCronJob(id) {
       await fetch('/api/cron?id=' + encodeURIComponent(id), { method: 'DELETE' });
       loadCronJobsPanel();
+    }
+    async function loadHermesMemoryBox() {
+      const box = document.getElementById('hmFileTxt');
+      if (!box) return;
+      if (!STATE.user) { box.value = ''; box.placeholder = 'Sign in to edit persistent MEMORY.md / USER.md / SOUL.md.'; return; }
+      const res = await fetch('/api/hermes/memory');
+      if (!res.ok) return;
+      const d = await res.json();
+      const sel = document.getElementById('hmFileSel')?.value || 'MEMORY.md';
+      box.value = sel === 'USER.md' ? (d.user_md || '') : (sel === 'SOUL.md' ? (d.soul_md || '') : (d.memory_md || ''));
+    }
+    async function saveHermesMemoryBox() {
+      if (!STATE.user) { openAuthModal('signup'); return; }
+      const file = document.getElementById('hmFileSel')?.value || 'MEMORY.md';
+      const content = document.getElementById('hmFileTxt')?.value || '';
+      const res = await fetch('/api/hermes/memory', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'replace', file, content })
+      });
+      const d = await res.json();
+      alert(d.message || d.error || 'Saved');
+    }
+    async function loadHermesSkillsList() {
+      const box = document.getElementById('hermesSkillsList');
+      if (!box) return;
+      if (!STATE.user) { box.innerHTML = '<div class="set-row"><span class="set-sub">Sign in to manage SKILL.md playbooks.</span></div>'; return; }
+      const res = await fetch('/api/hermes/memory');
+      const d = await res.json();
+      const sk = d.skills || [];
+      box.innerHTML = sk.map(s => `
+        <div class="set-row">
+          <div><strong>${s.name}</strong> <code>${s.status}</code> · ${s.use_count || 0} uses<div class="set-sub">${s.description || ''}</div></div>
+          <button class="btn-dark" onclick="deleteHermesSkill('${s.slug}')">✕</button>
+        </div>
+      `).join('') || '<div class="set-row"><span class="set-sub">No SKILL.md playbooks yet. H.I.N.A auto-creates them via skill_manage.</span></div>';
+    }
+    async function runSkillCurator() {
+      if (!STATE.user) { openAuthModal('signup'); return; }
+      const res = await fetch('/api/hermes/memory', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'curate' }) });
+      const d = await res.json();
+      if (d.curator) alert(`Curator audit: ${d.curator.active} active, ${d.curator.stale} stale (30d+), ${d.curator.archived} archived (90d+).`);
+      loadHermesSkillsList();
+    }
+    async function deleteHermesSkill(slug) {
+      await fetch('/api/hermes/skill?name=' + encodeURIComponent(slug), { method: 'DELETE' });
+      loadHermesSkillsList();
+    }
+    async function loadGatewaysPanel() {
+      const box = document.getElementById('gwList');
+      if (!box) return;
+      if (!STATE.user) { box.innerHTML = '<span class="set-sub">Sign in to create webhook/Telegram bot gateways.</span>'; return; }
+      const res = await fetch('/api/gateways');
+      const d = await res.json();
+      const rows = d.gateways || [];
+      box.innerHTML = rows.map(g => `
+        <div class="set-row" style="padding:6px 0;">
+          <div><strong>${g.name}</strong> <code>${g.platform}</code> · ${g.events || 0} events<div class="set-sub">POST ${g.webhook_path}</div></div>
+          <button class="btn-dark" onclick="deleteGateway('${g.id}')">✕</button>
+        </div>
+      `).join('') || '<span class="set-sub">No inbound gateways created yet.</span>';
+    }
+    async function addGatewayFromUi() {
+      if (!STATE.user) { openAuthModal('signup'); return; }
+      const platform = document.getElementById('gwPlatSel').value;
+      const name = (document.getElementById('gwNameInp').value || '').trim() || platform;
+      const bot_token = (document.getElementById('gwTokInp').value || '').trim();
+      const res = await fetch('/api/gateways', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform, name, bot_token })
+      });
+      const d = await res.json();
+      if (!res.ok) { alert(d.error || 'Failed'); return; }
+      if (d.gateway?.secret) alert(`Bridge created!\nEndpoint: ${d.gateway.webhook_path}\nX-Hina-Hook-Secret (save now): ${d.gateway.secret}`);
+      loadGatewaysPanel();
+    }
+    async function deleteGateway(id) {
+      await fetch('/api/gateways?id=' + encodeURIComponent(id), { method: 'DELETE' });
+      loadGatewaysPanel();
     }
 
     async function loadStorageSummary() {

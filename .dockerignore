@@ -22,3 +22,5 @@ generated_images/
 hf_cache/
 models/hina_coder_lora/
 test_*.py
+hermes_store/
+hina_gateways.json

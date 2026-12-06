@@ -5,7 +5,7 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY hina_llm.py hina_torch.py hina_pro_engine.py hina_auth.py hina_browser.py hina_docs.py hina_plugins.py hina_agents.py hina_jarvis.py hina_keys.py hina_mcp.py hina_policy.py hina_providers.py hina_scheduler.py hina_tts.py hina_server.py hina_studio.html ./
+COPY hina_llm.py hina_torch.py hina_pro_engine.py hina_hermes.py hina_gateways.py hina_auth.py hina_browser.py hina_docs.py hina_plugins.py hina_agents.py hina_jarvis.py hina_keys.py hina_mcp.py hina_policy.py hina_providers.py hina_scheduler.py hina_tts.py hina_server.py hina_studio.html ./
 COPY models/ ./models/
 COPY datasets/ ./datasets/
 COPY assets/ ./assets/

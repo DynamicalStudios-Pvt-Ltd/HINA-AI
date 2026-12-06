@@ -795,24 +795,41 @@ class HinaJarvis:
         self.brain.save_checkpoint(self.ckpt_path)
         return {"replayed": len(samples), "loss": loss, "stats": self.brain.stats()}
 
-    def execute_pc_task(self, prompt: str, allow_shell: Optional[bool] = None) -> Optional[Tuple[str, str]]:
+    def execute_pc_task(
+        self,
+        prompt: str,
+        allow_shell: Optional[bool] = None,
+        prefer_llm_chat: bool = False,
+    ) -> Optional[Tuple[str, str]]:
         """Execute built-in JARVIS PC, telemetry, math, memory, and ADB checks."""
         low = prompt.strip().lower()
         can_shell = (not self.safe_mode) if allow_shell is None else allow_shell
 
-        # 0. Natural conversational greetings & multi-turn context / policy inspection
+        # 0. Let real LLM/chat models answer greetings naturally; only handle greetings offline in pure-Python fallback
         clean_words = re.findall(r"[a-z]+", low)
-        if clean_words and len(clean_words) <= 3 and clean_words[0] in ("hi", "hello", "hey", "hina", "greetings"):
-            addr = self.memory.data.get("preferences", {}).get("address_user_as", "there")
-            who = f" {addr}" if addr and addr.lower() != "there" else ""
-            self.memory.bump_usage("greeting")
-            return (
-                "pc_task:greeting",
-                f"Hello{who}! I'm H.I.N.A by {self.policy.data.get('company_name', 'DynamicalStudios Pvt Ltd')}. Ask a question, search online, calculate math, or teach me with 'remember ...'.",
-            )
-        if any(k in low for k in ("thanks", "thank you")) and len(clean_words) <= 5:
-            self.memory.bump_usage("thanks")
-            return "pc_task:greeting", "Happy to help! Let me know what we should tackle next."
+        if not prefer_llm_chat:
+            if clean_words and len(clean_words) <= 3 and clean_words[0] in (
+                "hi", "hii", "hello", "hey", "hewy", "heyy", "heya", "hiya", "yo", "sup", "wassup", "hina", "greetings"
+            ):
+                addr = self.memory.data.get("preferences", {}).get("address_user_as", "there")
+                who = f" {addr}" if addr and addr.lower() != "there" else ""
+                self.memory.bump_usage("greeting")
+                return (
+                    "pc_task:greeting",
+                    random.choice([
+                        f"Hey{who}! Thought you forgot about me for a second. What's on your mind?",
+                        f"Hi{who}! Just chilling on your screen waiting for you. What are we up to?",
+                        f"Hey{who} — finally! Need help with something serious or just saying hi?",
+                        f"Oh look who showed up! Hey{who}, missed me already?",
+                    ]),
+                )
+            if any(k in low for k in ("thanks", "thank you", "thx", "ty")) and len(clean_words) <= 5:
+                self.memory.bump_usage("thanks")
+                return "pc_task:greeting", random.choice([
+                    "Anytime! That's what I'm here for.",
+                    "Of course — you know I've got your back. What's next?",
+                    "Hehe, no problem at all!",
+                ])
 
         if any(k in low for k in ("company rules", "company policy", "system rules")):
             pol = self.policy.get_snapshot()
@@ -1198,7 +1215,10 @@ class HinaJarvis:
             cloud_entry = get_catalog_entry(req_m)
             wants_uncensored = req_m == "hina-uncensored"
             wants_pro = False if req_m == "hina-v3" else (self.enable_pro or wants_uncensored or (req_m in ("hina-pro", "hina-coder", "hina-agent", "hina-image")))
-            task_res = None if (cloud_entry and cloud_entry.get("group") == "cloud") else self.execute_pc_task(prompt, allow_shell=allow_shell)
+            use_llm_chat = bool((cloud_entry and cloud_entry.get("group") == "cloud") or (wants_pro and (PRO_LLM_READY or remote_llm_configured())))
+            task_res = None if (cloud_entry and cloud_entry.get("group") == "cloud") else self.execute_pc_task(
+                prompt, allow_shell=allow_shell, prefer_llm_chat=use_llm_chat
+            )
             if wants_uncensored and task_res is not None and task_res[0] == "pc_task:greeting":
                 task_res = None
             images_out: List[Dict[str, Any]] = []

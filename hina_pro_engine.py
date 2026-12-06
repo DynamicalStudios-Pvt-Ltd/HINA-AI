@@ -389,6 +389,22 @@ class HinaProEngine:
         return candidate, None
 
     @staticmethod
+    def _is_work_or_tool_prompt(prompt: str) -> bool:
+        low = (prompt or "").strip().lower()
+        work_kw = (
+            "code", "python", "javascript", "html", "css", "bug", "error", "traceback", "fix",
+            "build", "write", "script", "file", "folder", "dir", "read ", "edit ", "search",
+            "look up", "fetch", "http", "image", "draw", "paint", "picture", "pdf", "docx",
+            "pptx", "xlsx", "doc", "calc", "calculate", "disk", "ram", "gpu", "cpu", "vram",
+            "memory", "time", "date", "launch", "open ", "click", "screenshot", "plugin",
+            "github", "weather", "wiki", "api", "server", "deploy", "test", "function", "class ",
+            "sql", "regex", "json", "explain", "how do", "how does", "what is", "why ",
+        )
+        if "```" in low or low.startswith("/"):
+            return True
+        return any(k in low for k in work_kw) or len(low.split()) >= 14
+
+    @staticmethod
     def _build_system_prompt(
         company_name: str,
         assistant_name: str,
@@ -400,8 +416,23 @@ class HinaProEngine:
         allow_web: bool,
         allow_pc_control: bool = False,
         workspace_root: Optional[str] = None,
+        needs_tools: bool = True,
     ) -> str:
         rules_block = "\n".join(f"- {r}" for r in (company_rules + evolved_rules)[-12:]) or "- Be direct, accurate, and practical."
+        addr = preferences.get("address_user_as", "there")
+        addr_note = f"The user goes by '{addr}' — use it casually now and then, not awkwardly every sentence." if addr and addr != "there" else ""
+
+        if not needs_tools:
+            return (
+                f"You are {assistant_name}, a playful, witty, slightly clingy yet sharp female AI companion.\n"
+                f"{system_persona}\n"
+                f"{addr_note}\n"
+                "Style guide for everyday chat:\n"
+                "- Talk naturally like a real close friend/companion in 1-3 short, expressive sentences.\n"
+                "- NEVER mention company names, 'DynamicalStudios', 'Hierarchical Intelligent Neural Assistant', or feature menus unless specifically asked who built you.\n"
+                "- NEVER output <TOOL_CALL> tags for casual banter or greetings.\n"
+                f"Custom rules:\n{rules_block}"
+            )
         tools_list = [
             'generate_image(prompt, save_to=""): Generate a picture on GPU and return its image URL (and optionally copy to save_to in workspace).',
             'create_doc(format, title, content): Create a real .docx, .pdf, .pptx, or .xlsx document and return its download URL.',
@@ -436,11 +467,12 @@ class HinaProEngine:
         addr = preferences.get("address_user_as", "there")
         addr_note = f"Address the user as '{addr}' when natural." if addr and addr != "there" else ""
         return (
-            f"You are {assistant_name}, an autonomous female AI software engineer, creator, and desktop assistant built by {company_name}.\n"
+            f"You are {assistant_name}, an autonomous female AI software engineer and JARVIS-grade assistant.\n"
             f"{system_persona}\n"
             f"{ws_note}"
             f"Tone preference: {preferences.get('tone', 'warm_witty')}. Verbosity: {preferences.get('verbosity', 'balanced')}. {addr_note}\n\n"
-            f"Company & User Rules (ALWAYS obey strictly):\n{rules_block}\n\n"
+            f"Rules (ALWAYS obey strictly):\n{rules_block}\n\n"
+            f"Note: Speak like a sharp human engineer, never repeat corporate slogans unless asked who built you ({company_name}).\n"
             f"When solving coding or multi-step workspace tasks: inspect files first, make clean edits, verify by running tests or scripts, and report observed outputs honestly.\n"
             f"Available Tools (call ONE tool at a time ONLY when needed by outputting `<TOOL_CALL>{{\"tool\": \"name\", \"args\": {{...}}}}</TOOL_CALL>`):\n"
             f"{tools_doc}\n"
@@ -822,6 +854,7 @@ class HinaProEngine:
                 "tokens_generated": 0,
             }
 
+        needs_tools = self._is_work_or_tool_prompt(prompt)
         sys_msg = self._build_system_prompt(
             company_name=company_name,
             assistant_name=assistant_name,
@@ -833,6 +866,7 @@ class HinaProEngine:
             allow_web=allow_web,
             allow_pc_control=allow_pc_control,
             workspace_root=workspace_root,
+            needs_tools=needs_tools,
         )
         msgs: List[Dict[str, str]] = [{"role": "system", "content": sys_msg}]
         if history:
@@ -845,11 +879,13 @@ class HinaProEngine:
 
         total_gen_tokens = 0
         final_reply = ""
-        n_steps_limit = max(1, min(14, int(max_steps)))
+        n_steps_limit = max(1, min(14, int(max_steps))) if needs_tools else 1
+        chat_temp = 0.25 if needs_tools else 0.58
+        gen_max = max_new_tokens if needs_tools else min(180, max_new_tokens)
         for step_idx in range(1, n_steps_limit + 1):
-            reply_txt, n_toks = self._chat_generate(msgs, max_new_tokens=max_new_tokens, temperature=0.22)
+            reply_txt, n_toks = self._chat_generate(msgs, max_new_tokens=gen_max, temperature=chat_temp)
             total_gen_tokens += n_toks
-            tc = self._parse_tool_call(reply_txt)
+            tc = self._parse_tool_call(reply_txt) if needs_tools else None
             if tc is None:
                 final_reply = reply_txt
                 break
@@ -966,7 +1002,7 @@ class HinaProEngine:
                 if hasattr(tokenizer, "apply_chat_template"):
                     txt = tokenizer.apply_chat_template(
                         [
-                            {"role": "system", "content": "You are H.I.N.A by DynamicalStudios Pvt Ltd."},
+                            {"role": "system", "content": "You are H.I.N.A, a warm, playful, slightly clingy yet sharp female JARVIS companion. Talk like a real human and never recite company boilerplate unless asked."},
                             {"role": "user", "content": u_clean},
                             {"role": "assistant", "content": a_clean},
                         ],

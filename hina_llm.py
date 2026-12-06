@@ -944,8 +944,8 @@ class HinaAIAgent:
             if known_ratio < 0.75:
                 topic = " ".join(user_prompt.strip().split()[:8])
                 reply = (
-                    f"I don't have local training knowledge on '{topic}' yet. "
-                    "Teach me with 'remember ...' or train a custom dataset via /train."
+                    f"Hmm, I haven't learned much about '{topic}' in offline Core mode yet — "
+                    "switch to H.I.N.A Pro for full reasoning, or teach me with 'remember ...'."
                 )
             else:
                 gen_ids = self.lm.generate(
@@ -953,7 +953,7 @@ class HinaAIAgent:
                 )
                 cont = self.tokenizer.decode(gen_ids[len(seed_tokens) :]).strip()
                 reply = cont if (len(cont.split()) >= 5 and self.last_loss <= 0.25) else (
-                    "Ask me about DynamicalStudios Pvt Ltd, self-hosted API keys, system telemetry, or teach me with 'remember ...'."
+                    "I'm listening! Tell me what you're thinking or switch to H.I.N.A Pro if you want deeper help."
                 )
         return {"backend": backend_tag, "context": context, "reply": reply}
 

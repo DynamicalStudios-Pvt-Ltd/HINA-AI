@@ -501,7 +501,7 @@
     .mode-wrap { position: relative; }
     .mode-btn { background: transparent; border: 0; color: var(--text); font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 5px 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; }
     .mode-btn:hover { background: var(--surface-2); }
-    .mode-pop { position: absolute; right: 0; top: calc(100% + 8px); width: 304px; max-height: 420px; overflow-y: auto; background: #1e1e21; border: 1px solid var(--border); border-radius: 14px; padding: 6px; box-shadow: 0 16px 42px rgba(0,0,0,0.65); display: none; z-index: 60; }
+    .mode-pop { position: absolute; right: 0; top: calc(100% + 8px); width: 304px; max-height: min(350px, 46vh); overflow-y: auto; background: #1e1e21; border: 1px solid var(--border); border-radius: 14px; padding: 6px; box-shadow: 0 16px 42px rgba(0,0,0,0.65); display: none; z-index: 60; scrollbar-width: thin; scrollbar-color: #383842 transparent; }
     .mode-pop.up { top: auto; bottom: calc(100% + 8px); }
     .mode-pop.open { display: block; }
     .mode-sec-lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 7px 10px 3px; font-weight: 700; }
@@ -654,8 +654,7 @@
       line-height: 1.42;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
       backdrop-filter: blur(10px);
-      pointer-events: auto;
-      cursor: pointer;
+      pointer-events: none;
       display: none;
       transition: opacity 0.2s ease;
     }
@@ -1993,7 +1992,7 @@
         const btnHtml = p.id === 'free'
           ? (STATE.user ? `<button class="btn-dark" style="margin-top:12px;width:100%;" disabled>${isCur ? 'Current Plan' : 'Included'}</button>`
                         : `<button class="btn-white" style="margin-top:12px;width:100%;" onclick="openAuthModal('signup')">Sign Up Free</button>`)
-          : `<button class="${isCur ? 'btn-dark' : 'btn-white'}" style="margin-top:12px;width:100%;" onclick="startUpgradeCheckout('${p.id}')">${isCur ? 'Current Plan ✓' : 'Upgrade to ' + p.name}</button>`;
+          : `<button class="${isCur ? 'btn-dark' : 'btn-white'}" style="margin-top:12px;width:100%;white-space:normal;line-height:1.3;" onclick="startUpgradeCheckout('${p.id}')">${isCur ? 'Current Plan ✓' : 'Upgrade to ' + p.name}</button>`;
         return `
         <div class="panel-card" style="display:flex;flex-direction:column;justify-content:space-between;">
           <div>
@@ -3016,9 +3015,9 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       };
 
       let roamX = 0.78;
-      let roamY = -0.18;
+      let roamY = -0.02;
       let targetX = 0.78;
-      let targetY = -0.18;
+      let targetY = -0.02;
       let nextWanderAt = 2.5;
       let yaw = 0;
       let waveUntil = 0;
@@ -3027,7 +3026,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * camera.position.z;
         const maxX = Math.max(0.45, halfH * camera.aspect - 0.34);
         targetX = (Math.random() * 2 - 1) * maxX;
-        targetY = -0.22 + Math.random() * 0.36;
+        targetY = -0.04 + Math.random() * 0.28;
       }
 
       state3D.cycleSize = () => {

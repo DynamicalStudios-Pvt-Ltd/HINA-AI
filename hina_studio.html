@@ -496,12 +496,15 @@
     .mode-wrap { position: relative; }
     .mode-btn { background: transparent; border: 0; color: var(--text); font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 5px 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; }
     .mode-btn:hover { background: var(--surface-2); }
-    .mode-pop { position: absolute; right: 0; top: calc(100% + 8px); width: 235px; background: #1e1e21; border: 1px solid var(--border); border-radius: 14px; padding: 6px; box-shadow: 0 16px 42px rgba(0,0,0,0.6); display: none; z-index: 60; }
+    .mode-pop { position: absolute; right: 0; top: calc(100% + 8px); width: 304px; max-height: 420px; overflow-y: auto; background: #1e1e21; border: 1px solid var(--border); border-radius: 14px; padding: 6px; box-shadow: 0 16px 42px rgba(0,0,0,0.65); display: none; z-index: 60; }
     .mode-pop.up { top: auto; bottom: calc(100% + 8px); }
     .mode-pop.open { display: block; }
-    .mode-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-radius: 9px; font-size: 13px; cursor: pointer; color: #d4d4d8; }
+    .mode-sec-lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 7px 10px 3px; font-weight: 700; }
+    .mode-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 9px; font-size: 12.5px; cursor: pointer; color: #d4d4d8; }
     .mode-item:hover { background: #2a2a2f; color: #fff; }
-    .mode-foot { margin-top: 6px; padding: 8px 10px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; }
+    .mode-badge { font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid #303038; color: var(--muted); white-space: nowrap; }
+    .mode-badge.ok { border-color: rgba(52,211,153,0.45); color: #34d399; background: rgba(16,185,129,0.08); }
+    .mode-foot { margin-top: 6px; padding: 8px 10px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11.5px; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
     th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
     th { color: var(--muted); }
@@ -653,8 +656,9 @@
     }
     .hina-roam-bar {
       position: fixed;
-      top: 54px;
-      right: 16px;
+      top: 52px;
+      left: 50%;
+      transform: translateX(-50%);
       z-index: 94;
       display: none;
       align-items: center;
@@ -755,14 +759,9 @@
             <div class="mode-wrap">
               <button type="button" class="mode-btn" onclick="toggleModeMenu('hero')"><span id="modeLabelHero">Auto</span> ▾</button>
               <div id="modePopHero" class="mode-pop">
-                <div class="mode-item" onclick="selectMode('Auto','hina-pro')"><span>Auto</span><span id="chkAutoHero">✓</span></div>
-                <div class="mode-item" onclick="selectMode('Fast','hina-v3')"><span>Fast</span><span id="chkFastHero"></span></div>
-                <div class="mode-item" onclick="selectMode('Build','hina-pro')"><span>Build</span><span id="chkBuildHero"></span></div>
-                <div class="mode-item" onclick="selectMode('Expert','hina-pro')"><span>Expert</span><span id="chkExpertHero"></span></div>
-                <div class="mode-item" onclick="selectMode('Heavy','hina-pro')"><span>Heavy</span><span id="chkHeavyHero"></span></div>
-                <div class="mode-item" onclick="selectMode('Agents','hina-agents')"><span>🤖 Agent Team</span><span id="chkAgentsHero"></span></div>
+                <div id="modeListHero"></div>
                 <div class="mode-foot">
-                  <div><strong>Pro</strong><div style="color:var(--muted);font-size:10px;">Unlock GPU &amp; API quotas</div></div>
+                  <button type="button" class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="closeModeMenus();openSettings('models')">🔑 API Keys</button>
                   <button type="button" class="btn-white" style="padding:4px 10px;font-size:11px;" onclick="closeModeMenus();openView('upgrade')">Upgrade</button>
                 </div>
               </div>
@@ -790,14 +789,9 @@
           <div class="mode-wrap">
             <button type="button" class="mode-btn" onclick="toggleModeMenu('dock')"><span id="modeLabelDock">Auto</span> ▾</button>
             <div id="modePopDock" class="mode-pop up">
-              <div class="mode-item" onclick="selectMode('Auto','hina-pro')"><span>Auto</span><span id="chkAutoDock">✓</span></div>
-              <div class="mode-item" onclick="selectMode('Fast','hina-v3')"><span>Fast</span><span id="chkFastDock"></span></div>
-              <div class="mode-item" onclick="selectMode('Build','hina-pro')"><span>Build</span><span id="chkBuildDock"></span></div>
-              <div class="mode-item" onclick="selectMode('Expert','hina-pro')"><span>Expert</span><span id="chkExpertDock"></span></div>
-              <div class="mode-item" onclick="selectMode('Heavy','hina-pro')"><span>Heavy</span><span id="chkHeavyDock"></span></div>
-              <div class="mode-item" onclick="selectMode('Agents','hina-agents')"><span>🤖 Agent Team</span><span id="chkAgentsDock"></span></div>
+              <div id="modeListDock"></div>
               <div class="mode-foot">
-                <div><strong>Pro</strong><div style="color:var(--muted);font-size:10px;">Unlock GPU &amp; API quotas</div></div>
+                <button type="button" class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="closeModeMenus();openSettings('models')">🔑 API Keys</button>
                 <button type="button" class="btn-white" style="padding:4px 10px;font-size:11px;" onclick="closeModeMenus();openView('upgrade')">Upgrade</button>
               </div>
             </div>
@@ -955,6 +949,7 @@
         <button class="set-tab" data-tab="behavior" onclick="switchSettingsTab('behavior')">⚡ Behavior</button>
         <button class="set-tab" data-tab="notifications" onclick="switchSettingsTab('notifications')">🔔 Notifications</button>
         <button class="set-tab" data-tab="customize" onclick="switchSettingsTab('customize')">🎛️ Customize</button>
+        <button class="set-tab" data-tab="models" onclick="switchSettingsTab('models')">🧠 Models &amp; API Keys</button>
         <button class="set-tab" data-tab="apps" onclick="switchSettingsTab('apps')">🔌 Connect Apps</button>
         <button class="set-tab" data-tab="skills" onclick="switchSettingsTab('skills')">📚 Skills</button>
         <button class="set-tab" data-tab="automations" onclick="switchSettingsTab('automations')">⏱️ Automations</button>
@@ -1163,13 +1158,77 @@
       activeProjectId: null,
       privateMode: false,
       model: 'hina-pro',
-      modeName: 'Auto',
+      modeName: 'Auto · H.I.N.A Pro',
+      models: [],
+      providers: {},
       authMode: 'signup',
       settingsTab: 'account',
       appStats: {},
     };
 
+    const DEFAULT_MODEL_LIST = [
+      { id: 'hina-pro', name: 'Auto · H.I.N.A Pro', group: 'local', provider: 'local', badge: 'Local GPU', configured: true },
+      { id: 'hina-v3', name: 'Fast · H.I.N.A Core', group: 'local', provider: 'local', badge: 'Offline', configured: true },
+      { id: 'hina-uncensored', name: 'Uncensored · Custom Rules', group: 'local', provider: 'local_uncensored', badge: 'Unfiltered', configured: true },
+      { id: 'hina-agents', name: 'Agent Team', group: 'local', provider: 'agents', badge: 'Multi-Agent', configured: true },
+      { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', group: 'cloud', provider: 'gemini', badge: 'Gemini API', configured: false },
+      { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', group: 'cloud', provider: 'gemini', badge: 'Gemini API', configured: false },
+      { id: 'claude-sonnet-4-20250514', name: 'Claude Sonnet 4', group: 'cloud', provider: 'anthropic', badge: 'Anthropic Key', configured: false },
+      { id: 'claude-opus-4-20250514', name: 'Claude Opus 4', group: 'cloud', provider: 'anthropic', badge: 'Anthropic Key', configured: false },
+      { id: 'gpt-4o-mini', name: 'ChatGPT (GPT-4o Mini)', group: 'cloud', provider: 'openai', badge: 'OpenAI Key', configured: false },
+      { id: 'gpt-4.1', name: 'ChatGPT (GPT-4.1)', group: 'cloud', provider: 'openai', badge: 'OpenAI Key', configured: false },
+      { id: 'grok-3-mini', name: 'Grok 3 Mini', group: 'cloud', provider: 'grok', badge: 'xAI Key', configured: false },
+      { id: 'grok-3', name: 'Grok 3', group: 'cloud', provider: 'grok', badge: 'xAI Key', configured: false },
+      { id: 'openrouter/auto', name: 'OpenRouter Auto', group: 'cloud', provider: 'openrouter', badge: 'Multi-Model', configured: false },
+    ];
+
+    function getGuestProviderKeys() {
+      try { return JSON.parse(localStorage.getItem('hina_guest_provider_keys') || '{}') || {}; }
+      catch { return {}; }
+    }
+    function setGuestProviderKey(prov, val) {
+      const m = getGuestProviderKeys();
+      if (val && val.trim()) m[prov] = val.trim();
+      else delete m[prov];
+      localStorage.setItem('hina_guest_provider_keys', JSON.stringify(m));
+    }
+
+    function renderModelMenus() {
+      const catalog = (STATE.models && STATE.models.length) ? STATE.models : DEFAULT_MODEL_LIST;
+      const gKeys = getGuestProviderKeys();
+      const locals = catalog.filter(m => m.group === 'local');
+      const clouds = catalog.filter(m => m.group !== 'local');
+      const buildRow = (m) => {
+        const ready = m.configured || !!gKeys[m.provider];
+        const chk = (STATE.model === m.id) ? '✓' : '';
+        const bCls = ready ? 'mode-badge ok' : 'mode-badge';
+        const bTxt = m.group === 'local' ? (m.badge || 'Local') : (ready ? 'Ready' : 'Key Req');
+        const safeName = m.name.replace(/'/g, "\\'");
+        return `<div class="mode-item" onclick="selectMode('${safeName}','${m.id}')">
+          <span style="display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+            <span style="width:12px;color:#60a5fa;">${chk}</span>
+            <span>${m.name}</span>
+          </span>
+          <span class="${bCls}">${bTxt}</span>
+        </div>`;
+      };
+      const html = `
+        <div class="mode-sec-lbl">H.I.N.A Local &amp; Uncensored</div>
+        ${locals.map(buildRow).join('')}
+        <div class="mode-sec-lbl">Gemini · Claude · ChatGPT · Grok</div>
+        ${clouds.map(buildRow).join('')}
+      `;
+      ['modeListHero', 'modeListDock'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = html;
+      });
+      const lbl = catalog.find(m => m.id === STATE.model)?.name || STATE.modeName || 'Auto';
+      const h = document.getElementById('modeLabelHero'); if (h) h.textContent = lbl;
+      const d = document.getElementById('modeLabelDock'); if (d) d.textContent = lbl;
+    }
+
     function toggleModeMenu(where) {
+      renderModelMenus();
       const pop = document.getElementById(where === 'hero' ? 'modePopHero' : 'modePopDock');
       const wasOpen = pop.classList.contains('open');
       closeModeMenus();
@@ -1182,15 +1241,7 @@
     function selectMode(name, modelId) {
       STATE.modeName = name;
       STATE.model = modelId;
-      document.getElementById('modeLabelHero').textContent = name;
-      document.getElementById('modeLabelDock').textContent = name;
-      ['Auto','Fast','Build','Expert','Heavy','Agents'].forEach(m => {
-        const mark = (m === name) ? '✓' : '';
-        const h = document.getElementById('chk' + m + 'Hero');
-        const d = document.getElementById('chk' + m + 'Dock');
-        if (h) h.textContent = mark;
-        if (d) d.textContent = mark;
-      });
+      renderModelMenus();
       closeModeMenus();
     }
     document.addEventListener('click', (e) => { if (!e.target.closest('.mode-wrap')) closeModeMenus(); });
@@ -1248,6 +1299,8 @@
       STATE.user = me.user;
       STATE.usage = me.usage || null;
       STATE.guestUsage = me.guest_usage || { remaining: 25, limit: 25 };
+      STATE.models = me.models || DEFAULT_MODEL_LIST;
+      STATE.providers = me.providers || {};
       STATE.googleOAuthEnabled = !!me.google_oauth_enabled;
       STATE.googleClientId = me.google_client_id || '';
       STATE.githubOAuthEnabled = !!me.github_oauth_enabled;
@@ -1259,6 +1312,7 @@
       const gt = document.getElementById('gOAuthTag'); if (gt) gt.textContent = STATE.googleOAuthEnabled ? '· Live' : '';
       const ght = document.getElementById('ghOAuthTag'); if (ght) ght.textContent = STATE.githubOAuthEnabled ? '· Live' : '';
       applyVisualSettings();
+      renderModelMenus();
       renderUserProfile();
       initCookieBanner();
       initGoogleOneTap();
@@ -1616,12 +1670,16 @@
       appendMessage('user', att ? `${text}\n[📎 ${att.filename}]` : text);
 
       const thinkingEl = appendMessage('hina', 'Thinking...', { backend: STATE.model });
+      const curCat = (STATE.models || DEFAULT_MODEL_LIST).find(m => m.id === STATE.model);
+      const guestKeys = getGuestProviderKeys();
+      const explicitProvKey = (curCat && curCat.provider) ? (guestKeys[curCat.provider] || '') : '';
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           prompt: text,
           model: STATE.model,
+          provider_key: explicitProvKey,
           private: STATE.privateMode,
           chat_id: STATE.activeChatId,
           bot_id: STATE.activeBotId,
@@ -2250,6 +2308,40 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
             <div class="set-row"><div><strong>Admin Global Company Rules</strong><div class="set-sub">Manage global rules &amp; web lookup via X-Admin-Key</div></div><button class="btn-dark" onclick="loadCompanyPolicyInline()">Load / Edit</button></div>
             <div id="companyPolBox" style="padding:12px;display:none;"></div>
           </div>`;
+      } else if (tab === 'models') {
+        const pm = STATE.providers || {};
+        const pkMasked = st.provider_keys || {};
+        const pkSet = st.provider_keys_set || {};
+        const guestKeys = getGuestProviderKeys();
+        const serverReady = {};
+        (STATE.models || []).forEach(m => { if (m.key_source === 'server') serverReady[m.provider] = true; });
+        const keys = ['gemini', 'anthropic', 'openai', 'grok', 'openrouter'];
+        body.innerHTML = `
+          <div class="set-hdr"><h2>Models &amp; Cloud API Keys</h2></div>
+          <div style="font-size:12px;color:var(--muted);line-height:1.5;">
+            Pick <strong>Uncensored · Custom Rules</strong> or local GPU models offline for free, OR plug in your own API keys (or server <code>.env</code> keys) to unlock Gemini, Claude, ChatGPT, and Grok right in the model selector.
+          </div>
+          <div class="set-group">
+            ${keys.map(p => {
+              const info = pm[p] || { label: p.toUpperCase(), placeholder: 'API Key...', docs_url: '' };
+              const hasServer = !!serverReady[p];
+              const hasUser = !!pkSet[p];
+              const hasGuest = !!guestKeys[p];
+              const statusTxt = hasUser ? `Saved (${pkMasked[p] || '***'})` : (hasGuest ? 'Browser Key Saved' : (hasServer ? 'Active via Server .env' : 'Not set'));
+              const statusCol = (hasUser || hasGuest || hasServer) ? '#34d399' : 'var(--muted)';
+              return `<div class="set-row" style="flex-direction:column;align-items:stretch;gap:8px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <div><strong>${info.label}</strong> <span style="font-size:11.5px;color:${statusCol};margin-left:6px;">${statusTxt}</span></div>
+                  ${info.docs_url ? `<a href="${info.docs_url}" target="_blank" style="font-size:11.5px;color:#93c5fd;text-decoration:none;">Get Key ↗</a>` : ''}
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <input id="pkInp_${p}" type="password" class="field-inp" placeholder="${info.placeholder || 'Paste API key...'}" value="${hasGuest && !STATE.user ? guestKeys[p] : ''}" />
+                  <button class="btn-white" onclick="saveProviderKeyInput('${p}')">Save</button>
+                  <button class="btn-dark" onclick="clearProviderKeyInput('${p}')">Clear</button>
+                </div>
+              </div>`;
+            }).join('')}
+          </div>`;
       } else if (tab === 'apps') {
         const appsCatalog = STATE.plugins || [];
         const connCount = appsCatalog.filter(a => a.connected).length;
@@ -2336,6 +2428,39 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
           <div id="dataSubPanel" style="display:none;" class="set-group"></div>`;
         loadStorageSummary();
       }
+    }
+
+    async function saveProviderKeyInput(prov) {
+      const inp = document.getElementById('pkInp_' + prov);
+      const val = (inp?.value || '').trim();
+      if (!val) { alert('Paste an API key first, or click Clear.'); return; }
+      if (STATE.user) {
+        const res = await fetch('/api/settings', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ provider_keys: { [prov]: val } })
+        });
+        const d = await res.json();
+        if (d.settings) STATE.settings = d.settings;
+        if (d.models) STATE.models = d.models;
+      } else {
+        setGuestProviderKey(prov, val);
+      }
+      renderModelMenus();
+      switchSettingsTab('models');
+    }
+    async function clearProviderKeyInput(prov) {
+      if (STATE.user) {
+        const res = await fetch('/api/settings', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ provider_keys: { [prov]: '' } })
+        });
+        const d = await res.json();
+        if (d.settings) STATE.settings = d.settings;
+        if (d.models) STATE.models = d.models;
+      }
+      setGuestProviderKey(prov, '');
+      renderModelMenus();
+      switchSettingsTab('models');
     }
 
     async function changeUserPassword() {

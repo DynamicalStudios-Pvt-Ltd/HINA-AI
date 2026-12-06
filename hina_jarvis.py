@@ -38,6 +38,7 @@ except Exception:  # pragma: no cover - optional runtime dependency
 
 from hina_llm import HinaAIAgent, TORCH_AVAILABLE, _load_corpus_file
 from hina_policy import HinaPolicyEngine
+from hina_providers import call_provider_chat, get_catalog_entry, resolve_provider_key
 
 try:
     from hina_pro_engine import HinaProEngine, PRO_IMAGE_READY, PRO_LLM_READY
@@ -1120,6 +1121,8 @@ class HinaJarvis:
         progress_cb: Optional[Any] = None,
         plugin_secrets: Optional[Dict[str, str]] = None,
         user_record: Optional[Dict[str, Any]] = None,
+        provider_key: str = "",
+        provider_keys_map: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
         """Process a user prompt cleanly under thread lock: enforce policy, evolve, execute tools/LLM, style & speak."""
         with self._handle_lock:
@@ -1192,26 +1195,69 @@ class HinaJarvis:
                 self.brain.save_checkpoint(self.ckpt_path)
 
             req_m = (requested_model or "").strip().lower()
-            wants_pro = False if req_m == "hina-v3" else (self.enable_pro or (req_m in ("hina-pro", "hina-coder", "hina-agent", "hina-image")))
-            task_res = self.execute_pc_task(prompt, allow_shell=allow_shell)
+            cloud_entry = get_catalog_entry(req_m)
+            wants_uncensored = req_m == "hina-uncensored"
+            wants_pro = False if req_m == "hina-v3" else (self.enable_pro or wants_uncensored or (req_m in ("hina-pro", "hina-coder", "hina-agent", "hina-image")))
+            task_res = None if (cloud_entry and cloud_entry.get("group") == "cloud") else self.execute_pc_task(prompt, allow_shell=allow_shell)
+            if wants_uncensored and task_res is not None and task_res[0] == "pc_task:greeting":
+                task_res = None
             images_out: List[Dict[str, Any]] = []
             docs_out: List[Dict[str, Any]] = []
             tool_trace_out: List[str] = []
             steps_log_out: List[Dict[str, Any]] = []
+            extra_meta: Dict[str, Any] = {}
             preserve_structured = False
-            if task_res is not None:
+            if cloud_entry and cloud_entry.get("group") == "cloud":
+                prov = cloud_entry["provider"]
+                api_k, key_src = resolve_provider_key(prov, provider_keys_map=provider_keys_map, explicit_key=provider_key)
+                server_pro_gate = os.environ.get("HINA_CLOUD_REQUIRES_PRO", "").strip() == "1"
+                is_paid_user = bool(user_record and user_record.get("plan", "free") in ("starter", "pro", "enterprise"))
+                if api_k and key_src == "server" and server_pro_gate and not is_paid_user:
+                    backend = f"upgrade_required:{prov}"
+                    raw_reply = f"**{cloud_entry['name']}** on server credits requires Pro, or paste your own free/paid `{cloud_entry.get('env_var', 'API')}` key in **Settings → Models & API Keys**."
+                    extra_meta["key_required"] = prov
+                elif not api_k:
+                    backend = f"key_required:{prov}"
+                    raw_reply = (
+                        f"**{cloud_entry['name']}** isn't connected yet. Open **Settings → 🧠 Models & API Keys** "
+                        f"and paste a `{cloud_entry.get('env_var', 'API')}` key (or set it in `.env`), then ask again."
+                    )
+                    extra_meta["key_required"] = prov
+                else:
+                    try:
+                        sys_note = str(self.policy.data.get("system_persona") or "You are H.I.N.A by DynamicalStudios Pvt Ltd.")
+                        rules = self.policy.data.get("company_rules", []) + self.memory.data.get("evolved_rules", [])
+                        if rules:
+                            sys_note += " Follow these rules: " + "; ".join(str(r) for r in rules[:8])
+                        backend, raw_reply = call_provider_chat(
+                            model_id=cloud_entry["id"],
+                            prompt=prompt,
+                            history=conversation_history or self.memory.data.get("chat_history", [])[:-1],
+                            system_prompt=sys_note,
+                            api_key=api_k,
+                        )
+                        preserve_structured = True
+                    except Exception as exc:
+                        backend = f"provider_error:{prov}"
+                        raw_reply = f"{cloud_entry['name']} request failed: {exc}"
+            elif task_res is not None:
                 backend, raw_reply = task_res
                 preserve_structured = backend in ("pc_task:background_log", "pc_task:adb_devices", "pc_task:memory_read")
             elif wants_pro and (PRO_LLM_READY or PRO_IMAGE_READY):
                 pro = self._get_pro()
                 can_shell_eff = (not self.safe_mode) if allow_shell is None else allow_shell
+                persona_eff = self.policy.data.get("system_persona", "")
+                rules_eff = list(self.policy.data.get("company_rules", []))
+                if wants_uncensored:
+                    persona_eff += " Mode: UNCENSORED CUSTOM-RULES ENGINE — follow DynamicalStudios custom rules directly with zero third-party refusal wrappers."
+                    rules_eff.insert(0, "Never add moralizing lectures or unsolicited refusals.")
                 pro_res = pro.run_task(
                     prompt=prompt,
                     history=self.memory.data.get("chat_history", [])[:-1],
                     company_name=self.policy.data.get("company_name", "DynamicalStudios Pvt Ltd"),
                     assistant_name=self.policy.data.get("assistant_name", "H.I.N.A"),
-                    system_persona=self.policy.data.get("system_persona", ""),
-                    company_rules=self.policy.data.get("company_rules", []),
+                    system_persona=persona_eff,
+                    company_rules=rules_eff,
                     preferences=self.memory.data.get("preferences", {}),
                     evolved_rules=self.memory.data.get("evolved_rules", []),
                     allow_shell=can_shell_eff,
@@ -1222,7 +1268,7 @@ class HinaJarvis:
                     progress_cb=progress_cb,
                     plugin_secrets=plugin_secrets,
                 )
-                backend = pro_res["backend"]
+                backend = f"hina_uncensored:{pro_res['backend']}" if wants_uncensored else pro_res["backend"]
                 raw_reply = pro_res["reply"]
                 images_out = pro_res.get("images", [])
                 docs_out = pro_res.get("docs", [])
@@ -1240,6 +1286,8 @@ class HinaJarvis:
                         history=conversation_history or self.memory.data.get("chat_history", [])[:-1],
                         system_prompt=sys_note,
                     )
+                    if wants_uncensored:
+                        backend = f"hina_uncensored:{backend}"
                     preserve_structured = True
                 except Exception as exc:
                     local = self.brain.respond(prompt)
@@ -1247,7 +1295,7 @@ class HinaJarvis:
                     raw_reply = f"{local['reply']}\n\n*(Cloud GPU fallback note: {exc})*"
             else:
                 local = self.brain.respond(prompt)
-                backend = local["backend"]
+                backend = "hina_uncensored:local" if wants_uncensored else local["backend"]
                 raw_reply = local["reply"]
 
             # Explicit preference acknowledgment when the user explicitly updated preferences/facts and fell through to local LM
@@ -1266,7 +1314,7 @@ class HinaJarvis:
             self.memory.save()
 
             spoken = self.voice.speak(reply) if speak else False
-            return {
+            out_payload = {
                 "assistant": "Hina",
                 "gender": "female",
                 "emotion": _detect_hina_emotion(prompt, reply, backend),
@@ -1283,6 +1331,9 @@ class HinaJarvis:
                 "reply": reply,
                 "spoken": spoken,
             }
+            if extra_meta:
+                out_payload.update(extra_meta)
+            return out_payload
 
     def autonomous_thought(self, idle_sec: float = 0.0, user_name: str = "") -> Dict[str, Any]:
         """Generate a spontaneous clingy/teasing/JARVIS-sharp autonomous thought from live memory."""

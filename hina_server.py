@@ -46,6 +46,7 @@ from hina_jarvis import (
 from hina_keys import DEFAULT_KEYS_PATH, HinaKeyManager, PLAN_PRESETS
 from hina_plugins import resolve_personal_skill_prompt, run_plugin_action
 from hina_policy import HinaPolicyEngine
+from hina_providers import PROVIDER_META, list_models_for_client
 
 try:
     from hina_pro_engine import GENERATED_DIR
@@ -528,15 +529,27 @@ def make_handler(ctx: HinaServerContext):
                 self._send_json(200, runner.autonomous_thought(idle_sec=idle_sec, user_name=uname))
                 return
 
+            if path == "/api/models":
+                u = self._current_user()
+                pkm = ctx.accounts.get_raw_provider_keys(u["id"]) if u else None
+                self._send_json(200, {
+                    "models": list_models_for_client(provider_keys_map=pkm),
+                    "providers": PROVIDER_META,
+                })
+                return
+
             if path == "/api/auth/me":
                 u = self._current_user()
                 integ = self._integrations_status()
                 usage = ctx.keys.get_key(u["api_key_id"]) if (u and u.get("api_key_id")) else None
                 _, g_rem, g_lim = ctx.check_guest_quota(self._client_ip(), consume=False)
+                pkm = ctx.accounts.get_raw_provider_keys(u["id"]) if u else None
                 self._send_json(200, {
                     "user": HinaAccountManager._public_user(u) if u else None,
                     "usage": usage,
                     "guest_usage": {"remaining": g_rem, "limit": g_lim},
+                    "models": list_models_for_client(provider_keys_map=pkm),
+                    "providers": PROVIDER_META,
                     "google_oauth_enabled": integ["google_oauth"],
                     "google_client_id": os.environ.get("GOOGLE_CLIENT_ID", "").strip() if integ["google_oauth"] else "",
                     "github_oauth_enabled": integ["github_oauth"],
@@ -868,6 +881,15 @@ def make_handler(ctx: HinaServerContext):
                         "owned_by": "dynamicalstudios-pvt-ltd",
                         "capabilities": ["text-to-image"],
                     })
+                for cm in list_models_for_client():
+                    if cm.get("group") == "cloud" and cm.get("configured"):
+                        models_list.append({
+                            "id": cm["id"],
+                            "object": "model",
+                            "created": now_ts,
+                            "owned_by": cm["provider"],
+                            "capabilities": ["chat"],
+                        })
                 self._send_json(200, {"object": "list", "data": models_list})
                 return
 
@@ -1149,7 +1171,12 @@ def make_handler(ctx: HinaServerContext):
                 if beh.get("personality") in pers_map:
                     tj.memory.data.setdefault("preferences", {})["tone"] = pers_map[beh["personality"]]
                 tj.memory.save()
-                self._send_json(200, {"user": updated, "settings": updated["settings"]})
+                pkm = ctx.accounts.get_raw_provider_keys(u["id"])
+                self._send_json(200, {
+                    "user": updated,
+                    "settings": updated["settings"],
+                    "models": list_models_for_client(provider_keys_map=pkm),
+                })
                 return
 
             if path == "/api/bots":
@@ -1285,6 +1312,8 @@ def make_handler(ctx: HinaServerContext):
                     if extra_ctx and (wants_pro_ctx or attach_txt) and not eff_input.startswith("/"):
                         effective_prompt = "\n".join(extra_ctx) + "\nUser request: " + eff_input
 
+                prov_key = str(body.get("provider_key") or self.headers.get("X-Provider-Key") or "").strip()
+                pkm = ctx.accounts.get_raw_provider_keys(u["id"]) if u else None
                 res = runner.handle(
                     effective_prompt,
                     speak=False,
@@ -1293,6 +1322,8 @@ def make_handler(ctx: HinaServerContext):
                     requested_model=req_model,
                     plugin_secrets=p_secrets,
                     user_record=u,
+                    provider_key=prov_key,
+                    provider_keys_map=pkm,
                 )
                 res["private"] = is_private
                 if u and bound_key_id:

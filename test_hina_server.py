@@ -507,9 +507,38 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 self.assertIn("Sam", thought_res["thought"])
                 self.assertIn(thought_res["emotion"], ("happy", "teasing", "pout", "surprised", "focused", "relaxed"))
 
+                # Multi-provider model catalog, masked BYOK key persistence, cloud routing & uncensored mode
+                st_mods, mods_res = _http_json(base + "/api/models", headers=sess_hdr)
+                self.assertEqual(st_mods, 200)
+                mod_ids = {m["id"] for m in mods_res["models"]}
+                self.assertTrue({"hina-pro", "hina-v3", "hina-uncensored", "gemini-2.5-flash", "claude-sonnet-4-20250514", "gpt-4o-mini", "grok-3"}.issubset(mod_ids))
+
+                st_setk, setk_res = _http_json(base + "/api/settings", method="POST", headers=sess_hdr, body={"provider_keys": {"gemini": "AIzaTESTKEY9876"}})
+                self.assertEqual(st_setk, 200)
+                self.assertEqual(setk_res["settings"]["provider_keys"]["gemini"], "AIza...9876")
+                self.assertTrue(setk_res["settings"]["provider_keys_set"]["gemini"])
+                gem_entry = next(m for m in setk_res["models"] if m["id"] == "gemini-2.5-flash")
+                self.assertTrue(gem_entry["configured"])
+
+                st_nocl, nocl_res = _http_json(base + "/api/chat", method="POST", headers=sess_hdr, body={"prompt": "hi claude", "model": "claude-sonnet-4-20250514"})
+                self.assertEqual(st_nocl, 200)
+                self.assertEqual(nocl_res.get("key_required"), "anthropic")
+
+                from unittest.mock import patch
+                with patch("hina_jarvis.call_provider_chat", return_value=("gemini:gemini-2.5-flash", "Mocked Gemini reply")):
+                    st_gem, gem_res = _http_json(base + "/api/chat", method="POST", headers=sess_hdr, body={"prompt": "hi gemini", "model": "gemini-2.5-flash"})
+                self.assertEqual(st_gem, 200)
+                self.assertEqual(gem_res["backend"], "gemini:gemini-2.5-flash")
+                self.assertIn("Mocked Gemini reply", gem_res["reply"])
+
+                st_unc, unc_res = _http_json(base + "/api/chat", method="POST", headers=sess_hdr, body={"prompt": "hi uncensored", "model": "hina-uncensored"})
+                self.assertEqual(st_unc, 200)
+                self.assertIn("hina_uncensored", unc_res["backend"])
+
                 st_me, me = _http_json(base + "/api/auth/me", headers=sess_hdr)
                 self.assertEqual(st_me, 200)
-                self.assertEqual(me["usage"]["requests"], 1)
+                self.assertEqual(me["user"]["settings"]["provider_keys"]["gemini"], "AIza...9876")
+                self.assertGreaterEqual(me["usage"]["requests"], 1)
 
                 # Rotate personal API key revokes old key and mints a working new key
                 st_rot, rot = _http_json(base + "/api/auth/key/rotate", method="POST", headers=sess_hdr, body={})

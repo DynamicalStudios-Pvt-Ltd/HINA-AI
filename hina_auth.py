@@ -24,6 +24,7 @@ import uuid
 from datetime import datetime
 from email.message import EmailMessage
 from typing import Any, Dict, List, Optional, Tuple
+from hina_providers import mask_secret
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -78,6 +79,13 @@ def default_user_settings() -> Dict[str, Any]:
             "google_drive": {"connected": False, "detail": ""},
             "google_calendar": {"connected": False, "detail": ""},
             "webhook": {"connected": False, "detail": ""},
+        },
+        "provider_keys": {
+            "gemini": "",
+            "anthropic": "",
+            "openai": "",
+            "grok": "",
+            "openrouter": "",
         },
     }
 
@@ -159,6 +167,17 @@ class HinaAccountManager:
 
     @staticmethod
     def _public_user(u: Dict[str, Any]) -> Dict[str, Any]:
+        raw_st = u.get("settings", default_user_settings())
+        pub_st = dict(raw_st)
+        raw_pk = raw_st.get("provider_keys") if isinstance(raw_st.get("provider_keys"), dict) else {}
+        pub_st["provider_keys"] = {
+            k: mask_secret(str(raw_pk.get(k, "") or ""))
+            for k in ("gemini", "anthropic", "openai", "grok", "openrouter")
+        }
+        pub_st["provider_keys_set"] = {
+            k: bool(str(raw_pk.get(k, "") or "").strip())
+            for k in ("gemini", "anthropic", "openai", "grok", "openrouter")
+        }
         return {
             "id": u["id"],
             "name": u["name"],
@@ -169,8 +188,18 @@ class HinaAccountManager:
             "api_key_id": u.get("api_key_id", ""),
             "api_key_prefix": u.get("api_key_prefix", ""),
             "created_at": u.get("created_at"),
-            "settings": u.get("settings", default_user_settings()),
+            "settings": pub_st,
         }
+
+    def get_raw_provider_keys(self, user_id: str) -> Dict[str, str]:
+        with self._lock:
+            u = self.users.get(user_id)
+            if not u:
+                return {}
+            pk = u.get("settings", {}).get("provider_keys", {})
+            if not isinstance(pk, dict):
+                return {}
+            return {str(k): str(v).strip() for k, v in pk.items() if str(v or "").strip()}
 
     def signup(
         self,
@@ -476,6 +505,14 @@ class HinaAccountManager:
             for section in ("account", "appearance", "behavior", "notifications", "customize", "data_controls", "connected_apps"):
                 if isinstance(patch.get(section), dict):
                     st.setdefault(section, {}).update(patch[section])
+            if isinstance(patch.get("provider_keys"), dict):
+                pk = st.setdefault("provider_keys", {})
+                for k, v in patch["provider_keys"].items():
+                    kl = str(k).strip().lower()
+                    if kl in ("gemini", "anthropic", "openai", "grok", "openrouter"):
+                        sv = str(v or "").strip()
+                        if sv != "__KEEP__":
+                            pk[kl] = sv[:256]
             for arr_key in ("skills", "automations"):
                 if isinstance(patch.get(arr_key), list):
                     st[arr_key] = patch[arr_key][:40]

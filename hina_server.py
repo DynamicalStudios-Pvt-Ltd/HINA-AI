@@ -29,6 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
+from hina_agents import BUILTIN_AGENTS, HinaAgentOrchestrator
 from hina_auth import DEFAULT_USERS_PATH, HinaAccountManager, default_user_settings
 from hina_docs import DOCS_DIR, create_document, read_document
 from hina_jarvis import (
@@ -82,6 +83,7 @@ class HinaServerContext:
         self.keys = keys
         self.tenants = tenants or HinaTenantHub(policy=self.policy)
         self.accounts = accounts or HinaAccountManager(DEFAULT_USERS_PATH)
+        self.agents = HinaAgentOrchestrator()
         env_sec = os.environ.get("HINA_ADMIN_SECRET", "").strip()
         self.admin_secret = admin_secret if admin_secret is not None else env_sec
         self.bind_host = bind_host
@@ -270,6 +272,24 @@ def make_handler(ctx: HinaServerContext):
                 "google_redirect_uri": f"{base}/api/auth/google/callback",
                 "github_redirect_uri": f"{base}/api/auth/github/callback",
             }
+
+        def _enforce_web_quota(self, u: Optional[Dict[str, Any]]) -> Tuple[bool, Optional[int]]:
+            """Check user API-key quota or guest daily quota before running chat/agents."""
+            bound_key_id = u.get("api_key_id", "") if u else ""
+            if u and bound_key_id and ctx.keys.get_key(bound_key_id) is not None:
+                ok_k, _, msg_k = ctx.keys.consume_key_by_id(bound_key_id, required_scope="chat")
+                if not ok_k:
+                    status_code = 429 if "rate limit" in msg_k.lower() else 402
+                    self._send_json(status_code, {"error": f"{msg_k}. Upgrade your plan in Upgrade & API Keys."})
+                    return False, None
+                return True, None
+            if not u:
+                ok_g, guest_rem, g_lim = ctx.check_guest_quota(self._client_ip(), consume=True)
+                if not ok_g:
+                    self._send_json(429, {"error": f"Guest daily limit ({g_lim} chats) reached. Sign up for a free account to unlock 50 monthly chats and a personal API key!"})
+                    return False, None
+                return True, guest_rem
+            return True, None
 
         def _read_raw_body(self) -> bytes:
             try:
@@ -723,6 +743,25 @@ def make_handler(ctx: HinaServerContext):
                 self._send_json(200, {"plugins": ctx.accounts.get_plugins_view(u["id"] if u else None)})
                 return
 
+            if path == "/api/agents":
+                u = self._current_user()
+                custom_ag: List[Dict[str, Any]] = []
+                if u:
+                    _, custom_ag = ctx.accounts.manage_agents(u["id"], "list")
+                self._send_json(200, {
+                    "builtin": BUILTIN_AGENTS,
+                    "custom": custom_ag,
+                    "runs": ctx.agents.list_runs(u["id"] if u else None),
+                })
+                return
+
+            if path == "/api/agents/run":
+                u = self._current_user()
+                rid = (parse_qs(parsed.query).get("id") or [""])[0]
+                run = ctx.agents.get_run(rid, user_id=u["id"] if u else None)
+                self._send_json(200 if run else 404, {"run": run} if run else {"error": "Agent run not found"})
+                return
+
             if path == "/api/library":
                 u = self._current_user()
                 if u:
@@ -1094,20 +1133,10 @@ def make_handler(ctx: HinaServerContext):
                 project_id = str(body.get("project_id", "")).strip() or None
 
                 u = self._current_user()
+                ok_q, guest_rem = self._enforce_web_quota(u)
+                if not ok_q:
+                    return
                 bound_key_id = u.get("api_key_id", "") if u else ""
-                usage_rec = None
-                guest_rem = None
-                if u and bound_key_id and ctx.keys.get_key(bound_key_id) is not None:
-                    ok_k, usage_rec, msg_k = ctx.keys.consume_key_by_id(bound_key_id, required_scope="chat")
-                    if not ok_k:
-                        status_code = 429 if "rate limit" in msg_k.lower() else 402
-                        self._send_json(status_code, {"error": f"{msg_k}. Upgrade your plan in Upgrade & API Keys."})
-                        return
-                elif not u:
-                    ok_g, guest_rem, g_lim = ctx.check_guest_quota(self._client_ip(), consume=True)
-                    if not ok_g:
-                        self._send_json(429, {"error": f"Guest daily limit ({g_lim} chats) reached. Sign up for a free account to unlock 50 monthly chats and a personal API key!"})
-                        return
 
                 free_local_only = os.environ.get("HINA_FREE_LOCAL_ONLY", "").strip() == "1"
                 is_paid_tier = bool(u and u.get("plan", "free") in ("starter", "pro", "enterprise"))
@@ -1120,6 +1149,65 @@ def make_handler(ctx: HinaServerContext):
                 runner = ctx.tenants.get_tenant(u["tenant_id"]) if u else ctx.jarvis
                 hist = None
                 p_secrets = ctx.accounts.get_plugin_secrets(u["id"]) if u else {}
+                a_secrets = ctx.accounts.get_agent_secrets(u["id"]) if u else {}
+
+                # Check Multi-Agent triggers: Agent Team mode, `/agent ...`, `/team ...`, `/research ...`, or `@AgentName ...`
+                custom_agents: List[Dict[str, Any]] = []
+                if u:
+                    _, custom_agents = ctx.accounts.manage_agents(u["id"], "list")
+                target_agent: Optional[str] = str(body.get("agent_id", "")).strip() or None
+                agent_goal = prompt
+                wants_agents = bool(body.get("agent_mode", False)) or ((req_model or "").lower() == "hina-agents")
+                m_at = re.match(r"^@([a-zA-Z0-9_\-]+)\s+(.+)$", prompt, flags=re.DOTALL)
+                m_cmd_ag = re.match(r"^/(agent|team|research)\s+(.+)$", prompt, flags=re.IGNORECASE | re.DOTALL)
+                if m_cmd_ag:
+                    wants_agents = True
+                    if m_cmd_ag.group(1).lower() == "research":
+                        target_agent = "researcher"
+                    agent_goal = m_cmd_ag.group(2).strip()
+                elif m_at:
+                    wants_agents = True
+                    target_agent = m_at.group(1).strip()
+                    agent_goal = m_at.group(2).strip()
+
+                if wants_agents:
+                    mission = ctx.agents.start_mission(
+                        goal=agent_goal,
+                        runner=runner,
+                        user_id=u["id"] if u else None,
+                        target_agent=target_agent,
+                        custom_agents=custom_agents,
+                        plugin_secrets=p_secrets,
+                        agent_secrets=a_secrets,
+                        web_lookup_fn=_live_web_lookup,
+                        requested_model=None if req_model == "hina-agents" else req_model,
+                        async_run=False,
+                    )
+                    res = {
+                        "assistant": "Hina",
+                        "backend": mission.get("backend", "hina_agents:team"),
+                        "reply": mission.get("final_reply", ""),
+                        "docs": mission.get("docs", []),
+                        "images": mission.get("images", []),
+                        "agent_run_id": mission["id"],
+                        "agent_steps": mission["steps"],
+                        "elapsed_sec": mission.get("elapsed_sec", 0.0),
+                        "evolved": [],
+                        "learned": [],
+                        "private": is_private,
+                    }
+                    if u and bound_key_id:
+                        used_toks = max(1, len(prompt.split()) + len(res["reply"].split()))
+                        ctx.keys.record_usage(bound_key_id, tokens_used=used_toks)
+                        res["usage"] = ctx.keys.get_key(bound_key_id)
+                    elif guest_rem is not None:
+                        res["guest_remaining"] = guest_rem
+                    if u and not is_private and u.get("settings", {}).get("data_controls", {}).get("personalize_history", True):
+                        saved_chat = ctx.accounts.add_chat_message(u["id"], chat_id, prompt, res["reply"], meta=res, project_id=project_id, bot_id=bot_id)
+                        res["chat_id"] = saved_chat["id"]
+                        res["chat_title"] = saved_chat["title"]
+                    self._send_json(200, res)
+                    return
                 eff_input, skill_notes = resolve_personal_skill_prompt(prompt, u)
                 effective_prompt = eff_input
                 attach_txt = str(body.get("attachment_text", "")).strip()
@@ -1312,6 +1400,45 @@ def make_handler(ctx: HinaServerContext):
                     "test_result": test_msg,
                     "plugins": ctx.accounts.get_plugins_view(u["id"]),
                 })
+                return
+
+            if path == "/api/agents":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in to add custom or external agents."})
+                    return
+                ok_ag, res_ag = ctx.accounts.manage_agents(u["id"], "create", body)
+                self._send_json(201 if ok_ag else 400, {"agents": res_ag} if ok_ag else {"error": res_ag})
+                return
+
+            if path == "/api/agents/run":
+                u = self._current_user()
+                ok_q, guest_rem = self._enforce_web_quota(u)
+                if not ok_q:
+                    return
+                goal = str(body.get("goal", body.get("prompt", ""))).strip()
+                if not goal:
+                    self._send_json(400, {"error": "Missing goal for agent mission."})
+                    return
+                target_ag = str(body.get("agent_id", "")).strip() or None
+                is_async = bool(body.get("async", False))
+                runner = ctx.tenants.get_tenant(u["tenant_id"]) if u else ctx.jarvis
+                custom_agents = ctx.accounts.manage_agents(u["id"], "list")[1] if u else []
+                mission = ctx.agents.start_mission(
+                    goal=goal,
+                    runner=runner,
+                    user_id=u["id"] if u else None,
+                    target_agent=target_ag,
+                    custom_agents=custom_agents,
+                    plugin_secrets=ctx.accounts.get_plugin_secrets(u["id"]) if u else {},
+                    agent_secrets=ctx.accounts.get_agent_secrets(u["id"]) if u else {},
+                    web_lookup_fn=_live_web_lookup,
+                    requested_model=str(body.get("model", "")).strip() or None,
+                    async_run=is_async,
+                )
+                if u and u.get("api_key_id"):
+                    ctx.keys.record_usage(u["api_key_id"], tokens_used=max(5, len(goal.split()) * 3))
+                self._send_json(202 if is_async else 200, {"run": mission, "guest_remaining": guest_rem})
                 return
 
             if path == "/api/plugins/run":
@@ -1545,7 +1672,7 @@ def make_handler(ctx: HinaServerContext):
                 self._send_json(200 if ok else 404, {"revoked": ok, "shared": ctx.accounts.list_shared_links(u["id"])})
                 return
 
-            if parsed.path in ("/api/chats", "/api/bots", "/api/projects"):
+            if parsed.path in ("/api/chats", "/api/bots", "/api/projects", "/api/agents"):
                 u = self._current_user()
                 if not u:
                     self._send_json(401, {"error": "Authentication required"})
@@ -1557,6 +1684,9 @@ def make_handler(ctx: HinaServerContext):
                 elif parsed.path == "/api/bots":
                     bots = ctx.accounts.manage_collection(u["id"], "bots", "delete", {"id": tid})
                     self._send_json(200, {"bots": bots})
+                elif parsed.path == "/api/agents":
+                    _, ags = ctx.accounts.manage_agents(u["id"], "delete", {"id": tid})
+                    self._send_json(200, {"agents": ags})
                 else:
                     projs = ctx.accounts.manage_collection(u["id"], "projects", "delete", {"id": tid})
                     self._send_json(200, {"projects": projs})

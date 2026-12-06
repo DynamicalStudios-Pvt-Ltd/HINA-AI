@@ -210,6 +210,8 @@ class HinaAccountManager:
                 "created_at": datetime.now().isoformat(timespec="seconds"),
                 "settings": default_user_settings(),
                 "plugin_secrets": {},
+                "agent_secrets": {},
+                "agents": [],
                 "chats": [],
                 "projects": [],
                 "bots": [
@@ -825,6 +827,73 @@ class HinaAccountManager:
                     "masked_secret": mask_secret(sec_val),
                 })
             return out
+
+    def manage_agents(
+        self,
+        user_id: str,
+        action: str = "list",  # "list" | "create" | "delete"
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[bool, Any]:
+        """Manage per-user internal specialist agents and external OpenAI/webhook agents."""
+        from hina_plugins import _is_safe_public_url, mask_secret
+        with self._lock:
+            u = self.users.get(user_id)
+            if not u:
+                return False, "Account not found."
+            agents: List[Dict[str, Any]] = u.setdefault("agents", [])
+            a_sec: Dict[str, str] = u.setdefault("agent_secrets", {})
+
+            if action == "create" and payload:
+                name = str(payload.get("name", "")).strip()[:40]
+                if not name:
+                    return False, "Agent name is required."
+                atype = str(payload.get("type", "internal")).strip().lower()
+                if atype not in ("internal", "external_openai", "webhook"):
+                    atype = "internal"
+                endpoint = str(payload.get("endpoint_url", "")).strip()
+                if atype in ("external_openai", "webhook"):
+                    ok_u, clean_or_err = _is_safe_public_url(endpoint)
+                    if not ok_u:
+                        return False, clean_or_err
+                    endpoint = clean_or_err
+                aid = f"agt_{uuid.uuid4().hex[:6]}"
+                rec = {
+                    "id": aid,
+                    "name": name,
+                    "role": str(payload.get("role", "Custom Specialist")).strip()[:60] or "Custom Specialist",
+                    "type": atype,
+                    "system_prompt": str(payload.get("system_prompt", "")).strip()[:800],
+                    "endpoint_url": endpoint,
+                    "model": str(payload.get("model", "")).strip()[:80],
+                    "tools": [str(t).strip()[:32] for t in (payload.get("tools") or []) if str(t).strip()][:10],
+                    "created_at": datetime.now().isoformat(timespec="seconds"),
+                }
+                raw_sec = str(payload.get("api_key", "")).strip()
+                if raw_sec:
+                    a_sec[aid] = raw_sec
+                agents.insert(0, rec)
+                u["agents"] = agents[:30]
+                self._save_unlocked()
+            elif action == "delete" and payload:
+                tid = str(payload.get("id", "")).strip()
+                u["agents"] = [a for a in agents if a.get("id") != tid]
+                a_sec.pop(tid, None)
+                self._save_unlocked()
+
+            safe_list = [
+                {
+                    **a,
+                    "has_secret": bool(a_sec.get(a["id"])),
+                    "masked_secret": mask_secret(a_sec.get(a["id"], "")),
+                }
+                for a in u.get("agents", [])
+            ]
+            return True, safe_list
+
+    def get_agent_secrets(self, user_id: str) -> Dict[str, str]:
+        with self._lock:
+            u = self.users.get(user_id)
+            return dict((u or {}).get("agent_secrets") or {})
 
     def mark_order_paid(self, order_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:

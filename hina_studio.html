@@ -591,6 +591,7 @@
 
     <button class="pill-new" onclick="startNewChat()">＋ &nbsp;New chat</button>
     <button class="sb-nav" id="navLibrary" onclick="openView('library')">📚 &nbsp;Library</button>
+    <button class="sb-nav" id="navAgents" onclick="openView('agents')">🤖 &nbsp;Agents Hub</button>
 
     <div class="sb-section"><span>H.I.N.A Bots</span></div>
     <button class="sb-nav" onclick="createBotPrompt()">＋ &nbsp;Create a bot</button>
@@ -662,6 +663,7 @@
                 <div class="mode-item" onclick="selectMode('Build','hina-pro')"><span>Build</span><span id="chkBuildHero"></span></div>
                 <div class="mode-item" onclick="selectMode('Expert','hina-pro')"><span>Expert</span><span id="chkExpertHero"></span></div>
                 <div class="mode-item" onclick="selectMode('Heavy','hina-pro')"><span>Heavy</span><span id="chkHeavyHero"></span></div>
+                <div class="mode-item" onclick="selectMode('Agents','hina-agents')"><span>🤖 Agent Team</span><span id="chkAgentsHero"></span></div>
                 <div class="mode-foot">
                   <div><strong>Pro</strong><div style="color:var(--muted);font-size:10px;">Unlock GPU &amp; API quotas</div></div>
                   <button type="button" class="btn-white" style="padding:4px 10px;font-size:11px;" onclick="closeModeMenus();openView('upgrade')">Upgrade</button>
@@ -696,6 +698,7 @@
               <div class="mode-item" onclick="selectMode('Build','hina-pro')"><span>Build</span><span id="chkBuildDock"></span></div>
               <div class="mode-item" onclick="selectMode('Expert','hina-pro')"><span>Expert</span><span id="chkExpertDock"></span></div>
               <div class="mode-item" onclick="selectMode('Heavy','hina-pro')"><span>Heavy</span><span id="chkHeavyDock"></span></div>
+              <div class="mode-item" onclick="selectMode('Agents','hina-agents')"><span>🤖 Agent Team</span><span id="chkAgentsDock"></span></div>
               <div class="mode-foot">
                 <div><strong>Pro</strong><div style="color:var(--muted);font-size:10px;">Unlock GPU &amp; API quotas</div></div>
                 <button type="button" class="btn-white" style="padding:4px 10px;font-size:11px;" onclick="closeModeMenus();openView('upgrade')">Upgrade</button>
@@ -720,6 +723,69 @@
           <button class="btn-dark" onclick="openView('chat')">Back to Chat</button>
         </div>
         <div id="libraryGrid" class="lib-grid"></div>
+      </div>
+    </div>
+
+    <!-- Multi-Agent & External Agents Hub Subview -->
+    <div id="viewAgents" class="subview">
+      <div class="container">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <h2 style="margin:0;">🤖 H.I.N.A Multi-Agent Hub</h2>
+            <div style="font-size:12px;color:var(--muted);">Run Planner → Researcher → Coder → DocBuilder → Reviewer teams, or connect external OpenAI/Webhook agents.</div>
+          </div>
+          <button class="btn-dark" onclick="openView('chat')">Back to Chat</button>
+        </div>
+
+        <div class="panel-card" style="display:grid;gap:10px;">
+          <h3 style="margin:0;">Launch Multi-Agent Mission</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="agMissionGoal" class="field-inp" style="flex:2;min-width:220px;" placeholder="Describe goal (e.g. Research DynamicalStudios on GitHub and build a PDF report)" />
+            <select id="agTargetSel" class="sel-dark" style="min-width:170px;">
+              <option value="">Full Agent Team</option>
+            </select>
+            <button class="btn-white" onclick="launchAgentMission()">🚀 Run Mission</button>
+          </div>
+          <div id="agLiveBox" style="display:none;background:#141416;border:1px solid var(--border);border-radius:12px;padding:12px;">
+            <div id="agLiveHeader" style="font-size:12px;font-weight:600;margin-bottom:8px;"></div>
+            <div id="agLiveSteps" style="display:grid;gap:6px;font-size:12.5px;"></div>
+            <div id="agLiveResult" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:13px;display:none;"></div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h3 style="margin:0 0 8px;">Built-in Specialist Agents <span style="font-size:11.5px;color:var(--muted);font-weight:400;">(invoke directly in chat with <code>@Researcher ...</code> or <code>/agent ...</code>)</span></h3>
+          <div id="agBuiltinGrid" class="apps-grid"></div>
+        </div>
+
+        <div class="panel-card" style="display:grid;gap:10px;">
+          <h3 style="margin:0;">Add Custom or External Agent (OpenAI / Webhook / n8n / LangGraph)</h3>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;">
+            <input id="newAgName" class="field-inp" placeholder="Agent Name (e.g. SalesBot)" />
+            <input id="newAgRole" class="field-inp" placeholder="Role (e.g. Growth Analyst)" />
+            <select id="newAgType" class="sel-dark" onchange="toggleNewAgentFields()">
+              <option value="internal">Internal H.I.N.A Specialist</option>
+              <option value="external_openai">External OpenAI-Compatible Agent</option>
+              <option value="webhook">External Webhook Agent</option>
+            </select>
+          </div>
+          <input id="newAgPrompt" class="field-inp" placeholder="System prompt / instructions for this agent" />
+          <div id="newAgExtWrap" style="display:none;grid-template-columns:2fr 1fr 1fr;gap:8px;">
+            <input id="newAgUrl" class="field-inp" placeholder="https://api.example.com/v1 (or webhook URL)" />
+            <input id="newAgModel" class="field-inp" placeholder="Model ID (optional)" />
+            <input id="newAgKey" type="password" class="field-inp" placeholder="Bearer API Key (optional)" />
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:11.5px;color:var(--muted);">Once added, invoke in chat anytime via <code>@AgentName your task</code></span>
+            <button class="btn-white" onclick="createCustomAgent()">+ Register Agent</button>
+          </div>
+          <div id="agCustomList" style="display:grid;gap:8px;margin-top:4px;"></div>
+        </div>
+
+        <div class="panel-card">
+          <h3 style="margin:0 0 8px;">Recent Agent Runs</h3>
+          <div id="agRunsList" style="font-size:12px;color:var(--muted);display:grid;gap:6px;"></div>
+        </div>
       </div>
     </div>
 
@@ -974,7 +1040,7 @@
       STATE.model = modelId;
       document.getElementById('modeLabelHero').textContent = name;
       document.getElementById('modeLabelDock').textContent = name;
-      ['Auto','Fast','Build','Expert','Heavy'].forEach(m => {
+      ['Auto','Fast','Build','Expert','Heavy','Agents'].forEach(m => {
         const mark = (m === name) ? '✓' : '';
         const h = document.getElementById('chk' + m + 'Hero');
         const d = document.getElementById('chk' + m + 'Dock');
@@ -1191,8 +1257,10 @@
     function openView(name) {
       document.getElementById('viewChat').style.display = (name === 'chat') ? 'flex' : 'none';
       document.getElementById('viewLibrary').classList.toggle('active', name === 'library');
+      document.getElementById('viewAgents').classList.toggle('active', name === 'agents');
       document.getElementById('viewUpgrade').classList.toggle('active', name === 'upgrade');
       if (name === 'library') loadLibrary();
+      if (name === 'agents') loadAgentsHub();
       if (name === 'upgrade') loadUpgradeView();
     }
 
@@ -1283,8 +1351,17 @@
       wrap.className = 'msg-wrap ' + role;
       const b = document.createElement('div');
       b.className = 'msg-bubble';
-      if (role === 'user') b.textContent = text;
-      else b.innerHTML = formatReplyHtml(text);
+      if (role === 'hina' && meta && Array.isArray(meta.agent_steps) && meta.agent_steps.length) {
+        const tl = document.createElement('div');
+        tl.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;padding:8px 10px;border-radius:10px;background:#18181b;border:1px solid var(--border);font-size:11.5px;';
+        tl.innerHTML = `<span style="color:var(--muted);font-weight:600;">🤖 Agents${meta.elapsed_sec ? ` (${meta.elapsed_sec}s)` : ''}:</span> ` +
+          meta.agent_steps.map(s => `<span style="padding:2px 8px;border-radius:999px;background:#232328;color:${s.status==='done'?'#86efac':(s.status==='error'?'#f87171':'#d4d4d8')};">${s.agent} ${s.status==='done'?'✓':(s.status==='error'?'✕':'•')}</span>`).join('');
+        b.appendChild(tl);
+      }
+      const bodySpan = document.createElement('div');
+      if (role === 'user') bodySpan.textContent = text;
+      else bodySpan.innerHTML = formatReplyHtml(text);
+      b.appendChild(bodySpan);
 
       if (meta && Array.isArray(meta.images) && meta.images.length) {
         meta.images.forEach(im => {
@@ -1467,6 +1544,110 @@
           <div style="padding:10px;font-size:12px;color:var(--muted);">${it.prompt || 'Generated artwork'}</div>
         </div>
       `).join('') || '<div style="color:var(--muted);">No generated images yet. Try "Create an image" in Chat!</div>';
+    }
+
+    function toggleNewAgentFields() {
+      const t = document.getElementById('newAgType').value;
+      document.getElementById('newAgExtWrap').style.display = (t === 'internal') ? 'none' : 'grid';
+    }
+    async function loadAgentsHub() {
+      const res = await fetch('/api/agents');
+      const d = await res.json();
+      const builtins = d.builtin || [];
+      const custom = d.custom || [];
+      document.getElementById('agBuiltinGrid').innerHTML = builtins.map(a => `
+        <div class="app-tile">
+          <div><strong>${a.name}</strong> <span class="set-sub">(${a.role})</span><div class="set-sub">${a.desc}</div></div>
+          <button class="btn-dark" onclick="document.getElementById('agTargetSel').value='${a.id}'">Select</button>
+        </div>
+      `).join('');
+      const sel = document.getElementById('agTargetSel');
+      const prev = sel.value;
+      sel.innerHTML = `<option value="">Full Agent Team</option>` +
+        builtins.map(a => `<option value="${a.id}">${a.name} (${a.role})</option>`).join('') +
+        custom.map(a => `<option value="${a.id}">@${a.name} (${a.type})</option>`).join('');
+      if (prev) sel.value = prev;
+
+      document.getElementById('agCustomList').innerHTML = custom.map(a => `
+        <div class="app-tile">
+          <div>
+            <strong>@${a.name}</strong> <span class="set-sub">· ${a.role} · <code>${a.type}</code> ${a.masked_secret ? `· <code>${a.masked_secret}</code>` : ''}</span>
+            <div class="set-sub">${a.endpoint_url || a.system_prompt || 'Custom specialist'}</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn-dark" onclick="document.getElementById('agTargetSel').value='${a.id}'">Use</button>
+            <button class="btn-dark" onclick="deleteCustomAgent('${a.id}')">✕</button>
+          </div>
+        </div>
+      `).join('') || '<div style="font-size:12px;color:var(--muted);">No custom or external agents registered yet.</div>';
+
+      document.getElementById('agRunsList').innerHTML = (d.runs || []).map(r => `
+        <div class="set-row" style="padding:8px 0;">
+          <div><strong>${r.goal.slice(0,70)}</strong><div class="set-sub">${r.status.toUpperCase()} · ${r.elapsed_sec}s · ${r.steps.length} steps · ${r.created_at}</div></div>
+          <code>${r.id}</code>
+        </div>
+      `).join('') || '<div>No missions run yet in this session.</div>';
+    }
+    async function createCustomAgent() {
+      if (!STATE.user) { openAuthModal('signup'); return; }
+      const payload = {
+        name: document.getElementById('newAgName').value.trim(),
+        role: document.getElementById('newAgRole').value.trim(),
+        type: document.getElementById('newAgType').value,
+        system_prompt: document.getElementById('newAgPrompt').value.trim(),
+        endpoint_url: document.getElementById('newAgUrl').value.trim(),
+        model: document.getElementById('newAgModel').value.trim(),
+        api_key: document.getElementById('newAgKey').value.trim(),
+      };
+      const res = await fetch('/api/agents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const d = await res.json();
+      if (!res.ok) { alert(d.error || 'Could not register agent'); return; }
+      ['newAgName','newAgRole','newAgPrompt','newAgUrl','newAgModel','newAgKey'].forEach(id => { document.getElementById(id).value = ''; });
+      loadAgentsHub();
+    }
+    async function deleteCustomAgent(id) {
+      await fetch('/api/agents?id=' + encodeURIComponent(id), { method: 'DELETE' });
+      loadAgentsHub();
+    }
+    function renderLiveMission(run) {
+      document.getElementById('agLiveBox').style.display = 'block';
+      document.getElementById('agLiveHeader').textContent = `Mission ${run.id} — ${run.status.toUpperCase()} (${run.elapsed_sec || 0}s)`;
+      document.getElementById('agLiveSteps').innerHTML = (run.steps || []).map(s => {
+        const icon = s.status === 'done' ? '✅' : (s.status === 'running' ? '⚡' : (s.status === 'error' ? '❌' : '⏳'));
+        return `<div>${icon} <strong>${s.agent}:</strong> ${s.title}${s.summary ? ` <span style="color:var(--muted);">— ${s.summary}</span>` : ''}</div>`;
+      }).join('');
+      const resBox = document.getElementById('agLiveResult');
+      if (run.status === 'completed' || run.status === 'failed') {
+        resBox.style.display = 'block';
+        const docsHtml = (run.docs || []).map(dc => `<div style="margin-top:6px;"><a href="${dc.url}" target="_blank" style="color:#93c5fd;">📄 Download ${dc.filename}</a></div>`).join('');
+        resBox.innerHTML = formatReplyHtml(run.final_reply || '') + docsHtml;
+      } else {
+        resBox.style.display = 'none';
+      }
+    }
+    async function launchAgentMission() {
+      const goal = document.getElementById('agMissionGoal').value.trim();
+      if (!goal) { alert('Enter a goal for the agent team.'); return; }
+      const target = document.getElementById('agTargetSel').value;
+      const res = await fetch('/api/agents/run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ goal, agent_id: target, async: true })
+      });
+      const d = await res.json();
+      if (!res.ok) { alert(d.error || 'Agent launch failed'); return; }
+      renderLiveMission(d.run);
+      const rid = d.run.id;
+      const timer = setInterval(async () => {
+        const sr = await fetch('/api/agents/run?id=' + encodeURIComponent(rid));
+        if (!sr.ok) { clearInterval(timer); return; }
+        const sd = await sr.json();
+        renderLiveMission(sd.run);
+        if (sd.run.status === 'completed' || sd.run.status === 'failed') {
+          clearInterval(timer);
+          await bootstrap();
+          loadAgentsHub();
+        }
+      }, 350);
     }
 
     async function loadUpgradeView() {

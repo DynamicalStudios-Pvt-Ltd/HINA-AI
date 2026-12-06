@@ -626,6 +626,71 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 )
                 self.assertEqual(st_sk, 200)
                 self.assertTrue(sk_res.get("reply"))
+
+                # Multi-Agent Team, Custom/External Agent registration & @agent chat invocation
+                st_agl, ag_list = _http_json(base + "/api/agents", headers=p_hdr)
+                self.assertEqual(st_agl, 200)
+                self.assertGreaterEqual(len(ag_list["builtin"]), 5)
+
+                # Reject localhost SSRF for external agent, allow https endpoint & mask api_key
+                self.assertEqual(
+                    _http_json(
+                        base + "/api/agents",
+                        method="POST",
+                        headers=p_hdr,
+                        body={"name": "BadLocal", "type": "webhook", "endpoint_url": "http://127.0.0.1:8787/hook"},
+                    )[0],
+                    400,
+                )
+                st_ext, ext_res = _http_json(
+                    base + "/api/agents",
+                    method="POST",
+                    headers=p_hdr,
+                    body={
+                        "name": "ExtCoach",
+                        "role": "External Reviewer",
+                        "type": "external_openai",
+                        "endpoint_url": "https://api.example.com/v1",
+                        "api_key": "sk-secret-agent-9999",
+                    },
+                )
+                self.assertEqual(st_ext, 201)
+                self.assertNotIn("sk-secret-agent-9999", json.dumps(ext_res))
+                ext_id = ext_res["agents"][0]["id"]
+
+                # Internal custom agent + synchronous multi-agent PDF mission
+                st_int, int_res = _http_json(
+                    base + "/api/agents",
+                    method="POST",
+                    headers=p_hdr,
+                    body={"name": "CodeHelper", "type": "internal", "system_prompt": "Keep answers brief."},
+                )
+                self.assertEqual(st_int, 201)
+
+                st_run, run_res = _http_json(
+                    base + "/api/agents/run",
+                    method="POST",
+                    headers=p_hdr,
+                    body={"goal": "Prepare a summary PDF report about DynamicalStudios", "async": False},
+                )
+                self.assertEqual(st_run, 200)
+                self.assertEqual(run_res["run"]["status"], "completed")
+                self.assertGreaterEqual(len(run_res["run"]["docs"]), 1)
+                self.assertTrue(all(s["status"] == "done" for s in run_res["run"]["steps"]))
+
+                # Chat /agent and @CodeHelper triggers return agent_steps
+                st_cag, cag = _http_json(
+                    base + "/api/chat",
+                    method="POST",
+                    headers=p_hdr,
+                    body={"prompt": "@CodeHelper explain HINA architecture", "model": "hina-v3"},
+                )
+                self.assertEqual(st_cag, 200)
+                self.assertGreaterEqual(len(cag.get("agent_steps", [])), 3)
+
+                st_del_ag, del_ag = _http_json(base + f"/api/agents?id={ext_id}", method="DELETE", headers=p_hdr)
+                self.assertEqual(st_del_ag, 200)
+                self.assertTrue(all(a["id"] != ext_id for a in del_ag["agents"]))
             finally:
                 srv.shutdown()
                 srv.server_close()

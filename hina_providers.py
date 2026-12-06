@@ -245,15 +245,14 @@ def _http_post_json(url: str, headers: Dict[str, str], payload: Dict[str, Any], 
         raise RuntimeError(f"HTTP {exc.code} from {url}: {err_body or exc.reason}") from exc
 
 
-def call_provider_chat(
+def call_provider_messages(
     model_id: str,
-    prompt: str,
-    history: Optional[List[Dict[str, str]]] = None,
-    system_prompt: str = "",
+    messages: List[Dict[str, str]],
     api_key: str = "",
-    max_tokens: int = 1024,
+    max_tokens: int = 1600,
+    temperature: float = 0.55,
 ) -> Tuple[str, str]:
-    """Call Gemini, Anthropic Claude, OpenAI, xAI Grok, or OpenRouter cleanly."""
+    """Send a full multi-turn `[system, user, assistant, ...]` conversation to Gemini, Claude, OpenAI, Grok, or OpenRouter."""
     entry = get_catalog_entry(model_id)
     if not entry:
         raise ValueError(f"Unknown model id: {model_id}")
@@ -262,38 +261,43 @@ def call_provider_chat(
         meta = PROVIDER_META.get(prov, {})
         raise ValueError(f"Missing {meta.get('label', prov)} API key")
 
-    clean_hist: List[Dict[str, str]] = []
-    for h in (history or [])[-8:]:
-        role = "user" if h.get("role") == "user" else "assistant"
-        txt = str(h.get("text") or h.get("content") or "").strip()
-        if txt:
-            clean_hist.append({"role": role, "content": txt})
+    sys_parts: List[str] = []
+    turns: List[Dict[str, str]] = []
+    for m in messages:
+        role = str(m.get("role", "user")).strip().lower()
+        txt = str(m.get("content") or m.get("text") or "").strip()
+        if not txt:
+            continue
+        if role == "system":
+            sys_parts.append(txt)
+        else:
+            turns.append({"role": ("assistant" if role in ("assistant", "hina", "model") else "user"), "content": txt})
+    system_prompt = "\n\n".join(sys_parts).strip()
 
     if prov == "gemini":
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{entry['id']}:generateContent?key={api_key}"
         contents = [
             {"role": ("user" if m["role"] == "user" else "model"), "parts": [{"text": m["content"]}]}
-            for m in clean_hist
+            for m in turns
         ]
-        contents.append({"role": "user", "parts": [{"text": prompt}]})
         body: Dict[str, Any] = {
-            "contents": contents,
-            "generationConfig": {"temperature": 0.65, "maxOutputTokens": max_tokens},
+            "contents": contents or [{"role": "user", "parts": [{"text": "Hello"}]}],
+            "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
         }
         if system_prompt:
             body["systemInstruction"] = {"parts": [{"text": system_prompt}]}
-        data = _http_post_json(url, {}, body)
+        data = _http_post_json(url, {}, body, timeout=60)
         cands = data.get("candidates") or []
         parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
         reply = "\n".join(str(p.get("text", "")) for p in parts if p.get("text")).strip()
         return f"gemini:{entry['id']}", (reply or "No response text returned from Gemini API.")
 
     if prov == "anthropic":
-        msgs = list(clean_hist) + [{"role": "user", "content": prompt}]
         body = {
             "model": entry["id"],
             "max_tokens": max_tokens,
-            "messages": msgs,
+            "temperature": temperature,
+            "messages": turns or [{"role": "user", "content": "Hello"}],
         }
         if system_prompt:
             body["system"] = system_prompt
@@ -301,6 +305,7 @@ def call_provider_chat(
             "https://api.anthropic.com/v1/messages",
             {"x-api-key": api_key, "anthropic-version": "2023-06-01"},
             body,
+            timeout=60,
         )
         blocks = data.get("content") or []
         reply = "\n".join(str(b.get("text", "")) for b in blocks if b.get("type") == "text").strip()
@@ -314,15 +319,36 @@ def call_provider_chat(
     url = endpoint_map.get(prov)
     if not url:
         raise ValueError(f"Unsupported cloud provider: {prov}")
-    msgs = []
+    msgs: List[Dict[str, str]] = []
     if system_prompt:
         msgs.append({"role": "system", "content": system_prompt})
-    msgs.extend(clean_hist)
-    msgs.append({"role": "user", "content": prompt})
+    msgs.extend(turns or [{"role": "user", "content": "Hello"}])
     data = _http_post_json(
         url,
         {"Authorization": f"Bearer {api_key}"},
-        {"model": entry["id"], "messages": msgs, "temperature": 0.65, "max_tokens": max_tokens},
+        {"model": entry["id"], "messages": msgs, "temperature": temperature, "max_tokens": max_tokens},
+        timeout=60,
     )
     reply = ((data.get("choices") or [{}])[0].get("message") or {}).get("content", "").strip()
     return f"{prov}:{entry['id']}", (reply or f"No response text returned from {prov}.")
+
+
+def call_provider_chat(
+    model_id: str,
+    prompt: str,
+    history: Optional[List[Dict[str, str]]] = None,
+    system_prompt: str = "",
+    api_key: str = "",
+    max_tokens: int = 1024,
+) -> Tuple[str, str]:
+    """Call Gemini, Anthropic Claude, OpenAI, xAI Grok, or OpenRouter cleanly."""
+    msgs: List[Dict[str, str]] = []
+    if system_prompt:
+        msgs.append({"role": "system", "content": system_prompt})
+    for h in (history or [])[-8:]:
+        role = "user" if h.get("role") == "user" else "assistant"
+        txt = str(h.get("text") or h.get("content") or "").strip()
+        if txt:
+            msgs.append({"role": role, "content": txt})
+    msgs.append({"role": "user", "content": prompt})
+    return call_provider_messages(model_id=model_id, messages=msgs, api_key=api_key, max_tokens=max_tokens, temperature=0.65)

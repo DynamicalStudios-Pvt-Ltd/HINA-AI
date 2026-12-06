@@ -31,6 +31,7 @@ from urllib.parse import parse_qs, urlparse
 
 from hina_agents import BUILTIN_AGENTS, HinaAgentOrchestrator
 from hina_auth import DEFAULT_USERS_PATH, HinaAccountManager, default_user_settings
+from hina_browser import HinaBrowserController
 from hina_docs import DOCS_DIR, create_document, read_document
 from hina_jarvis import (
     HinaJarvis,
@@ -44,9 +45,11 @@ from hina_jarvis import (
     remote_llm_configured,
 )
 from hina_keys import DEFAULT_KEYS_PATH, HinaKeyManager, PLAN_PRESETS
+from hina_mcp import DEFAULT_MCP_PATH, HinaMcpRegistry
 from hina_plugins import resolve_personal_skill_prompt, run_plugin_action
 from hina_policy import HinaPolicyEngine
 from hina_providers import PROVIDER_META, list_models_for_client
+from hina_scheduler import DEFAULT_CRON_PATH, HinaCronScheduler
 from hina_tts import is_neural_tts_ready, synthesize_anime_wav, warm_neural_tts
 
 try:
@@ -87,6 +90,9 @@ class HinaServerContext:
         self.tenants = tenants or HinaTenantHub(policy=self.policy)
         self.accounts = accounts or HinaAccountManager(DEFAULT_USERS_PATH)
         self.agents = HinaAgentOrchestrator()
+        self.mcp_registry = HinaMcpRegistry(DEFAULT_MCP_PATH, allow_stdio=False, allow_local_urls=False)
+        self.browser_ctrl = HinaBrowserController(allow_local_urls=False)
+        self.scheduler = HinaCronScheduler(DEFAULT_CRON_PATH, runner_fn=self._run_cron_job, start_daemon=False)
         env_sec = os.environ.get("HINA_ADMIN_SECRET", "").strip()
         self.admin_secret = admin_secret if admin_secret is not None else env_sec
         self.bind_host = bind_host
@@ -104,6 +110,25 @@ class HinaServerContext:
         self.guest_daily_limit = int(os.environ.get("HINA_GUEST_DAILY_LIMIT", "25") or "25")
         self._oauth_states: Dict[str, float] = {}
         self.studio_html = self._load_studio_html()
+
+    def _run_cron_job(self, job: Dict[str, Any]) -> str:
+        owner_id = str(job.get("owner_id") or "local")
+        runner = self.jarvis
+        u = None
+        if owner_id != "local":
+            u = self.accounts.get_user_by_id(owner_id) if hasattr(self.accounts, "get_user_by_id") else self.accounts.users.get(owner_id)
+            if u and u.get("tenant_id"):
+                runner = self.tenants.get_tenant(u["tenant_id"])
+        res = runner.handle(
+            str(job.get("prompt", "")),
+            speak=False,
+            allow_shell=False,
+            user_record=u,
+            mcp_registry=self.mcp_registry,
+            scheduler=self.scheduler,
+            browser_ctrl=self.browser_ctrl,
+        )
+        return str(res.get("reply", ""))
 
     def check_auth_rate(self, client_ip: str, limit: int = 25, window_sec: float = 300.0) -> bool:
         now_t = time.time()
@@ -412,6 +437,40 @@ def make_handler(ctx: HinaServerContext):
                     self.end_headers()
                     self.wfile.write(fav_bytes)
                     return
+
+            if path == "/manifest.webmanifest":
+                manifest = json.dumps({
+                    "name": "H.I.N.A AI Studio",
+                    "short_name": "H.I.N.A AI",
+                    "description": "Self-hosted & cloud AI coding, 3D companion, voice, and agent automation studio by DynamicalStudios Pvt Ltd.",
+                    "start_url": "/",
+                    "display": "standalone",
+                    "background_color": "#0e0e10",
+                    "theme_color": "#0e0e10",
+                    "icons": [{"src": "/assets/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/manifest+json; charset=utf-8")
+                self.send_header("Content-Length", str(len(manifest)))
+                self.end_headers()
+                self.wfile.write(manifest)
+                return
+
+            if path == "/sw.js":
+                sw_js = (
+                    "self.addEventListener('install', () => self.skipWaiting());\n"
+                    "self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));\n"
+                    "self.addEventListener('fetch', (e) => {\n"
+                    "  if (e.request.method !== 'GET' || e.request.url.includes('/api/')) return;\n"
+                    "  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));\n"
+                    "});\n"
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(sw_js)))
+                self.end_headers()
+                self.wfile.write(sw_js)
+                return
 
             if path in ("/terms", "/privacy", "/cookies"):
                 nav_links = (
@@ -755,6 +814,23 @@ def make_handler(ctx: HinaServerContext):
                     self._send_json(401, {"error": "Sign in required"})
                     return
                 self._send_json(200, {"orders": ctx.accounts.list_orders(u["id"])})
+                return
+
+            if path == "/api/cron":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                owner_id = u["id"] if u else "local"
+                self._send_json(200, {"jobs": ctx.scheduler.list_jobs(owner_id=owner_id)})
+                return
+
+            if path == "/api/mcp":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                self._send_json(200, {"servers": ctx.mcp_registry.list_public_servers()})
                 return
 
             if path == "/api/admin/overview":
@@ -1396,6 +1472,9 @@ def make_handler(ctx: HinaServerContext):
                     provider_key=prov_key,
                     provider_keys_map=pkm,
                     isolate_history=(u is None or is_private),
+                    mcp_registry=ctx.mcp_registry,
+                    scheduler=ctx.scheduler,
+                    browser_ctrl=ctx.browser_ctrl,
                 )
                 res["private"] = is_private
                 if u and bound_key_id:
@@ -1847,11 +1926,78 @@ def make_handler(ctx: HinaServerContext):
                 })
                 return
 
+            if path == "/api/cron":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                owner_id = u["id"] if u else "local"
+                act = str(body.get("action", "add")).strip().lower()
+                if act == "toggle":
+                    ok, rec = ctx.scheduler.toggle_job(str(body.get("id", "")), owner_id=owner_id)
+                    self._send_json(200 if ok else 404, {"job": rec, "jobs": ctx.scheduler.list_jobs(owner_id=owner_id)})
+                    return
+                ok, rec = ctx.scheduler.add_job(
+                    name=str(body.get("name", "")),
+                    schedule=str(body.get("schedule", "every 30m")),
+                    prompt=str(body.get("prompt", "")),
+                    owner_id=owner_id,
+                )
+                self._send_json(201 if ok else 400, {"job": rec if ok else None, "error": None if ok else rec.get("error"), "jobs": ctx.scheduler.list_jobs(owner_id=owner_id)})
+                return
+
+            if path == "/api/mcp":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                act = str(body.get("action", "add")).strip().lower()
+                if act == "refresh":
+                    sid = str(body.get("id", "")).strip()
+                    ok_d, msg_d = ctx.mcp_registry.discover_tools(sid)
+                    self._send_json(200 if ok_d else 400, {"ok": ok_d, "detail": msg_d, "servers": ctx.mcp_registry.list_public_servers()})
+                    return
+                tr = str(body.get("transport", "http")).strip().lower()
+                if tr == "stdio" and not self._is_local_admin_allowed():
+                    self._send_json(403, {"error": "Local stdio MCP commands require Desktop App or admin privileges. Use an https:// MCP server URL on the web."})
+                    return
+                ok_s, info = ctx.mcp_registry.add_server(
+                    name=str(body.get("name", "")),
+                    transport=tr,
+                    url=str(body.get("url", "")),
+                    command=str(body.get("command", "")),
+                    args=body.get("args") if isinstance(body.get("args"), list) else [],
+                    headers=body.get("headers") if isinstance(body.get("headers"), dict) else None,
+                )
+                self._send_json(201 if ok_s else 400, {**info, "servers": ctx.mcp_registry.list_public_servers()})
+                return
+
             self._send_json(404, {"error": f"Unknown POST endpoint: {path}"})
 
         def do_DELETE(self) -> None:
             parsed = urlparse(self.path)
             qs = parse_qs(parsed.query)
+            if parsed.path == "/api/cron":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                owner_id = u["id"] if u else "local"
+                jid = (qs.get("id") or [""])[0]
+                ok = ctx.scheduler.delete_job(jid, owner_id=owner_id)
+                self._send_json(200 if ok else 404, {"deleted": ok, "jobs": ctx.scheduler.list_jobs(owner_id=owner_id)})
+                return
+
+            if parsed.path == "/api/mcp":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                sid = (qs.get("id") or [""])[0]
+                ok = ctx.mcp_registry.remove_server(sid)
+                self._send_json(200 if ok else 404, {"deleted": ok, "servers": ctx.mcp_registry.list_public_servers()})
+                return
+
             if parsed.path == "/api/auth/account":
                 u = self._current_user()
                 if not u:
@@ -1962,7 +2108,8 @@ def main() -> None:
     pro_on = PRO_LLM_READY and os.environ.get("HINA_PRO_ENGINE", "") != "0"
     jarvis = HinaJarvis(enable_voice=False, safe_mode=not args.allow_shell, start_daemon=args.allow_shell, policy=pol, enable_pro=pro_on)
     tenants = HinaTenantHub(policy=pol, enable_pro=pro_on)
-    srv, _ = create_server(host=args.host, port=args.port, jarvis=jarvis, keys=keys, tenants=tenants, policy=pol, admin_secret=admin_sec)
+    srv, ctx_srv = create_server(host=args.host, port=args.port, jarvis=jarvis, keys=keys, tenants=tenants, policy=pol, admin_secret=admin_sec)
+    ctx_srv.scheduler.start()
     threading.Thread(target=warm_neural_tts, daemon=True, name="HinaTTSWarm").start()
     print(f"H.I.N.A AI Studio running at http://{args.host}:{args.port}/ (OpenAI endpoint: http://{args.host}:{args.port}/v1/chat/completions)")
     try:
@@ -1970,6 +2117,8 @@ def main() -> None:
     except KeyboardInterrupt:
         print("\nShutting down H.I.N.A AI Server...")
     finally:
+        ctx_srv.scheduler.stop()
+        ctx_srv.browser_ctrl.close()
         srv.server_close()
 
 

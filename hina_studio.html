@@ -10,6 +10,8 @@
   <meta property="og:description" content="Chat, code on local GPU, generate images, and build custom AI bots with isolated user accounts and commercial API keys." />
   <meta property="og:image" content="/assets/favicon.svg" />
   <meta name="twitter:card" content="summary" />
+  <meta name="theme-color" content="#0e0e10" />
+  <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
   <script type="importmap">
     {
@@ -2564,6 +2566,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
           <div style="font-size:12px;color:var(--muted);">App</div>
           <div class="set-group">
             <div class="set-row"><div>Language</div><select class="sel-dark" onchange="saveSettingPatch({account:{language:this.value}})"><option ${st.account?.language==='English'?'selected':''}>English</option><option ${st.account?.language==='Hindi'?'selected':''}>Hindi</option></select></div>
+            <div class="set-row"><div><strong>Install H.I.N.A Desktop / Mobile App (PWA)</strong><div class="set-sub">Install H.I.N.A Studio as a native app window in Chrome or Edge</div></div><button class="btn-white" onclick="installHinaPwa()">Install App</button></div>
           </div>
           <div style="font-size:12px;color:var(--muted);">Plan</div>
           <div class="set-group">
@@ -2695,7 +2698,17 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
                 </div>
               </div>`;
             }).join('')}
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-top:8px;">MCP Servers (Model Context Protocol Bridge)</div>
+          <div class="panel-card" style="display:grid;gap:8px;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <input id="mcpNameInp" class="field-inp" style="flex:1;min-width:120px;" placeholder="Server name (e.g. docs-mcp)" />
+              <input id="mcpUrlInp" class="field-inp" style="flex:2;min-width:200px;" placeholder="https://your-mcp-endpoint/rpc" />
+              <button class="btn-white" onclick="addMcpServerFromUi()">+ Connect MCP</button>
+            </div>
+            <div id="mcpServerList" style="display:grid;gap:6px;"><span class="set-sub">Loading MCP servers...</span></div>
           </div>`;
+        loadMcpServersPanel();
       } else if (tab === 'skills') {
         const allSk = st.skills || [];
         body.innerHTML = `
@@ -2735,7 +2748,17 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
                 <button class="btn-white" style="padding:5px 10px;" onclick="closeSettings();quickPrompt('${a.prompt.replace(/'/g,"\\'")}')">Run</button>
               </div>
             </div>`).join('')}
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-top:8px;">Scheduled Background Cron Tasks</div>
+          <div class="panel-card" style="display:grid;gap:8px;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <input id="cronSpecInp" class="field-inp" style="flex:1;min-width:140px;" placeholder="every 30m, daily 09:00, */15 * * * *" />
+              <input id="cronPromptInp" class="field-inp" style="flex:2;min-width:200px;" placeholder="Prompt to run on schedule (e.g. Summarize latest AI news)" />
+              <button class="btn-white" onclick="addCronJobFromUi()">+ Schedule</button>
+            </div>
+            <div id="cronJobsList" style="display:grid;gap:6px;"><span class="set-sub">Loading scheduled cron jobs...</span></div>
           </div>`;
+        loadCronJobsPanel();
       } else if (tab === 'data') {
         const dc = st.data_controls || {};
         body.innerHTML = `
@@ -2935,6 +2958,101 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       au[idx] = { ...au[idx], enabled: !au[idx].enabled };
       await saveSettingPatch({ automations: au });
       switchSettingsTab('automations');
+    }
+
+    let _deferredPwaPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); _deferredPwaPrompt = e; });
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+    async function installHinaPwa() {
+      if (_deferredPwaPrompt) {
+        _deferredPwaPrompt.prompt();
+        await _deferredPwaPrompt.userChoice;
+        _deferredPwaPrompt = null;
+        return;
+      }
+      alert('In Chrome or Edge: open the browser menu (⋮ or …) -> Apps -> Install H.I.N.A AI Studio, or launch Launch_HINA_Desktop.bat for the full Desktop Workspace App.');
+    }
+    async function loadMcpServersPanel() {
+      const box = document.getElementById('mcpServerList');
+      if (!box) return;
+      if (!STATE.user) { box.innerHTML = '<span class="set-sub">Sign in to connect custom MCP servers.</span>'; return; }
+      const res = await fetch('/api/mcp');
+      const d = await res.json();
+      const rows = d.servers || [];
+      box.innerHTML = rows.map(s => `
+        <div class="set-row" style="padding:6px 0;">
+          <div><strong>${s.name}</strong> <code>${s.transport}</code> <span class="set-sub">· ${s.status || ''}</span>
+            <div class="set-sub">${(s.tools || []).map(t => t.name).join(', ') || s.url || s.command || ''}</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn-dark" onclick="refreshMcpServer('${s.id}')">↻</button>
+            <button class="btn-dark" onclick="removeMcpServer('${s.id}')">✕</button>
+          </div>
+        </div>
+      `).join('') || '<span class="set-sub">No MCP servers connected yet.</span>';
+    }
+    async function addMcpServerFromUi() {
+      if (!STATE.user) { openAuthModal('signup'); return; }
+      const name = (document.getElementById('mcpNameInp')?.value || '').trim();
+      const url = (document.getElementById('mcpUrlInp')?.value || '').trim();
+      if (!name || !url) { alert('Enter both an MCP server name and https:// endpoint URL.'); return; }
+      const res = await fetch('/api/mcp', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, transport: 'http', url })
+      });
+      const d = await res.json();
+      if (!res.ok) { alert(d.error || 'Could not connect MCP server'); return; }
+      loadMcpServersPanel();
+    }
+    async function refreshMcpServer(id) {
+      await fetch('/api/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'refresh', id }) });
+      loadMcpServersPanel();
+    }
+    async function removeMcpServer(id) {
+      await fetch('/api/mcp?id=' + encodeURIComponent(id), { method: 'DELETE' });
+      loadMcpServersPanel();
+    }
+    async function loadCronJobsPanel() {
+      const box = document.getElementById('cronJobsList');
+      if (!box) return;
+      if (!STATE.user) { box.innerHTML = '<span class="set-sub">Sign in to create persistent scheduled automations.</span>'; return; }
+      const res = await fetch('/api/cron');
+      const d = await res.json();
+      const jobs = d.jobs || [];
+      box.innerHTML = jobs.map(j => `
+        <div class="set-row" style="padding:6px 0;">
+          <div><strong>${j.name}</strong> <code>${j.schedule}</code> <span class="set-sub">· ${j.run_count || 0} runs${j.last_run ? ' · last ' + j.last_run : ''}</span>
+            <div class="set-sub">${j.last_reply ? String(j.last_reply).slice(0, 90) : j.prompt}</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn-dark" onclick="toggleCronJob('${j.id}')">${j.enabled ? 'Pause' : 'Resume'}</button>
+            <button class="btn-dark" onclick="deleteCronJob('${j.id}')">✕</button>
+          </div>
+        </div>
+      `).join('') || '<span class="set-sub">No background cron schedules yet. Try "every 30m" or "daily 09:00".</span>';
+    }
+    async function addCronJobFromUi() {
+      if (!STATE.user) { openAuthModal('signup'); return; }
+      const schedule = (document.getElementById('cronSpecInp')?.value || '').trim();
+      const prompt = (document.getElementById('cronPromptInp')?.value || '').trim();
+      if (!schedule || !prompt) { alert('Enter both a schedule (e.g. every 30m) and an automation prompt.'); return; }
+      const res = await fetch('/api/cron', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: prompt.slice(0, 36), schedule, prompt })
+      });
+      const d = await res.json();
+      if (!res.ok) { alert(d.error || 'Could not schedule job'); return; }
+      loadCronJobsPanel();
+    }
+    async function toggleCronJob(id) {
+      await fetch('/api/cron', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'toggle', id }) });
+      loadCronJobsPanel();
+    }
+    async function deleteCronJob(id) {
+      await fetch('/api/cron?id=' + encodeURIComponent(id), { method: 'DELETE' });
+      loadCronJobsPanel();
     }
 
     async function loadStorageSummary() {

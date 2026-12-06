@@ -425,6 +425,7 @@ class HinaProEngine:
         allow_pc_control: bool = False,
         workspace_root: Optional[str] = None,
         needs_tools: bool = True,
+        mcp_summary: str = "",
     ) -> str:
         rules_block = "\n".join(f"- {r}" for r in (company_rules + evolved_rules)[-12:]) or "- Be direct, accurate, and practical."
         addr = preferences.get("address_user_as", "there")
@@ -457,8 +458,12 @@ class HinaProEngine:
             tools_list.extend([
                 'web_search(query): Fetch live factual summary from the web.',
                 'fetch_url(url): Read readable text from any public https:// webpage.',
+                'browser_action(action, url="", selector="", text="", press_enter=False, script=""): Interactive headless Chrome/Edge browser — actions: "goto", "click", "type", "extract", "screenshot", "close"' + (', "eval_js".' if allow_pc_control else '.'),
             ])
         tools_list.append('plugin_action(plugin, query): Call a connected plugin ("github", "wiki", "weather", "notion", "webhook").')
+        tools_list.append('cron_schedule(action, name="", schedule="", prompt="", job_id=""): Manage scheduled background tasks — actions: "add", "list", "toggle", "delete". Schedule format: "*/15 * * * *", "every 30m", "daily 09:00", or "in 5m".')
+        if mcp_summary:
+            tools_list.append(f'mcp_call(server, tool, args={{}}): Call a connected MCP server tool.\n    Connected MCP tools:\n{mcp_summary}')
         if allow_shell:
             tools_list.extend([
                 'list_dir(path="."): List files and folders inside the workspace.',
@@ -471,7 +476,7 @@ class HinaProEngine:
             ])
         if allow_shell and allow_pc_control:
             tools_list.extend([
-                'launch_app(target): Launch a Windows app (notepad, calc, paint, explorer, cmd, powershell, taskmgr, code) or https:// URL.',
+                'launch_app(target, path=""): Launch a Windows app (code/vscode, notepad, calc, paint, explorer, cmd, powershell, taskmgr, chrome, edge, terminal) or http(s):// URL.',
                 'desktop_gui(action, ...): Inspect or control GUI via PyAutoGUI — actions: "screen_info", "screenshot", "move" (x,y), "click" (x,y), "double_click" (x,y), "type_text" (text), "hotkey" (keys), "scroll" (clicks).',
             ])
         tools_doc = "\n".join(f"  * {t}" for t in tools_list)
@@ -522,6 +527,10 @@ class HinaProEngine:
         workspace_root: Optional[str] = None,
         allow_pc_control: bool = False,
         plugin_secrets: Optional[Dict[str, str]] = None,
+        mcp_registry: Optional[Any] = None,
+        scheduler: Optional[Any] = None,
+        browser_ctrl: Optional[Any] = None,
+        owner_id: str = "local",
     ) -> Tuple[str, Optional[Dict[str, Any]]]:
         t = tool_name.strip().lower()
         if t == "generate_image":
@@ -601,6 +610,53 @@ class HinaProEngine:
                 return "Live web search is disabled by company policy.", None
             res = web_lookup_fn(str(args.get("query", "")))
             return res or "No instant web result found.", None
+
+        if t == "browser_action":
+            if not allow_web and not allow_pc_control:
+                return "Browser tool is disabled by policy.", None
+            if browser_ctrl is None:
+                from hina_browser import HinaBrowserController
+                browser_ctrl = HinaBrowserController(generated_dir=self.generated_dir, allow_local_urls=bool(allow_shell and allow_pc_control))
+            return browser_ctrl.run_action(
+                action=str(args.get("action", "goto")),
+                url=str(args.get("url", "")),
+                selector=str(args.get("selector", "")),
+                text=str(args.get("text", "")),
+                script=str(args.get("script", "")),
+                press_enter=bool(args.get("press_enter", False)),
+                allow_eval=bool(allow_shell and allow_pc_control),
+            )
+
+        if t == "mcp_call":
+            if mcp_registry is None:
+                from hina_mcp import HinaMcpRegistry
+                mcp_registry = HinaMcpRegistry(allow_stdio=bool(allow_shell and allow_pc_control), allow_local_urls=bool(allow_shell and allow_pc_control))
+            return mcp_registry.call_tool(
+                server_id=str(args.get("server", "")).strip().lower(),
+                tool_name=str(args.get("tool", "")).strip(),
+                arguments=args.get("args") if isinstance(args.get("args"), dict) else {},
+            ), None
+
+        if t == "cron_schedule":
+            if scheduler is None:
+                from hina_scheduler import HinaCronScheduler
+                scheduler = HinaCronScheduler()
+            act = str(args.get("action", "list")).strip().lower()
+            if act == "add":
+                ok, rec = scheduler.add_job(
+                    name=str(args.get("name", "")),
+                    schedule=str(args.get("schedule", "")),
+                    prompt=str(args.get("prompt", "")),
+                    owner_id=owner_id,
+                )
+                return json.dumps(rec, ensure_ascii=False), None
+            if act == "toggle":
+                ok, rec = scheduler.toggle_job(str(args.get("job_id", "")), owner_id=owner_id)
+                return (json.dumps(rec, ensure_ascii=False) if ok else "Job not found"), None
+            if act == "delete":
+                ok = scheduler.delete_job(str(args.get("job_id", "")), owner_id=owner_id)
+                return ("Deleted cron job." if ok else "Job not found."), None
+            return json.dumps(scheduler.list_jobs(owner_id=owner_id), ensure_ascii=False)[:3000], None
 
         if not allow_shell:
             return f"Tool '{t}' requires local Workspace permission (disabled in remote Safe Mode).", None
@@ -734,6 +790,10 @@ class HinaProEngine:
         if t == "launch_app":
             target_app = str(args.get("target", args.get("app", ""))).strip()
             low_app = target_app.lower()
+            app_path = str(args.get("path", "")).strip()
+            code_bin = shutil.which("code") or shutil.which("code.cmd") or "code"
+            edge_bin = shutil.which("msedge") or r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+            chrome_bin = shutil.which("chrome") or r"C:\Program Files\Google\Chrome\Application\chrome.exe"
             app_map = {
                 "notepad": ["notepad.exe"],
                 "calc": ["calc.exe"],
@@ -742,13 +802,27 @@ class HinaProEngine:
                 "explorer": ["explorer.exe"],
                 "cmd": ["cmd.exe"],
                 "powershell": ["powershell.exe"],
+                "terminal": [shutil.which("wt") or "powershell.exe"],
+                "wt": [shutil.which("wt") or "powershell.exe"],
                 "taskmgr": ["taskmgr.exe"],
                 "task manager": ["taskmgr.exe"],
-                "code": ["code"],
+                "edge": [edge_bin],
+                "msedge": [edge_bin],
+                "chrome": [chrome_bin],
+                "code": [code_bin],
+                "vscode": [code_bin],
+                "vs code": [code_bin],
             }
             if low_app in app_map:
-                subprocess.Popen(app_map[low_app])
-                return f"Launched application: {target_app}", None
+                cmd_args = list(app_map[low_app])
+                if low_app in ("code", "vscode", "vs code", "explorer"):
+                    open_target = app_path or workspace_root or ""
+                    if open_target:
+                        resolved_target, err = self._resolve_workspace_path(open_target, workspace_root)
+                        if resolved_target and not err:
+                            cmd_args.append(resolved_target)
+                subprocess.Popen(cmd_args)
+                return f"Launched application: {' '.join(cmd_args)}", None
             if target_app.startswith(("http://", "https://")):
                 os.startfile(target_app)  # type: ignore[attr-defined]
                 return f"Opened URL: {target_app}", None
@@ -844,6 +918,12 @@ class HinaProEngine:
         max_steps: int = 10,
         progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None,
         plugin_secrets: Optional[Dict[str, str]] = None,
+        llm_generate_fn: Optional[Callable[[List[Dict[str, str]], float, int], Tuple[str, int]]] = None,
+        backend_label: Optional[str] = None,
+        mcp_registry: Optional[Any] = None,
+        scheduler: Optional[Any] = None,
+        browser_ctrl: Optional[Any] = None,
+        owner_id: str = "local",
     ) -> Dict[str, Any]:
         """Handle complex coding, image generation, and multi-step workspace/PC tasks."""
         images: List[Dict[str, Any]] = []
@@ -867,7 +947,8 @@ class HinaProEngine:
                 "tokens_generated": 0,
             }
 
-        needs_tools = self._is_work_or_tool_prompt(prompt)
+        needs_tools = self._is_work_or_tool_prompt(prompt) or bool(llm_generate_fn and (allow_shell or allow_pc_control or workspace_root))
+        mcp_desc = mcp_registry.describe_for_prompt() if mcp_registry is not None else ""
         sys_msg = self._build_system_prompt(
             company_name=company_name,
             assistant_name=assistant_name,
@@ -880,6 +961,7 @@ class HinaProEngine:
             allow_pc_control=allow_pc_control,
             workspace_root=workspace_root,
             needs_tools=needs_tools,
+            mcp_summary=mcp_desc,
         )
         msgs: List[Dict[str, str]] = [{"role": "system", "content": sys_msg}]
         recent_assistant: List[str] = []
@@ -931,16 +1013,19 @@ class HinaProEngine:
         chat_temp = 0.25 if needs_tools else 0.78
         gen_max = max_new_tokens if needs_tools else min(130, max_new_tokens)
         for step_idx in range(1, n_steps_limit + 1):
-            reply_txt, n_toks = self._chat_generate(
-                msgs,
-                max_new_tokens=gen_max,
-                temperature=chat_temp,
-                repetition_penalty=1.18 if not needs_tools else 1.1,
-                no_repeat_ngram_size=3 if not needs_tools else 0,
-                top_k=45 if not needs_tools else 0,
-            )
+            if llm_generate_fn is not None:
+                reply_txt, n_toks = llm_generate_fn(msgs, chat_temp, gen_max)
+            else:
+                reply_txt, n_toks = self._chat_generate(
+                    msgs,
+                    max_new_tokens=gen_max,
+                    temperature=chat_temp,
+                    repetition_penalty=1.18 if not needs_tools else 1.1,
+                    no_repeat_ngram_size=3 if not needs_tools else 0,
+                    top_k=45 if not needs_tools else 0,
+                )
             total_gen_tokens += n_toks
-            if not needs_tools and _is_too_similar(reply_txt, recent_assistant):
+            if llm_generate_fn is None and not needs_tools and _is_too_similar(reply_txt, recent_assistant):
                 avoid_sample = "; ".join(r[:60] for r in recent_assistant[-3:])
                 retry_msgs = [msgs[0], {"role": "user", "content": f"{prompt}\n(Important: Do NOT repeat these earlier replies: {avoid_sample}. Say something genuinely new and natural.)"}]
                 reply_txt, n_toks2 = self._chat_generate(
@@ -968,6 +1053,10 @@ class HinaProEngine:
                 workspace_root=workspace_root,
                 allow_pc_control=allow_pc_control,
                 plugin_secrets=plugin_secrets,
+                mcp_registry=mcp_registry,
+                scheduler=scheduler,
+                browser_ctrl=browser_ctrl,
+                owner_id=owner_id,
             )
             if extra_info is not None:
                 if extra_info.get("_kind") == "doc":
@@ -988,7 +1077,7 @@ class HinaProEngine:
             final_reply = final_reply or "Task steps completed."
 
         return {
-            "backend": f"hina_pro_coder:{self.coder_model_id} ({self._llm_quant})",
+            "backend": backend_label or f"hina_pro_coder:{self.coder_model_id} ({self._llm_quant})",
             "reply": final_reply,
             "images": images,
             "docs": docs,

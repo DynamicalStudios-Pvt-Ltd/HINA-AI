@@ -15,7 +15,9 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -23,8 +25,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
+from hina_browser import HinaBrowserController
 from hina_jarvis import HinaJarvis, PRO_IMAGE_READY, PRO_LLM_READY, get_shared_pro_engine
+from hina_mcp import DEFAULT_MCP_PATH, HinaMcpRegistry
 from hina_policy import HinaPolicyEngine
+from hina_providers import PROVIDER_META, list_models_for_client, mask_secret
+from hina_scheduler import DEFAULT_CRON_PATH, HinaCronScheduler
 
 try:
     from hina_pro_engine import GENERATED_DIR
@@ -39,8 +45,9 @@ except Exception:  # pragma: no cover
     WEBVIEW_AVAILABLE = False
 
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 DESKTOP_HTML_PATH = os.path.join(BASE_DIR, "hina_desktop.html")
+DESKTOP_KEYS_PATH = os.path.join(os.environ.get("HINA_DATA_DIR", "").strip() or os.path.dirname(os.path.abspath(__file__)), "hina_desktop_keys.json")
 
 
 class HinaDesktopContext:
@@ -66,6 +73,49 @@ class HinaDesktopContext:
         )
         self._lock = threading.Lock()
         self.jobs: Dict[str, Dict[str, Any]] = {}
+        self.mcp_registry = HinaMcpRegistry(DEFAULT_MCP_PATH, allow_stdio=True, allow_local_urls=True)
+        self.browser_ctrl = HinaBrowserController(generated_dir=GENERATED_DIR, allow_local_urls=True)
+        self.scheduler = HinaCronScheduler(DEFAULT_CRON_PATH, runner_fn=self._run_cron_job, start_daemon=False)
+
+    def _run_cron_job(self, job: Dict[str, Any]) -> str:
+        res = self.jarvis.handle(
+            prompt=str(job.get("prompt", "")),
+            speak=False,
+            allow_shell=True,
+            requested_model="hina-pro",
+            workspace_root=self.workspace_root,
+            allow_pc_control=True,
+            provider_keys_map=self.load_keys(),
+            mcp_registry=self.mcp_registry,
+            scheduler=self.scheduler,
+            browser_ctrl=self.browser_ctrl,
+        )
+        return str(res.get("reply", ""))
+
+    def load_keys(self) -> Dict[str, str]:
+        if not os.path.isfile(DESKTOP_KEYS_PATH):
+            return {}
+        try:
+            with open(DESKTOP_KEYS_PATH, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            return {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+        except Exception:
+            return {}
+
+    def save_keys(self, patch: Dict[str, str]) -> Dict[str, str]:
+        cur = self.load_keys()
+        for k, v in patch.items():
+            kl = str(k).strip().lower()
+            if kl in PROVIDER_META:
+                val = str(v or "").strip()
+                if val:
+                    cur[kl] = val
+                else:
+                    cur.pop(kl, None)
+        os.makedirs(os.path.dirname(os.path.abspath(DESKTOP_KEYS_PATH)), exist_ok=True)
+        with open(DESKTOP_KEYS_PATH, "w", encoding="utf-8") as f:
+            json.dump(cur, f, indent=2)
+        return cur
 
     def list_workspace_files(self, max_items: int = 120) -> List[Dict[str, str]]:
         out: List[Dict[str, str]] = []
@@ -144,6 +194,10 @@ class HinaDesktopContext:
                     workspace_root=self.workspace_root,
                     allow_pc_control=bool(allow_shell and allow_pc_control),
                     progress_cb=on_step,
+                    provider_keys_map=self.load_keys(),
+                    mcp_registry=self.mcp_registry,
+                    scheduler=self.scheduler,
+                    browser_ctrl=self.browser_ctrl,
                 )
                 with self._lock:
                     job_rec["result"] = res
@@ -236,6 +290,7 @@ def make_desktop_handler(ctx: HinaDesktopContext):
 
             if path == "/desktop/state":
                 pro = get_shared_pro_engine()
+                pkm = ctx.load_keys()
                 self._send_json(200, {
                     "workspace_root": ctx.workspace_root,
                     "files": ctx.list_workspace_files(),
@@ -243,6 +298,11 @@ def make_desktop_handler(ctx: HinaDesktopContext):
                     "pro_image_ready": PRO_IMAGE_READY,
                     "pro_status": pro.status() if pro else None,
                     "model_stats": ctx.jarvis.brain.stats(),
+                    "models": list_models_for_client(provider_keys_map=pkm),
+                    "providers": PROVIDER_META,
+                    "masked_keys": {k: mask_secret(v) for k, v in pkm.items() if v},
+                    "mcp_servers": ctx.mcp_registry.list_public_servers(),
+                    "cron_jobs": ctx.scheduler.list_jobs(owner_id="local"),
                 })
                 return
 
@@ -320,7 +380,66 @@ def make_desktop_handler(ctx: HinaDesktopContext):
                 self._send_json(200, {"returncode": proc.returncode, "output": out.strip() or f"(exit {proc.returncode})"})
                 return
 
+            if path == "/desktop/vscode":
+                code_bin = shutil.which("code") or shutil.which("code.cmd") or "code"
+                subprocess.Popen([code_bin, ctx.workspace_root])
+                self._send_json(200, {"opened": True, "workspace_root": ctx.workspace_root})
+                return
+
+            if path == "/desktop/keys":
+                patch = body.get("provider_keys") if isinstance(body.get("provider_keys"), dict) else body
+                saved = ctx.save_keys(patch if isinstance(patch, dict) else {})
+                self._send_json(200, {"models": list_models_for_client(provider_keys_map=saved), "masked_keys": {k: mask_secret(v) for k, v in saved.items() if v}})
+                return
+
+            if path == "/desktop/mcp":
+                act = str(body.get("action", "add")).strip().lower()
+                if act == "refresh":
+                    ok_d, msg_d = ctx.mcp_registry.discover_tools(str(body.get("id", "")))
+                    self._send_json(200 if ok_d else 400, {"ok": ok_d, "detail": msg_d, "mcp_servers": ctx.mcp_registry.list_public_servers()})
+                    return
+                ok_s, info = ctx.mcp_registry.add_server(
+                    name=str(body.get("name", "")),
+                    transport=str(body.get("transport", "http")),
+                    url=str(body.get("url", "")),
+                    command=str(body.get("command", "")),
+                    args=body.get("args") if isinstance(body.get("args"), list) else [],
+                )
+                self._send_json(201 if ok_s else 400, {**info, "mcp_servers": ctx.mcp_registry.list_public_servers()})
+                return
+
+            if path == "/desktop/cron":
+                act = str(body.get("action", "add")).strip().lower()
+                if act == "toggle":
+                    ok, rec = ctx.scheduler.toggle_job(str(body.get("id", "")), owner_id="local")
+                    self._send_json(200 if ok else 404, {"job": rec, "cron_jobs": ctx.scheduler.list_jobs(owner_id="local")})
+                    return
+                ok, rec = ctx.scheduler.add_job(
+                    name=str(body.get("name", "")),
+                    schedule=str(body.get("schedule", "every 30m")),
+                    prompt=str(body.get("prompt", "")),
+                    owner_id="local",
+                )
+                self._send_json(201 if ok else 400, {"job": rec if ok else None, "error": None if ok else rec.get("error"), "cron_jobs": ctx.scheduler.list_jobs(owner_id="local")})
+                return
+
             self._send_json(404, {"error": f"Unknown endpoint: {path}"})
+
+        def do_DELETE(self) -> None:
+            if not self._check_token():
+                return
+            parsed = urlparse(self.path)
+            qs = parse_qs(parsed.query)
+            tid = (qs.get("id") or [""])[0]
+            if parsed.path == "/desktop/mcp":
+                ok = ctx.mcp_registry.remove_server(tid)
+                self._send_json(200 if ok else 404, {"deleted": ok, "mcp_servers": ctx.mcp_registry.list_public_servers()})
+                return
+            if parsed.path == "/desktop/cron":
+                ok = ctx.scheduler.delete_job(tid, owner_id="local")
+                self._send_json(200 if ok else 404, {"deleted": ok, "cron_jobs": ctx.scheduler.list_jobs(owner_id="local")})
+                return
+            self._send_json(404, {"error": f"Unknown DELETE endpoint: {parsed.path}"})
 
     return DesktopHandler
 
@@ -360,6 +479,7 @@ def main() -> None:
     args = parser.parse_args()
 
     ctx = HinaDesktopContext(workspace_root=args.workspace)
+    ctx.scheduler.start()
     srv, ctx = create_desktop_server(port=args.port, ctx=ctx)
     actual_port = srv.server_address[1]
     url = f"http://127.0.0.1:{actual_port}/"
@@ -373,6 +493,8 @@ def main() -> None:
         except KeyboardInterrupt:
             pass
         finally:
+            ctx.scheduler.stop()
+            ctx.browser_ctrl.close()
             srv.shutdown()
             srv.server_close()
         return
@@ -390,6 +512,8 @@ def main() -> None:
     try:
         webview.start()
     finally:
+        ctx.scheduler.stop()
+        ctx.browser_ctrl.close()
         srv.shutdown()
         srv.server_close()
 

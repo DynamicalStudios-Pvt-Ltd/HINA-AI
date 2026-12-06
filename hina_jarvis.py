@@ -38,7 +38,7 @@ except Exception:  # pragma: no cover - optional runtime dependency
 
 from hina_llm import HinaAIAgent, TORCH_AVAILABLE, _load_corpus_file
 from hina_policy import HinaPolicyEngine
-from hina_providers import PROVIDER_META, call_provider_chat, get_catalog_entry, resolve_provider_key
+from hina_providers import PROVIDER_META, call_provider_chat, call_provider_messages, get_catalog_entry, resolve_provider_key
 
 try:
     from hina_pro_engine import HinaProEngine, PRO_IMAGE_READY, PRO_LLM_READY
@@ -967,6 +967,9 @@ class HinaJarvis:
                 return "pc_task:adb_devices", f"ADB check error: {exc}"
 
         # 9. App launcher
+        code_bin = shutil.which("code") or shutil.which("code.cmd") or "code"
+        edge_bin = shutil.which("msedge") or r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+        chrome_bin = shutil.which("chrome") or r"C:\Program Files\Google\Chrome\Application\chrome.exe"
         app_map = {
             "notepad": ["notepad.exe"],
             "calculator": ["calc.exe"],
@@ -975,7 +978,13 @@ class HinaJarvis:
             "explorer": ["explorer.exe"],
             "cmd": ["cmd.exe"],
             "powershell": ["powershell.exe"],
+            "terminal": [shutil.which("wt") or "powershell.exe"],
             "task manager": ["taskmgr.exe"],
+            "code": [code_bin],
+            "vscode": [code_bin],
+            "vs code": [code_bin],
+            "edge": [edge_bin],
+            "chrome": [chrome_bin],
         }
         m_open = re.match(r"^(?:open|launch|start)\s+(.+)$", low)
         if m_open:
@@ -1102,6 +1111,22 @@ class HinaJarvis:
                     return {"backend": "cloud_image:error", "reply": f"Cloud image generation error: {exc}", "evolved": [], "learned": []}
             return {"backend": "command:imagine", "reply": "Image engine (local GPU or HINA_REMOTE_IMAGE_URL) is not configured on this server.", "evolved": [], "learned": []}
 
+        if cmd == "/cron":
+            from hina_scheduler import HinaCronScheduler
+            sched = HinaCronScheduler()
+            if not arg or arg.lower() == "list":
+                jobs = sched.list_jobs()
+                if not jobs:
+                    return {"backend": "command:cron", "reply": "No cron jobs scheduled yet. Usage: `/cron every 30m | Check AI news` or `/cron daily 09:00 | Summarize tasks`.", "evolved": [], "learned": []}
+                lines = [f"- `{j['id']}` [{j['schedule']}] ({'ON' if j['enabled'] else 'OFF'}) — {j['prompt']}" for j in jobs[:12]]
+                return {"backend": "command:cron", "reply": "Scheduled Cron Jobs:\n" + "\n".join(lines), "evolved": [], "learned": []}
+            if "|" in arg:
+                spec_part, pr_part = arg.split("|", 1)
+                ok, rec = sched.add_job(name=pr_part.strip()[:36], schedule=spec_part.strip(), prompt=pr_part.strip())
+                msg = f"Scheduled `{rec['id']}` (`{rec['schedule']}`): {rec['prompt']}" if ok else str(rec.get("error", "Invalid cron schedule"))
+                return {"backend": "command:cron", "reply": msg, "evolved": [], "learned": []}
+            return {"backend": "command:cron", "reply": "Usage: `/cron every 30m | Your automation prompt` or `/cron list`.", "evolved": [], "learned": []}
+
         if cmd == "/qlora":
             if not arg or not os.path.exists(arg):
                 return {"backend": "command:qlora", "reply": f"QLoRA training file not found: {arg}", "evolved": [], "learned": []}
@@ -1141,6 +1166,9 @@ class HinaJarvis:
         provider_key: str = "",
         provider_keys_map: Optional[Dict[str, str]] = None,
         isolate_history: bool = False,
+        mcp_registry: Optional[Any] = None,
+        scheduler: Optional[Any] = None,
+        browser_ctrl: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """Process a user prompt cleanly under thread lock: enforce policy, evolve, execute tools/LLM, style & speak."""
         with self._handle_lock:
@@ -1259,13 +1287,62 @@ class HinaJarvis:
                         if rules:
                             sys_note += " Follow these rules: " + "; ".join(str(r) for r in rules[:8])
                         isolated_hist = list(conversation_history or []) if isolate_history else (conversation_history or self.memory.data.get("chat_history", [])[:-1])
-                        backend, raw_reply = call_provider_chat(
-                            model_id=cloud_entry["id"],
-                            prompt=prompt,
-                            history=isolated_hist,
-                            system_prompt=sys_note,
-                            api_key=api_k,
+                        can_shell_eff = (not self.safe_mode) if allow_shell is None else allow_shell
+                        pro = self._get_pro()
+                        wants_cloud_tools = bool(
+                            pro is not None and (can_shell_eff or allow_pc_control or workspace_root or pro._is_work_or_tool_prompt(prompt))
                         )
+                        if wants_cloud_tools and pro is not None:
+                            def _cloud_gen(msgs: List[Dict[str, str]], temp: float, max_toks: int) -> Tuple[str, int]:
+                                _, txt = call_provider_messages(
+                                    model_id=cloud_entry["id"],
+                                    messages=msgs,
+                                    api_key=api_k,
+                                    max_tokens=max_toks,
+                                    temperature=temp,
+                                )
+                                return txt, max(1, len(txt.split()))
+
+                            persona_eff = str(self.policy.data.get("system_persona") or "")
+                            rules_eff = list(self.policy.data.get("company_rules", []))
+                            pro_res = pro.run_task(
+                                prompt=prompt,
+                                history=isolated_hist,
+                                company_name=self.policy.data.get("company_name", "DynamicalStudios Pvt Ltd"),
+                                assistant_name=self.policy.data.get("assistant_name", "H.I.N.A"),
+                                system_persona=persona_eff,
+                                company_rules=rules_eff,
+                                preferences=self.memory.data.get("preferences", {}),
+                                evolved_rules=self.memory.data.get("evolved_rules", []),
+                                allow_shell=can_shell_eff,
+                                allow_web=bool(self.policy.data.get("allow_web_search", True)),
+                                web_lookup_fn=_live_web_lookup,
+                                workspace_root=workspace_root,
+                                allow_pc_control=bool(can_shell_eff and allow_pc_control),
+                                progress_cb=progress_cb,
+                                plugin_secrets=plugin_secrets,
+                                llm_generate_fn=_cloud_gen,
+                                backend_label=f"{prov}:{cloud_entry['id']}",
+                                max_steps=12,
+                                mcp_registry=mcp_registry,
+                                scheduler=scheduler,
+                                browser_ctrl=browser_ctrl,
+                                owner_id=str(user_record.get("id")) if user_record else "local",
+                            )
+                            backend = pro_res["backend"]
+                            raw_reply = pro_res["reply"]
+                            images_out = pro_res.get("images", [])
+                            docs_out = pro_res.get("docs", [])
+                            tool_trace_out = pro_res.get("tool_trace", [])
+                            steps_log_out = pro_res.get("steps_log", [])
+                        else:
+                            backend, raw_reply = call_provider_chat(
+                                model_id=cloud_entry["id"],
+                                prompt=prompt,
+                                history=isolated_hist,
+                                system_prompt=sys_note,
+                                api_key=api_k,
+                            )
                         preserve_structured = True
                     except Exception as exc:
                         backend = f"provider_error:{prov}"
@@ -1297,6 +1374,10 @@ class HinaJarvis:
                     allow_pc_control=bool(can_shell_eff and allow_pc_control),
                     progress_cb=progress_cb,
                     plugin_secrets=plugin_secrets,
+                    mcp_registry=mcp_registry,
+                    scheduler=scheduler,
+                    browser_ctrl=browser_ctrl,
+                    owner_id=str(user_record.get("id")) if user_record else "local",
                 )
                 backend = f"hina_uncensored:{pro_res['backend']}" if wants_uncensored else pro_res["backend"]
                 raw_reply = pro_res["reply"]

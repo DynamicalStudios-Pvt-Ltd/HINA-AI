@@ -15,8 +15,10 @@ from hina_auth import HinaAccountManager
 from hina_docs import create_document, read_document
 from hina_jarvis import HinaJarvis, HinaTenantHub
 from hina_keys import HinaKeyManager
+from hina_mcp import HinaMcpRegistry
 from hina_plugins import _is_safe_public_url
 from hina_policy import HinaPolicyEngine
+from hina_scheduler import HinaCronScheduler
 from hina_server import create_server
 
 
@@ -466,14 +468,16 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 accounts=accounts,
             )
             ctx.guest_daily_limit = 2
+            ctx.mcp_registry = HinaMcpRegistry(os.path.join(tmp, "mcp.json"), allow_stdio=False, allow_local_urls=False)
+            ctx.scheduler = HinaCronScheduler(os.path.join(tmp, "cron.json"), runner_fn=ctx._run_cron_job)
             port = srv.server_address[1]
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             try:
                 base = f"http://127.0.0.1:{port}"
                 adm = {"X-Admin-Key": "admin-sec-999"}
 
-                # Legal, SEO, Favicon & 3D VRM Avatar asset route (with traversal guard)
-                for route, needle in (("/terms", "Terms of Service"), ("/privacy", "Privacy Policy"), ("/cookies", "Cookie Policy"), ("/robots.txt", "Allow: /"), ("/favicon.ico", "<svg"), ("/assets/favicon.svg", "<svg")):
+                # Legal, SEO, PWA, Favicon & 3D VRM Avatar asset route (with traversal guard)
+                for route, needle in (("/terms", "Terms of Service"), ("/privacy", "Privacy Policy"), ("/cookies", "Cookie Policy"), ("/robots.txt", "Allow: /"), ("/favicon.ico", "<svg"), ("/assets/favicon.svg", "<svg"), ("/manifest.webmanifest", "H.I.N.A AI Studio"), ("/sw.js", "addEventListener")):
                     with urllib.request.urlopen(base + route, timeout=5) as r:
                         self.assertEqual(r.status, 200)
                         self.assertIn(needle, r.read().decode("utf-8"))
@@ -765,6 +769,19 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 self.assertEqual(run_res["run"]["status"], "completed")
                 self.assertGreaterEqual(len(run_res["run"]["docs"]), 1)
                 self.assertTrue(all(s["status"] == "done" for s in run_res["run"]["steps"]))
+
+                # Cron scheduling API + MCP security guards
+                self.assertEqual(_http_json(base + "/api/cron", headers=prox_hdr)[0], 401)
+                st_cr_add, cr_add = _http_json(base + "/api/cron", method="POST", headers=p_hdr, body={"name": "Nightly Check", "schedule": "daily 09:00", "prompt": "hi"})
+                self.assertEqual(st_cr_add, 201)
+                cj_id = cr_add["job"]["id"]
+                st_cr_tog, cr_tog = _http_json(base + "/api/cron", method="POST", headers=p_hdr, body={"action": "toggle", "id": cj_id})
+                self.assertEqual(st_cr_tog, 200)
+                self.assertFalse(cr_tog["job"]["enabled"])
+                self.assertEqual(_http_json(base + f"/api/cron?id={cj_id}", method="DELETE", headers=p_hdr)[0], 200)
+                # Public web blocks stdio MCP for normal users and loopback SSRF MCP URLs
+                self.assertEqual(_http_json(base + "/api/mcp", method="POST", headers=p_hdr, body={"name": "bad", "transport": "stdio", "command": "cmd"})[0], 403)
+                self.assertEqual(_http_json(base + "/api/mcp", method="POST", headers=p_hdr, body={"name": "ssrf", "transport": "http", "url": "http://127.0.0.1:8787/mcp"})[0], 400)
 
                 # Chat /agent and @CodeHelper triggers return agent_steps
                 st_cag, cag = _http_json(

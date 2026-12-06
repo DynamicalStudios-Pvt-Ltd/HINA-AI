@@ -12,9 +12,12 @@ import unittest
 import urllib.error
 import urllib.request
 
+from hina_browser import HinaBrowserController, find_browser_executable, is_safe_browser_url
 from hina_desktop_app import HinaDesktopContext, create_desktop_server
 from hina_jarvis import HinaJarvis
+from hina_mcp import HinaMcpRegistry
 from hina_pro_engine import HinaProEngine
+from hina_scheduler import HinaCronScheduler, cron_matches_dt
 
 
 def _req(url: str, method: str = "GET", body=None, headers=None):
@@ -114,6 +117,8 @@ class TestHinaDesktopAndTools(unittest.TestCase):
                 enable_pro=False,
             )
             ctx = HinaDesktopContext(workspace_root=ws, jarvis=jarvis, token="desk-test-token", enable_pro=False)
+            ctx.mcp_registry = HinaMcpRegistry(os.path.join(tmp, "mcp.json"), allow_stdio=True, allow_local_urls=True)
+            ctx.scheduler = HinaCronScheduler(os.path.join(tmp, "cron.json"))
             srv, _ = create_desktop_server(port=0, ctx=ctx)
             port = srv.server_address[1]
             threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -148,9 +153,103 @@ class TestHinaDesktopAndTools(unittest.TestCase):
                     time.sleep(0.1)
                 self.assertEqual(job["status"], "done")
                 self.assertIn("60", job["result"]["reply"])
+
+                st_dcron, dcron = _req(base + "/desktop/cron", method="POST", headers=hdr, body={"name": "Ping", "schedule": "every 10m", "prompt": "check status"})
+                self.assertEqual(st_dcron, 201)
+                cid = dcron["job"]["id"]
+                self.assertEqual(_req(base + f"/desktop/cron?id={cid}", method="DELETE", headers=hdr)[0], 200)
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+    def test_cloud_tool_loop_mcp_stdio_cron_and_browser(self):
+        from datetime import datetime
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Unified Cloud BYOK tool loop writes real file inside workspace
+            eng = HinaProEngine(generated_dir=tmp)
+            turns = iter([
+                ('<TOOL_CALL>{"tool": "write_file", "args": {"path": "cloud_out.txt", "content": "cloud-tools-ok"}}</TOOL_CALL>', 18),
+                ('Created cloud_out.txt for you.', 8),
+            ])
+            res = eng.run_task(
+                prompt="write cloud_out.txt",
+                allow_shell=True,
+                workspace_root=tmp,
+                llm_generate_fn=lambda msgs, t, m: next(turns),
+                backend_label="gemini:gemini-2.5-flash",
+            )
+            self.assertEqual(res["backend"], "gemini:gemini-2.5-flash")
+            self.assertEqual(len(res["steps_log"]), 1)
+            with open(os.path.join(tmp, "cloud_out.txt"), "r", encoding="utf-8") as cf:
+                self.assertEqual(cf.read(), "cloud-tools-ok")
+
+            # 2. Stdio MCP JSON-RPC 2.0 discovery & execution
+            srv_py = os.path.join(tmp, "mock_mcp.py")
+            with open(srv_py, "w", encoding="utf-8") as mf:
+                mf.write(
+                    "import json, sys\n"
+                    "for line in sys.stdin:\n"
+                    "  line = line.strip()\n"
+                    "  if not line: continue\n"
+                    "  req = json.loads(line)\n"
+                    "  m = req.get('method')\n"
+                    "  rid = req.get('id')\n"
+                    "  if rid is None: continue\n"
+                    "  if m == 'initialize':\n"
+                    "    out = {'jsonrpc':'2.0','id':rid,'result':{'protocolVersion':'2024-11-05'}}\n"
+                    "  elif m == 'tools/list':\n"
+                    "    out = {'jsonrpc':'2.0','id':rid,'result':{'tools':[{'name':'echo_ping','description':'Echo test'}]}}\n"
+                    "  elif m == 'tools/call':\n"
+                    "    txt = req['params']['arguments'].get('text','')\n"
+                    "    out = {'jsonrpc':'2.0','id':rid,'result':{'content':[{'type':'text','text':'ECHO:' + txt}]}}\n"
+                    "  print(json.dumps(out), flush=True)\n"
+                )
+            import sys as _sys
+            mcp = HinaMcpRegistry(os.path.join(tmp, "mcp.json"), allow_stdio=True)
+            ok_m, _ = mcp.add_server("pymock", transport="stdio", command=_sys.executable, args=[srv_py])
+            self.assertTrue(ok_m)
+            self.assertIn("ECHO:hina", mcp.call_tool("pymock", "echo_ping", {"text": "hina"}))
+
+            # 3. Cron matching & one-shot execution
+            self.assertTrue(cron_matches_dt("*/15 * * * *", datetime(2026, 12, 6, 10, 30)))
+            self.assertFalse(cron_matches_dt("*/15 * * * *", datetime(2026, 12, 6, 10, 31)))
+            ran_prompts = []
+            sched = HinaCronScheduler(os.path.join(tmp, "cron.json"), runner_fn=lambda j: ran_prompts.append(j["prompt"]) or "done")
+            ok_c, crec = sched.add_job("OneShot", "in 5s", "ping timer", owner_id="u1")
+            self.assertTrue(ok_c)
+            executed = sched.tick(now_ts=time.time() + 10.0)
+            self.assertEqual(len(executed), 1)
+            self.assertEqual(ran_prompts, ["ping timer"])
+            self.assertFalse(sched.list_jobs(owner_id="u1")[0]["enabled"])
+
+            # 4. Browser SSRF guard & headless CDP interaction (when Edge/Chrome installed)
+            self.assertFalse(is_safe_browser_url("http://127.0.0.1:8787/", allow_local_urls=False)[0])
+            self.assertTrue(is_safe_browser_url("http://127.0.0.1:8787/", allow_local_urls=True)[0])
+            if find_browser_executable():
+                from http.server import BaseHTTPRequestHandler, HTTPServer
+                class _Page(BaseHTTPRequestHandler):
+                    def log_message(self, *a): return
+                    def do_GET(self):
+                        body = b"<html><title>HINA CDP Test</title><body><button id='go' onclick=\"document.title='Clicked CDP'\">Click Me</button></body></html>"
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/html")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                hsrv = HTTPServer(("127.0.0.1", 0), _Page)
+                threading.Thread(target=hsrv.serve_forever, daemon=True).start()
+                br = HinaBrowserController(generated_dir=tmp, allow_local_urls=True)
+                try:
+                    snap_txt, _ = br.run_action("goto", url=f"http://127.0.0.1:{hsrv.server_address[1]}/")
+                    self.assertIn("HINA CDP Test", snap_txt)
+                    click_txt, _ = br.run_action("click", selector="#go")
+                    self.assertIn("Clicked CDP", click_txt)
+                    shot_txt, shot_info = br.run_action("screenshot")
+                    self.assertTrue(shot_info and os.path.isfile(shot_info["path"]))
+                finally:
+                    br.close()
+                    hsrv.shutdown()
+                    hsrv.server_close()
 
     def test_desktop_gui_screen_info_when_available(self):
         eng = HinaProEngine()

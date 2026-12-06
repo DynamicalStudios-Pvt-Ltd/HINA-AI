@@ -9,7 +9,13 @@ hina_memory.json
 hina_ckpt.json
 hina_ckpt_gpu.pt
 hina_ckpt_v2_backup.json
+hina_desktop_keys.json
+hina_mcp_servers.json
+hina_cron_jobs.json
 company_rules.json
+dist/
+build/
+*.spec
 tenants/
 generated_docs/
 generated_images/

@@ -108,6 +108,10 @@
       <label class="toggle"><input type="checkbox" id="chkShell" checked /> Workspace Code &amp; Shell</label>
       <label class="toggle"><input type="checkbox" id="chkPc" checked /> PC App &amp; GUI Control</label>
       <label class="toggle"><input type="checkbox" id="chkVoice" /> Female Voice</label>
+      <button class="btn-ghost" onclick="openInVsCode()" title="Open workspace in VS Code">💻 VS Code</button>
+      <button class="btn-ghost" onclick="openModal('keys')">🔑 API Keys</button>
+      <button class="btn-ghost" onclick="openModal('mcp')">🧩 MCP</button>
+      <button class="btn-ghost" onclick="openModal('cron')">⏰ Cron</button>
       <button class="btn-ghost" onclick="pickFolder()">Open Folder</button>
     </div>
   </header>
@@ -159,8 +163,19 @@
     </section>
   </div>
 
+  <div id="deskModalBg" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.68);z-index:99;align-items:center;justify-content:center;padding:18px;" onclick="if(event.target===this)closeModal()">
+    <div style="width:min(640px,100%);max-height:85vh;overflow:auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px;display:grid;gap:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong id="deskModalTitle">Settings</strong>
+        <button class="btn-ghost" onclick="closeModal()">✕ Close</button>
+      </div>
+      <div id="deskModalBody" style="display:grid;gap:10px;font-size:12.5px;"></div>
+    </div>
+  </div>
+
   <script>
     const DESKTOP_TOKEN = "{{DESKTOP_TOKEN}}";
+    let DESK_STATE = { models: [], providers: {}, masked_keys: {}, mcp_servers: [], cron_jobs: [] };
     function authHeaders(extra = {}) {
       return { ...extra, "X-Desktop-Token": DESKTOP_TOKEN };
     }
@@ -169,9 +184,19 @@
       const res = await fetch("/desktop/state", { headers: authHeaders() });
       const data = await res.json();
       if (!res.ok) return;
+      DESK_STATE = data;
+      const sel = document.getElementById("modelSelect");
+      const curVal = sel.value || "hina-pro";
+      if (Array.isArray(data.models) && data.models.length) {
+        sel.innerHTML = data.models.map(m => {
+          const mark = m.group === "cloud" ? (m.configured ? "✓ " : "🔑 ") : "";
+          return `<option value="${m.id}">${mark}${m.name} (${m.badge || m.provider})</option>`;
+        }).join("");
+        sel.value = data.models.some(m => m.id === curVal) ? curVal : "hina-pro";
+      }
       document.getElementById("wsPathBadge").textContent = data.workspace_root || "";
       const ps = data.pro_status || {};
-      document.getElementById("gpuStatus").textContent = ps.cuda ? `${ps.gpu_name} (${ps.vram_free_mb} MiB free)` : "CPU Mode";
+      document.getElementById("gpuStatus").textContent = ps.cuda ? `${ps.gpu_name} (${ps.vram_free_mb} MiB free)` : "CPU / Cloud Mode";
       const tree = document.getElementById("fileTree");
       tree.innerHTML = (data.files || []).map(item => {
         const isDir = item.type === "dir";
@@ -179,6 +204,89 @@
         return `<div class="tree-item ${isDir ? 'tree-dir' : ''}" onclick="${isDir ? '' : `openFile('${item.path.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')`}">${icon}${item.path}</div>`;
       }).join("") || '<div style="color:var(--muted);padding:6px;">Empty folder</div>';
     }
+
+    async function openInVsCode() {
+      const res = await fetch("/desktop/vscode", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: "{}" });
+      if (!res.ok) alert("Could not launch VS Code (`code` CLI not found).");
+    }
+    function closeModal() { document.getElementById("deskModalBg").style.display = "none"; }
+    async function openModal(kind) {
+      await refreshState();
+      const bg = document.getElementById("deskModalBg");
+      const ttl = document.getElementById("deskModalTitle");
+      const body = document.getElementById("deskModalBody");
+      bg.style.display = "flex";
+      if (kind === "keys") {
+        ttl.textContent = "Cloud BYOK API Keys (Unlock Gemini/Claude/GPT Tools)";
+        const provs = Object.keys(DESK_STATE.providers || {});
+        body.innerHTML = provs.map(p => {
+          const meta = DESK_STATE.providers[p] || {};
+          const mk = DESK_STATE.masked_keys?.[p] || "";
+          return `<div style="display:grid;gap:4px;background:var(--card);padding:8px;border-radius:8px;border:1px solid var(--border);">
+            <div style="display:flex;justify-content:space-between;"><strong>${meta.label || p}</strong><span style="color:var(--muted);">${mk ? 'Saved: ' + mk : 'Not saved'}</span></div>
+            <div style="display:flex;gap:6px;"><input id="dk_${p}" type="password" placeholder="${meta.placeholder || 'Paste key'}" style="flex:1;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px;" /><button class="btn" onclick="saveDeskKey('${p}')">Save</button></div>
+          </div>`;
+        }).join("");
+      } else if (kind === "mcp") {
+        ttl.textContent = "MCP Servers (Stdio Subprocess or HTTP JSON-RPC)";
+        body.innerHTML = `
+          <div style="display:grid;gap:6px;background:var(--card);padding:10px;border-radius:8px;border:1px solid var(--border);">
+            <div style="display:flex;gap:6px;">
+              <input id="mcpName" placeholder="Server name (e.g. fs)" style="flex:1;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px;" />
+              <select id="mcpTr" style="background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px;">
+                <option value="stdio">stdio</option><option value="http">http</option>
+              </select>
+            </div>
+            <input id="mcpTarget" placeholder="Stdio command + args (e.g. npx -y @modelcontextprotocol/server-filesystem .) OR https:// URL" style="background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px;" />
+            <button class="btn" onclick="addDeskMcp()">+ Connect MCP Server</button>
+          </div>
+          ${(DESK_STATE.mcp_servers || []).map(s => `<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);padding:8px;border-radius:8px;border:1px solid var(--border);">
+            <div><strong>${s.name}</strong> <span class="badge">${s.transport}</span> <span style="color:var(--muted);">${s.status || ''}</span><div style="color:var(--muted);font-size:11px;">${(s.tools||[]).map(t=>t.name).join(', ') || s.url || s.command}</div></div>
+            <button class="btn-ghost" onclick="delDeskMcp('${s.id}')">✕</button>
+          </div>`).join("") || '<span style="color:var(--muted);">No MCP servers added yet.</span>'}`;
+      } else if (kind === "cron") {
+        ttl.textContent = "Background Cron & Timer Tasks";
+        body.innerHTML = `
+          <div style="display:grid;gap:6px;background:var(--card);padding:10px;border-radius:8px;border:1px solid var(--border);">
+            <input id="dcronSpec" placeholder="Schedule (e.g. every 30m, daily 09:00, */15 * * * *, in 5m)" style="background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px;" />
+            <input id="dcronPrompt" placeholder="Task prompt for H.I.N.A to run automatically..." style="background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px;" />
+            <button class="btn" onclick="addDeskCron()">+ Add Schedule</button>
+          </div>
+          ${(DESK_STATE.cron_jobs || []).map(j => `<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);padding:8px;border-radius:8px;border:1px solid var(--border);">
+            <div><strong>${j.name}</strong> <span class="badge">${j.schedule}</span> <span style="color:var(--muted);">${j.run_count||0} runs</span><div style="color:var(--muted);font-size:11px;">${j.last_reply ? j.last_reply.slice(0,90) : j.prompt}</div></div>
+            <div style="display:flex;gap:6px;"><button class="btn-ghost" onclick="toggleDeskCron('${j.id}')">${j.enabled?'Pause':'Resume'}</button><button class="btn-ghost" onclick="delDeskCron('${j.id}')">✕</button></div>
+          </div>`).join("") || '<span style="color:var(--muted);">No scheduled jobs yet.</span>'}`;
+      }
+    }
+    async function saveDeskKey(p) {
+      const val = document.getElementById("dk_" + p)?.value.trim() || "";
+      await fetch("/desktop/keys", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ [p]: val }) });
+      openModal("keys");
+    }
+    async function addDeskMcp() {
+      const name = document.getElementById("mcpName").value.trim();
+      const tr = document.getElementById("mcpTr").value;
+      const target = document.getElementById("mcpTarget").value.trim();
+      if (!name || !target) return;
+      const parts = target.split(/\s+/);
+      const body = tr === "stdio" ? { name, transport: "stdio", command: parts[0], args: parts.slice(1) } : { name, transport: "http", url: target };
+      const res = await fetch("/desktop/mcp", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify(body) });
+      const d = await res.json();
+      if (!res.ok) alert(d.error || "Failed");
+      openModal("mcp");
+    }
+    async function delDeskMcp(id) { await fetch("/desktop/mcp?id=" + encodeURIComponent(id), { method: "DELETE", headers: authHeaders() }); openModal("mcp"); }
+    async function addDeskCron() {
+      const schedule = document.getElementById("dcronSpec").value.trim();
+      const prompt = document.getElementById("dcronPrompt").value.trim();
+      if (!schedule || !prompt) return;
+      const res = await fetch("/desktop/cron", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ name: prompt.slice(0, 36), schedule, prompt }) });
+      const d = await res.json();
+      if (!res.ok) alert(d.error || "Failed");
+      openModal("cron");
+    }
+    async function toggleDeskCron(id) { await fetch("/desktop/cron", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ action: "toggle", id }) }); openModal("cron"); }
+    async function delDeskCron(id) { await fetch("/desktop/cron?id=" + encodeURIComponent(id), { method: "DELETE", headers: authHeaders() }); openModal("cron"); }
 
     async function pickFolder() {
       if (window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder) {

@@ -47,7 +47,7 @@ from hina_keys import DEFAULT_KEYS_PATH, HinaKeyManager, PLAN_PRESETS
 from hina_plugins import resolve_personal_skill_prompt, run_plugin_action
 from hina_policy import HinaPolicyEngine
 from hina_providers import PROVIDER_META, list_models_for_client
-from hina_tts import is_neural_tts_ready, synthesize_anime_wav
+from hina_tts import is_neural_tts_ready, synthesize_anime_wav, warm_neural_tts
 
 try:
     from hina_pro_engine import GENERATED_DIR
@@ -1865,6 +1865,7 @@ def main() -> None:
     jarvis = HinaJarvis(enable_voice=False, safe_mode=not args.allow_shell, start_daemon=args.allow_shell, policy=pol, enable_pro=pro_on)
     tenants = HinaTenantHub(policy=pol, enable_pro=pro_on)
     srv, _ = create_server(host=args.host, port=args.port, jarvis=jarvis, keys=keys, tenants=tenants, policy=pol, admin_secret=admin_sec)
+    threading.Thread(target=warm_neural_tts, daemon=True, name="HinaTTSWarm").start()
     print(f"H.I.N.A AI Studio running at http://{args.host}:{args.port}/ (OpenAI endpoint: http://{args.host}:{args.port}/v1/chat/completions)")
     try:
         srv.serve_forever()

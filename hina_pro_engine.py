@@ -25,6 +25,7 @@ import threading
 import time
 import uuid
 from datetime import datetime
+from difflib import SequenceMatcher
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -338,6 +339,9 @@ class HinaProEngine:
         messages: List[Dict[str, str]],
         max_new_tokens: int = 768,
         temperature: float = 0.25,
+        repetition_penalty: float = 1.12,
+        no_repeat_ngram_size: int = 0,
+        top_k: int = 0,
     ) -> Tuple[str, int]:
         with self._lock:
             self._ensure_llm()
@@ -357,12 +361,16 @@ class HinaProEngine:
                 "max_new_tokens": max(64, min(1536, int(max_new_tokens))),
                 "pad_token_id": self._tokenizer.pad_token_id,
                 "eos_token_id": self._tokenizer.eos_token_id,
-                "repetition_penalty": 1.07,
+                "repetition_penalty": float(repetition_penalty),
             }
+            if no_repeat_ngram_size > 0:
+                gen_kwargs["no_repeat_ngram_size"] = int(no_repeat_ngram_size)
             if temperature > 0.02:
                 gen_kwargs["do_sample"] = True
                 gen_kwargs["temperature"] = float(temperature)
                 gen_kwargs["top_p"] = 0.92
+                if top_k > 0:
+                    gen_kwargs["top_k"] = int(top_k)
             else:
                 gen_kwargs["do_sample"] = False
 
@@ -424,13 +432,18 @@ class HinaProEngine:
 
         if not needs_tools:
             return (
-                f"You are {assistant_name}, a playful, witty, slightly clingy yet sharp female AI companion.\n"
+                f"You are {assistant_name}, a smart, playful, affectionate female companion with JARVIS-like wit.\n"
                 f"{system_persona}\n"
                 f"{addr_note}\n"
-                "Style guide for everyday chat:\n"
-                "- Talk naturally like a real close friend/companion in 1-3 short, expressive sentences.\n"
-                "- NEVER mention company names, 'DynamicalStudios', 'Hierarchical Intelligent Neural Assistant', or feature menus unless specifically asked who built you.\n"
-                "- NEVER output <TOOL_CALL> tags for casual banter or greetings.\n"
+                "Rules for natural conversation:\n"
+                "- Reply like a real person texting a close friend: 1-2 short, natural sentences, warm and varied.\n"
+                "- NEVER mention company names ('DynamicalStudios'), token quotas, or corporate menus unless directly asked who made you.\n"
+                "- NEVER repeat wording from earlier assistant messages—always give fresh, spontaneous phrasing.\n"
+                "- NEVER emit <TOOL_CALL> tags in casual conversation.\n"
+                "Examples of your natural vibe:\n"
+                "User: hey -> H.I.N.A: Hey! Finally came to check on me, huh? What's going on?\n"
+                "User: i'm bored -> H.I.N.A: Honestly same—give me something wild to build or let's debate something weird.\n"
+                "User: miss me? -> H.I.N.A: Maybe a little... okay fine, yes. Don't vanish so long next time.\n"
                 f"Custom rules:\n{rules_block}"
             )
         tools_list = [
@@ -869,22 +882,76 @@ class HinaProEngine:
             needs_tools=needs_tools,
         )
         msgs: List[Dict[str, str]] = [{"role": "system", "content": sys_msg}]
+        recent_assistant: List[str] = []
+        clean_prompt_low = re.sub(r"[^a-z0-9]+", " ", prompt.lower()).strip()
         if history:
             for m in history[-8:]:
                 role = "assistant" if m.get("role") in ("assistant", "hina") else "user"
                 txt = str(m.get("content", m.get("text", ""))).strip()
-                if txt:
-                    msgs.append({"role": role, "content": txt})
-        msgs.append({"role": "user", "content": prompt})
+                if not txt:
+                    continue
+                if role == "assistant":
+                    recent_assistant.append(txt)
+                # Prevent 1.5B in-context copying loops when short greetings/prompts repeat verbatim
+                if not needs_tools and role == "user":
+                    prev_low = re.sub(r"[^a-z0-9]+", " ", txt.lower()).strip()
+                    if prev_low == clean_prompt_low and len(prev_low.split()) <= 3:
+                        continue
+                if not needs_tools and msgs[-1]["role"] == role:
+                    continue
+                msgs.append({"role": role, "content": txt})
+            if not needs_tools and len(msgs) > 7:
+                msgs = [msgs[0]] + msgs[-4:]
+                if msgs[-1]["role"] == "user":
+                    msgs.pop()
+        if not needs_tools and recent_assistant and len(clean_prompt_low.split()) <= 4:
+            msgs.append({"role": "user", "content": f"{prompt} (respond freshly without repeating your previous greetings)"})
+        else:
+            msgs.append({"role": "user", "content": prompt})
+
+        def _is_too_similar(cand: str, prev_list: List[str]) -> bool:
+            c_low = " ".join((cand or "").lower().split())
+            if not c_low:
+                return True
+            c_head = c_low.split()[:5]
+            for pr in prev_list[-6:]:
+                p_low = " ".join((pr or "").lower().split())
+                if not p_low:
+                    continue
+                p_words = p_low.split()
+                if c_low == p_low or (len(c_head) >= 2 and c_head[:2] == p_words[:2]):
+                    return True
+                if SequenceMatcher(None, c_low, p_low).ratio() >= 0.58:
+                    return True
+            return False
 
         total_gen_tokens = 0
         final_reply = ""
         n_steps_limit = max(1, min(14, int(max_steps))) if needs_tools else 1
-        chat_temp = 0.25 if needs_tools else 0.58
-        gen_max = max_new_tokens if needs_tools else min(180, max_new_tokens)
+        chat_temp = 0.25 if needs_tools else 0.78
+        gen_max = max_new_tokens if needs_tools else min(130, max_new_tokens)
         for step_idx in range(1, n_steps_limit + 1):
-            reply_txt, n_toks = self._chat_generate(msgs, max_new_tokens=gen_max, temperature=chat_temp)
+            reply_txt, n_toks = self._chat_generate(
+                msgs,
+                max_new_tokens=gen_max,
+                temperature=chat_temp,
+                repetition_penalty=1.18 if not needs_tools else 1.1,
+                no_repeat_ngram_size=3 if not needs_tools else 0,
+                top_k=45 if not needs_tools else 0,
+            )
             total_gen_tokens += n_toks
+            if not needs_tools and _is_too_similar(reply_txt, recent_assistant):
+                avoid_sample = "; ".join(r[:60] for r in recent_assistant[-3:])
+                retry_msgs = [msgs[0], {"role": "user", "content": f"{prompt}\n(Important: Do NOT repeat these earlier replies: {avoid_sample}. Say something genuinely new and natural.)"}]
+                reply_txt, n_toks2 = self._chat_generate(
+                    retry_msgs,
+                    max_new_tokens=gen_max,
+                    temperature=0.92,
+                    repetition_penalty=1.22,
+                    no_repeat_ngram_size=3,
+                    top_k=60,
+                )
+                total_gen_tokens += n_toks2
             tc = self._parse_tool_call(reply_txt) if needs_tools else None
             if tc is None:
                 final_reply = reply_txt
@@ -990,40 +1057,46 @@ class HinaProEngine:
                 model = get_peft_model(base, lcfg)
 
             model.train()
-            formatted: List[torch.Tensor] = []
+            formatted: List[Tuple[torch.Tensor, int]] = []
             for raw in samples:
                 if "<HINA>" in raw:
                     u_part, a_part = raw.split("<HINA>", 1)
                     u_clean = u_part.replace("<USER>", "").strip()
                     a_clean = a_part.strip()
                 else:
-                    u_clean = "Follow DynamicalStudios knowledge and style."
+                    u_clean = "Chat naturally as H.I.N.A."
                     a_clean = raw.strip()
+                sys_tr = "You are H.I.N.A, a witty, warm, playfully teasing female companion. Reply naturally in 1-2 sentences."
                 if hasattr(tokenizer, "apply_chat_template"):
+                    pref_txt = tokenizer.apply_chat_template(
+                        [{"role": "system", "content": sys_tr}, {"role": "user", "content": u_clean}],
+                        tokenize=False,
+                        add_generation_prompt=True,
+                    )
                     txt = tokenizer.apply_chat_template(
-                        [
-                            {"role": "system", "content": "You are H.I.N.A, a warm, playful, slightly clingy yet sharp female JARVIS companion. Talk like a real human and never recite company boilerplate unless asked."},
-                            {"role": "user", "content": u_clean},
-                            {"role": "assistant", "content": a_clean},
-                        ],
+                        [{"role": "system", "content": sys_tr}, {"role": "user", "content": u_clean}, {"role": "assistant", "content": a_clean}],
                         tokenize=False,
                     )
                 else:
-                    txt = f"USER: {u_clean}\nASSISTANT: {a_clean}"
+                    pref_txt = f"USER: {u_clean}\nASSISTANT:"
+                    txt = f"{pref_txt} {a_clean}"
+                pref_ids = tokenizer(pref_txt, truncation=True, max_length=max_length, return_tensors="pt")["input_ids"][0]
                 ids = tokenizer(txt, truncation=True, max_length=max_length, return_tensors="pt")["input_ids"][0]
-                if ids.numel() >= 4:
-                    formatted.append(ids)
+                if ids.numel() > pref_ids.numel() + 1:
+                    formatted.append((ids, int(pref_ids.numel())))
 
             if not formatted:
                 return {"trained_samples": 0, "loss": 0.0, "lora_dir": self.lora_dir}
 
             dev = next(model.parameters()).device
-            opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr)
+            opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=min(lr, 8e-5))
             last_loss = 0.0
             for _ep in range(max(1, epochs)):
-                for ids in formatted:
+                for ids, pref_len in formatted:
                     inp = ids.unsqueeze(0).to(dev)
-                    out = model(input_ids=inp, labels=inp)
+                    lbl = inp.clone()
+                    lbl[:, :pref_len] = -100
+                    out = model(input_ids=inp, labels=lbl)
                     loss = out.loss
                     opt.zero_grad(set_to_none=True)
                     loss.backward()

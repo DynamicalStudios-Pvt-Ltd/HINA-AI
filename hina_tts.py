@@ -57,6 +57,17 @@ def _get_kokoro() -> Any:
         return _KOKORO_INST
 
 
+def warm_neural_tts() -> bool:
+    """Pre-load Kokoro ONNX voice model in RAM so the first voice reply has zero cold start delay."""
+    if not is_neural_tts_ready():
+        return False
+    try:
+        _get_kokoro()
+        return True
+    except Exception:
+        return False
+
+
 def clean_speech_text(text: str) -> str:
     """Strip markdown syntax, code fences, and URLs so spoken speech sounds natural."""
     s = re.sub(r"```[\s\S]*?```", " code snippet attached. ", text or "")

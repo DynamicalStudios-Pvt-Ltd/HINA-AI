@@ -319,7 +319,10 @@
     }
     .msg-wrap.user .msg-bubble { background: var(--surface-2); border: 1px solid var(--border); }
     .msg-wrap.hina .msg-bubble { background: transparent; padding: 6px 2px; max-width: 100%; width: 100%; }
-    .msg-meta { display: flex; gap: 10px; align-items: center; margin-top: 6px; font-size: 11px; color: var(--muted); }
+    .msg-meta { display: flex; gap: 4px; align-items: center; margin-top: 4px; font-size: 11px; color: var(--muted); opacity: 0; transition: opacity 0.16s ease; }
+    .msg-wrap.hina:hover .msg-meta, .msg-wrap.hina:last-child .msg-meta { opacity: 0.85; }
+    .icon-act { background: transparent; border: 0; color: var(--muted); border-radius: 7px; padding: 3px 6px; font-size: 12px; cursor: pointer; line-height: 1; }
+    .icon-act:hover { background: var(--surface-2); color: #fff; }
     .mini-act { background: var(--surface); border: 1px solid var(--border); color: var(--muted); border-radius: 999px; padding: 2px 9px; font-size: 11px; cursor: pointer; }
     .mini-act:hover { color: #fff; border-color: #4a4a52; }
     pre.code-block {
@@ -1609,26 +1612,26 @@
       }
       wrap.appendChild(b);
 
-      if (role === 'hina' && meta) {
+      if (role === 'hina' && meta && text !== 'Thinking...') {
         const m = document.createElement('div');
         m.className = 'msg-meta';
-        m.innerHTML = `<span>${meta.backend || 'hina'}</span>`;
+        if (meta.backend) m.title = meta.backend;
         const bCopy = document.createElement('button');
-        bCopy.className = 'mini-act'; bCopy.textContent = '📋 Copy';
-        bCopy.onclick = () => { navigator.clipboard?.writeText(text || ''); bCopy.textContent = 'Copied ✓'; setTimeout(() => bCopy.textContent = '📋 Copy', 1300); };
+        bCopy.className = 'icon-act'; bCopy.textContent = '📋'; bCopy.title = 'Copy reply';
+        bCopy.onclick = () => { navigator.clipboard?.writeText(text || ''); bCopy.textContent = '✓'; setTimeout(() => bCopy.textContent = '📋', 1200); };
         const bSpk = document.createElement('button');
-        bSpk.className = 'mini-act'; bSpk.textContent = '🔊 Speak';
-        bSpk.onclick = () => { STATE.speakOut = true; speakIfEnabled(text); };
+        bSpk.className = 'icon-act'; bSpk.textContent = '🔊'; bSpk.title = 'Speak reply';
+        bSpk.onclick = () => { STATE.speakOut = true; speakIfEnabled(text, true); };
         const bGood = document.createElement('button');
-        bGood.className = 'mini-act'; bGood.textContent = '👍 Good';
-        bGood.onclick = () => sendFeedback('positive');
+        bGood.className = 'icon-act'; bGood.textContent = '👍'; bGood.title = 'Good reply';
+        bGood.onclick = () => { sendFeedback('positive'); bGood.textContent = '💛'; };
         const bFix = document.createElement('button');
-        bFix.className = 'mini-act'; bFix.textContent = '✏️ Rule';
+        bFix.className = 'icon-act'; bFix.textContent = '✏️'; bFix.title = 'Teach rule';
         bFix.onclick = () => { const r = prompt('Teach H.I.N.A a rule:'); if (r) sendFeedback('correction', r); };
         m.appendChild(bCopy); m.appendChild(bSpk);
         if (promptRef) {
           const bRetry = document.createElement('button');
-          bRetry.className = 'mini-act'; bRetry.textContent = '↻ Retry';
+          bRetry.className = 'icon-act'; bRetry.textContent = '↻'; bRetry.title = 'Retry';
           bRetry.onclick = () => { document.getElementById('promptDock').value = promptRef; submitPrompt('dock'); };
           m.appendChild(bRetry);
         }
@@ -1724,7 +1727,7 @@
       if (window._HINA_3D?.loaded) {
         if (data.emotion) setAvatarMood(data.emotion);
         const talkSec = Math.min(5.0, Math.max(1.5, (data.reply || '').length / 42));
-        triggerAvatarSpeech(talkSec);
+        if (!STATE.speakOut) triggerAvatarSpeech(talkSec);
         if (window._HINA_3D.open && window._HINA_3D.mode === 'roam') {
           const shortCap = (data.reply || '').replace(/\s+/g, ' ').slice(0, 140);
           window._HINA_3D.showBubble?.(shortCap + ((data.reply || '').length > 140 ? '...' : ''), talkSec + 2.5);
@@ -1776,11 +1779,27 @@
       speechSynthesis.speak(u);
     }
 
+    function splitSpeechChunks(clean) {
+      const sents = clean.split(/(?<=[.!?])\s+/).filter(Boolean);
+      const chunks = [];
+      let cur = '';
+      for (const s of sents) {
+        if ((cur + ' ' + s).trim().length <= 130) cur = (cur ? cur + ' ' : '') + s;
+        else {
+          if (cur) chunks.push(cur);
+          cur = s.slice(0, 180);
+        }
+      }
+      if (cur) chunks.push(cur);
+      return chunks.length ? chunks : [clean.slice(0, 150)];
+    }
+
     async function speakIfEnabled(text, force = false) {
       const clean = cleanForSpeech(text);
       if (!clean || (!STATE.speakOut && !force)) return;
       const beh = STATE.settings?.behavior || {};
       const voiceName = beh.voice || 'Anime Soft (H.I.N.A)';
+      const seq = (STATE._ttsSeq = (STATE._ttsSeq || 0) + 1);
       if (window._hinaAudio) {
         try { window._hinaAudio.pause(); } catch {}
         window._hinaAudio = null;
@@ -1789,30 +1808,42 @@
         try { speechSynthesis.cancel(); } catch {}
       }
       if (voiceName !== 'Browser Natural') {
-        try {
-          const res = await fetch('/api/tts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: clean, voice: voiceName, speed: beh.speed || 'Normal' }),
-          });
-          if (res.ok) {
-            const blob = await res.blob();
-            const url = URL.createObjectURL(blob);
+        const chunks = splitSpeechChunks(clean);
+        const fetchChunk = (chunkText) => fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: chunkText, voice: voiceName, speed: beh.speed || 'Normal' }),
+        }).then(r => (r.ok ? r.blob() : null)).catch(() => null);
+
+        let nextPromise = fetchChunk(chunks[0]);
+        for (let i = 0; i < chunks.length; i++) {
+          if (STATE._ttsSeq !== seq) return;
+          const curBlob = await nextPromise;
+          if (i + 1 < chunks.length && STATE._ttsSeq === seq) nextPromise = fetchChunk(chunks[i + 1]);
+          if (!curBlob) {
+            if (i === 0) break;
+            continue;
+          }
+          if (STATE._ttsSeq !== seq) return;
+          await new Promise((resolve) => {
+            const url = URL.createObjectURL(curBlob);
             const aud = new Audio(url);
             window._hinaAudio = aud;
             aud.onplay = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = true; };
-            aud.onended = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = false; URL.revokeObjectURL(url); };
-            aud.onerror = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = false; URL.revokeObjectURL(url); };
-            await aud.play();
-            return;
-          }
-        } catch {}
+            aud.onended = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = false; URL.revokeObjectURL(url); resolve(); };
+            aud.onerror = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = false; URL.revokeObjectURL(url); resolve(); };
+            aud.play().catch(() => { URL.revokeObjectURL(url); resolve(); });
+          });
+        }
+        if (window._HINA_3D) window._HINA_3D.ttsActive = false;
+        if (STATE._ttsSeq === seq) return;
       }
-      speakBrowserFallback(clean, beh);
+      if (STATE._ttsSeq === seq) speakBrowserFallback(clean, beh);
     }
 
     function toggleHinaVoice() {
       STATE.speakOut = !STATE.speakOut;
+      STATE._ttsSeq = (STATE._ttsSeq || 0) + 1;
       const vb = document.getElementById('roamVoiceBtn');
       if (vb) vb.textContent = STATE.speakOut ? '🔊 Voice' : '🔇 Muted';
       if (!STATE.speakOut) {

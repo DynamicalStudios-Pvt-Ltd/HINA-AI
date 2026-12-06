@@ -1024,7 +1024,6 @@
             <button class="cust-tab" id="custTabConnectors" onclick="setCustomiseTab('connectors')">Connectors</button>
             <button class="cust-tab" id="custTabSkills" onclick="setCustomiseTab('skills')">Skills</button>
           </div>
-          <button class="btn-dark" style="position:absolute;right:0;" onclick="openView('chat')">Back to Chat</button>
         </div>
 
         <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-top:4px;">
@@ -1035,6 +1034,7 @@
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <input id="custSearchInp" class="field-inp" style="width:220px;padding:7px 12px;border-radius:999px;" placeholder="🔍 Search apps &amp; skills" oninput="renderCustomiseHub()" />
             <button class="btn-dark" id="custActionBtn" onclick="openCustomiseAction()">+ Custom</button>
+            <button class="btn-dark" onclick="openView('chat')">Back to Chat</button>
           </div>
         </div>
 
@@ -3659,11 +3659,26 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
     }
 
     let CUSTOMISE_TAB = 'discover';
-    let CUSTOMISE_SKILLS = [];
+    const DEFAULT_STARTER_SKILLS = [
+      { slug: 'generate-fresh-ideas', name: 'generate-fresh-ideas', description: 'Turns existing ideas or drafts into 5 fresh angles, hooks, and content directions.', enabled: true },
+      { slug: 'match-my-writing-style', name: 'match-my-writing-style', description: 'Always-on style guide that matches your preferred tone, rhythm, and conciseness.', enabled: true },
+      { slug: 'focus-my-energy', name: 'focus-my-energy', description: 'Matches tasks to your current energy level and cuts low-impact busywork.', enabled: true },
+      { slug: 'get-more-perspectives', name: 'get-more-perspectives', description: 'Convenes a virtual advisory panel (Engineer, Designer, Founder, Customer) on your idea.', enabled: true },
+      { slug: 'prep-for-meetings', name: 'prep-for-meetings', description: 'Scans notes, tasks, and open threads into a 1-page briefing and talking points.', enabled: true },
+    ];
+    let CUSTOMISE_SKILLS = DEFAULT_STARTER_SKILLS.map(s => ({ ...s }));
     async function loadCustomiseHub() {
-      const [plR, hmR] = await Promise.all([fetch('/api/plugins'), fetch('/api/hermes/memory')]);
+      const plR = await fetch('/api/plugins');
       if (plR.ok) STATE.plugins = (await plR.json()).plugins || [];
-      if (hmR.ok) CUSTOMISE_SKILLS = (await hmR.json()).skills || [];
+      if (STATE.user || window.__HINA_DESKTOP_MODE__) {
+        const hmR = await fetch('/api/hermes/memory');
+        if (hmR.ok) CUSTOMISE_SKILLS = (await hmR.json()).skills || [];
+      } else {
+        try {
+          const disabled = JSON.parse(localStorage.getItem('hina_guest_disabled_skills') || '[]');
+          CUSTOMISE_SKILLS = DEFAULT_STARTER_SKILLS.map(s => ({ ...s, enabled: !disabled.includes(s.slug) }));
+        } catch { CUSTOMISE_SKILLS = DEFAULT_STARTER_SKILLS.map(s => ({ ...s })); }
+      }
       renderCustomiseHub();
     }
     function setCustomiseTab(tab) {
@@ -3746,6 +3761,16 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         <div><div style="font-size:14px;font-weight:600;margin-bottom:10px;">Business essentials</div><div class="apps-grid">${biz.map(renderCustomiseCard).join('')}</div></div>`;
     }
     async function toggleCustomiseSkill(name) {
+      if (!(STATE.user || window.__HINA_DESKTOP_MODE__)) {
+        const sk = CUSTOMISE_SKILLS.find(s => s.slug === name || s.name === name);
+        if (sk) sk.enabled = !(sk.enabled !== false);
+        try {
+          const dis = CUSTOMISE_SKILLS.filter(s => s.enabled === false).map(s => s.slug);
+          localStorage.setItem('hina_guest_disabled_skills', JSON.stringify(dis));
+        } catch {}
+        renderCustomiseHub();
+        return;
+      }
       const r = await fetch('/api/hermes/skill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'toggle', name }) });
       if (r.ok) { CUSTOMISE_SKILLS = (await r.json()).skills || []; renderCustomiseHub(); }
     }

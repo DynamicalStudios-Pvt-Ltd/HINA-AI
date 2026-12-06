@@ -253,7 +253,22 @@ class HinaAccountManager:
             if u is None:
                 key_info = key_factory(name or clean_email, clean_email) if key_factory else None
                 _, created = self.signup(email=clean_email, password="", name=name, provider=provider, api_key_info=key_info)
+                u_new = self._find_by_email_unlocked(clean_email)
+                if u_new and provider in ("google", "github"):
+                    app_k = "gmail" if provider == "google" else "github"
+                    u_new.setdefault("settings", default_user_settings()).setdefault("connected_apps", {})[app_k] = {
+                        "connected": True,
+                        "detail": clean_email,
+                    }
+                    self._save_unlocked()
+                    created["settings"] = u_new["settings"]
                 return created
+            if provider in ("google", "github"):
+                app_k = "gmail" if provider == "google" else "github"
+                u.setdefault("settings", default_user_settings()).setdefault("connected_apps", {})[app_k] = {
+                    "connected": True,
+                    "detail": clean_email,
+                }
             tok = self._new_session_unlocked(u["id"])
             self._save_unlocked()
             out = self._public_user(u)

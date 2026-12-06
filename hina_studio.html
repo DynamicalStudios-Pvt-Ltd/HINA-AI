@@ -1817,8 +1817,8 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
                 </div>
               </div>
             `}
-            <div class="set-row"><div>Google Account</div><button class="btn-dark" onclick="googleOAuth()">${STATE.googleOAuthEnabled?'Connect':'Setup Needed'}</button></div>
-            <div class="set-row"><div>GitHub Account</div><button class="btn-dark" onclick="githubOAuth()">${STATE.githubOAuthEnabled?'Connect':'Setup Needed'}</button></div>
+            <div class="set-row"><div>Google Account<div class="set-sub">${(u?.provider==='google'||st.connected_apps?.gmail?.connected)?`Connected as ${u?.email||''}`:'Link your Google account'}</div></div>${(u?.provider==='google'||st.connected_apps?.gmail?.connected)?'<span style="color:var(--ok);font-size:12px;font-weight:600;">Connected ✓</span>':`<button class="btn-dark" onclick="googleOAuth()">${STATE.googleOAuthEnabled?'Connect':'Setup Needed'}</button>`}</div>
+            <div class="set-row"><div>GitHub Account<div class="set-sub">${(u?.provider==='github'||st.connected_apps?.github?.connected)?'Connected to GitHub':'Link your GitHub account'}</div></div>${(u?.provider==='github'||st.connected_apps?.github?.connected)?'<span style="color:var(--ok);font-size:12px;font-weight:600;">Connected ✓</span>':`<button class="btn-dark" onclick="githubOAuth()">${STATE.githubOAuthEnabled?'Connect':'Setup Needed'}</button>`}</div>
             <div class="set-row"><div>Birth Year</div><input class="field-inp" style="width:90px;padding:5px 8px;" value="${st.account?.birth_year||''}" onchange="saveSettingPatch({account:{birth_year:this.value}})" /></div>
           </div>
           <div style="font-size:12px;color:var(--muted);">App</div>
@@ -2143,6 +2143,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       switchSettingsTab('automations');
     }
 
+    window.addEventListener('focus', () => { bootstrap(); });
     bootstrap();
   </script>
 </body>

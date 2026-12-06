@@ -117,7 +117,8 @@
       width: 100%;
       text-align: left;
     }
-    .sb-nav:hover, .sb-nav.active { background: var(--surface); }
+    .sb-nav:hover, .sb-nav.active, .sb-nav.on { background: var(--surface); color: #fff; }
+    .sb-nav.on { box-shadow: inset 3px 0 0 #60a5fa; }
     .sb-section {
       font-size: 11px;
       font-weight: 600;
@@ -703,6 +704,8 @@
     <button class="pill-new" onclick="startNewChat()">＋ &nbsp;New chat</button>
     <button class="sb-nav" id="navLibrary" onclick="openView('library')">📚 &nbsp;Library</button>
     <button class="sb-nav" id="navAgents" onclick="openView('agents')">🤖 &nbsp;Agents Hub</button>
+    <button class="sb-nav" id="avatarToggleBtn" onclick="toggleHinaAvatar()">💃 &nbsp;3D H.I.N.A</button>
+    <button class="sb-nav" id="voiceModeBtn" onclick="toggleHinaVoice()" title="Toggle spoken anime voice mode">🔇 &nbsp;Voice: Off</button>
 
     <div class="sb-section"><span>H.I.N.A Bots</span></div>
     <button class="sb-nav" onclick="createBotPrompt()">＋ &nbsp;Create a bot</button>
@@ -747,15 +750,7 @@
       </div>
       <div class="top-right">
         <button class="top-pill" id="shareBtn" style="display:none;" onclick="shareActiveChat()">🔗 Share</button>
-        <button class="top-pill" onclick="openSettings('account')">🤖 <span id="topBotLabel">H.I.N.A Bot</span></button>
-        <button class="top-pill" id="avatarToggleBtn" onclick="toggleHinaAvatar()">💃 3D H.I.N.A</button>
-        <button class="top-pill" id="voiceModeBtn" onclick="toggleHinaVoice()" title="Toggle spoken anime voice mode">🔇 Voice</button>
         <button class="top-pill" id="privateBtn" onclick="togglePrivate()">🕶️ Private</button>
-        <button class="icon-btn" title="Settings" onclick="openSettings('appearance')">⚙️</button>
-        <span id="topAuthBtns" style="display:inline-flex;gap:6px;align-items:center;">
-          <button class="top-pill" onclick="openAuthModal('login')">Sign in</button>
-          <button class="btn-white" style="padding:6px 14px;border-radius:999px;font-size:12.5px;" onclick="openAuthModal('signup')">Sign up</button>
-        </span>
       </div>
     </div>
 
@@ -1293,7 +1288,8 @@
       const proj = STATE.projects.find(p => p.id === STATE.activeProjectId);
       if (proj) parts.push('Project: ' + proj.name);
       document.getElementById('activeContextBadge').textContent = parts.join(' · ');
-      document.getElementById('topBotLabel').textContent = bot ? bot.name : 'H.I.N.A Bot';
+      const topBot = document.getElementById('topBotLabel');
+      if (topBot) topBot.textContent = bot ? bot.name : 'H.I.N.A Bot';
       document.getElementById('shareBtn').style.display = (STATE.user && STATE.activeChatId && !STATE.privateMode) ? 'inline-flex' : 'none';
     }
 
@@ -1847,7 +1843,7 @@
       if (vb) vb.textContent = on ? '🔊 Voice' : '🔇 Voice';
       const tb = document.getElementById('voiceModeBtn');
       if (tb) {
-        tb.textContent = on ? '🔊 Voice' : '🔇 Voice';
+        tb.textContent = on ? '🔊 \u00a0Voice: On' : '🔇 \u00a0Voice: Off';
         tb.classList.toggle('on', on);
       }
     }

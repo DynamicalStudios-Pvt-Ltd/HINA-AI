@@ -562,7 +562,9 @@
     .plus-sep { height: 1px; background: var(--border); margin: 4px 6px; }
     .canvas-drawer { position: fixed; top: 48px; right: 0; bottom: 0; width: min(560px, 50vw); background: #121215; border-left: 1px solid var(--border); z-index: 55; display: none; flex-direction: column; box-shadow: -16px 0 40px rgba(0,0,0,0.6); }
     .canvas-drawer.open { display: flex; }
-    @media (max-width: 900px) { .canvas-drawer { width: 100vw; } }
+    main { transition: margin-right 0.2s ease; }
+    body.canvas-open main { margin-right: min(560px, 50vw); }
+    @media (max-width: 900px) { .canvas-drawer { width: 100vw; } body.canvas-open main { margin-right: 0; } }
     .mode-btn { background: transparent; border: 0; color: var(--text); font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 5px 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; }
     .mode-btn:hover { background: var(--surface-2); }
     .mode-pop { position: absolute; right: 0; top: calc(100% + 8px); width: 304px; max-height: min(350px, 46vh); overflow-y: auto; background: #1e1e21; border: 1px solid var(--border); border-radius: 14px; padding: 6px; box-shadow: 0 16px 42px rgba(0,0,0,0.65); display: none; z-index: 60; scrollbar-width: thin; scrollbar-color: #383842 transparent; }
@@ -1241,15 +1243,6 @@
     </div>
   </div>
 
-  <!-- Interactive Live Code / Canvas Preview Panel -->
-  <aside id="canvasPane" class="canvas-pane">
-    <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
-      <strong>🎨 H.I.N.A Live Canvas Preview</strong>
-      <button class="icon-btn" onclick="closeCanvas()">✕</button>
-    </div>
-    <iframe id="canvasFrame" sandbox="allow-scripts" style="flex:1;border:0;background:#fff;"></iframe>
-  </aside>
-
   <!-- Free-Roam Full-Screen H.I.N.A Overlay (pointer-events:none so UI behind remains clickable) -->
   <div id="hinaRoamStage" class="hina-roam-stage"></div>
   <div id="hinaSpeechBubble" class="hina-speech-bubble" onclick="pokeHina()"></div>
@@ -1483,6 +1476,7 @@
     }
     function openCanvas(title, lang, code) {
       document.getElementById('canvasDrawer').classList.add('open');
+      document.body.classList.add('canvas-open');
       document.getElementById('canvasTitle').textContent = title || 'H.I.N.A Canvas';
       document.getElementById('canvasCode').value = code || '';
       syncCanvasPreview();
@@ -1500,7 +1494,11 @@
       document.getElementById('canvasFrame').style.display = tab === 'preview' ? 'block' : 'none';
       document.getElementById('canvasCode').style.display = tab === 'code' ? 'block' : 'none';
     }
-    function closeCanvas() { document.getElementById('canvasDrawer').classList.remove('open'); }
+    function closeCanvas() {
+      document.getElementById('canvasDrawer')?.classList.remove('open');
+      document.body.classList.remove('canvas-open');
+    }
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCanvas(); });
     function downloadCanvasFile() {
       const code = document.getElementById('canvasCode').value || '';
       const blob = new Blob([code], { type: 'text/html' });
@@ -1808,18 +1806,20 @@
       setTimeout(() => btn.textContent = old, 1400);
     }
     function previewCodeCanvas(idx) {
-      const src = window._CODE_CACHE[idx] || '';
-      document.getElementById('canvasFrame').srcdoc = src;
-      document.getElementById('canvasPane').classList.add('open');
+      openCanvas('H.I.N.A Code Preview', 'html', window._CODE_CACHE[idx] || '');
     }
-    function closeCanvas() { document.getElementById('canvasPane').classList.remove('open'); }
 
     function formatReplyHtml(text) {
       const esc = (s) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
       const parts = String(text || '').split(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g);
       let html = '';
       for (let i = 0; i < parts.length; i += 3) {
-        if (parts[i]) html += esc(parts[i]).replace(/\n/g, '<br>');
+        if (parts[i]) {
+          html += esc(parts[i])
+            .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+            .replace(/`([^`\n]+)`/g, '<code style="background:rgba(255,255,255,0.08);padding:2px 5px;border-radius:4px;">$1</code>')
+            .replace(/\n/g, '<br>');
+        }
         if (i + 2 < parts.length) {
           const lang = (parts[i + 1] || 'code').toLowerCase();
           const codeTxt = parts[i + 2].trim();

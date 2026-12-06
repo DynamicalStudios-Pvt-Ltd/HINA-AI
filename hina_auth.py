@@ -50,6 +50,7 @@ def default_user_settings() -> Dict[str, Any]:
             "ctrl_enter_submit": False,
             "auto_scroll": True,
             "voice": "Anime Soft (H.I.N.A)",
+            "speak_out": False,
             "speed": "Normal",
             "personality": "Warm & Witty",
             "dictation_refinement": "Tidy up",

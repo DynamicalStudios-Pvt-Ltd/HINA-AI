@@ -749,6 +749,7 @@
         <button class="top-pill" id="shareBtn" style="display:none;" onclick="shareActiveChat()">🔗 Share</button>
         <button class="top-pill" onclick="openSettings('account')">🤖 <span id="topBotLabel">H.I.N.A Bot</span></button>
         <button class="top-pill" id="avatarToggleBtn" onclick="toggleHinaAvatar()">💃 3D H.I.N.A</button>
+        <button class="top-pill" id="voiceModeBtn" onclick="toggleHinaVoice()" title="Toggle spoken anime voice mode">🔇 Voice</button>
         <button class="top-pill" id="privateBtn" onclick="togglePrivate()">🕶️ Private</button>
         <button class="icon-btn" title="Settings" onclick="openSettings('appearance')">⚙️</button>
         <span id="topAuthBtns" style="display:inline-flex;gap:6px;align-items:center;">
@@ -1108,7 +1109,7 @@
     <button class="mini-act" onclick="pokeHina()" title="Poke or tease H.I.N.A">👉 Poke</button>
     <button class="mini-act" id="roamWalkBtn" onclick="toggleHinaRoamWalk()">⏸️ Stay</button>
     <button class="mini-act" id="roamSizeBtn" onclick="cycleHinaSize()" title="Cycle H.I.N.A size (S / M / L)">📏 Size: M</button>
-    <button class="mini-act" id="roamVoiceBtn" onclick="toggleHinaVoice()" title="Toggle soft anime voice">🔊 Voice</button>
+    <button class="mini-act" id="roamVoiceBtn" onclick="toggleHinaVoice()" title="Toggle soft anime voice">🔇 Voice</button>
     <button class="mini-act" id="roamMindBtn" onclick="toggleHinaMind()">💭 Mind: On</button>
     <button class="mini-act" onclick="setAvatarMood('teasing')">😏</button>
     <button class="mini-act" onclick="setAvatarMood('happy')">😊</button>
@@ -1170,7 +1171,7 @@
       activeBotId: null,
       activeProjectId: null,
       privateMode: false,
-      speakOut: true,
+      speakOut: false,
       model: 'hina-pro',
       modeName: 'Auto · H.I.N.A Pro',
       models: [],
@@ -1335,9 +1336,8 @@
       }
       if (STATE.settings?.behavior?.speak_out !== undefined) {
         STATE.speakOut = !!STATE.settings.behavior.speak_out;
-        const vb = document.getElementById('roamVoiceBtn');
-        if (vb) vb.textContent = STATE.speakOut ? '🔊 Voice' : '🔇 Muted';
       }
+      syncVoiceUi();
       const gt = document.getElementById('gOAuthTag'); if (gt) gt.textContent = STATE.googleOAuthEnabled ? '· Live' : '';
       const ght = document.getElementById('ghOAuthTag'); if (ght) ght.textContent = STATE.githubOAuthEnabled ? '· Live' : '';
       applyVisualSettings();
@@ -1621,7 +1621,7 @@
         bCopy.onclick = () => { navigator.clipboard?.writeText(text || ''); bCopy.textContent = '✓'; setTimeout(() => bCopy.textContent = '📋', 1200); };
         const bSpk = document.createElement('button');
         bSpk.className = 'icon-act'; bSpk.textContent = '🔊'; bSpk.title = 'Speak reply';
-        bSpk.onclick = () => { STATE.speakOut = true; speakIfEnabled(text, true); };
+        bSpk.onclick = () => { speakIfEnabled(text, true); };
         const bGood = document.createElement('button');
         bGood.className = 'icon-act'; bGood.textContent = '👍'; bGood.title = 'Good reply';
         bGood.onclick = () => { sendFeedback('positive'); bGood.textContent = '💛'; };
@@ -1841,11 +1841,22 @@
       if (STATE._ttsSeq === seq) speakBrowserFallback(clean, beh);
     }
 
+    function syncVoiceUi() {
+      const on = !!STATE.speakOut;
+      const vb = document.getElementById('roamVoiceBtn');
+      if (vb) vb.textContent = on ? '🔊 Voice' : '🔇 Voice';
+      const tb = document.getElementById('voiceModeBtn');
+      if (tb) {
+        tb.textContent = on ? '🔊 Voice' : '🔇 Voice';
+        tb.classList.toggle('on', on);
+      }
+    }
+
     function toggleHinaVoice() {
       STATE.speakOut = !STATE.speakOut;
       STATE._ttsSeq = (STATE._ttsSeq || 0) + 1;
-      const vb = document.getElementById('roamVoiceBtn');
-      if (vb) vb.textContent = STATE.speakOut ? '🔊 Voice' : '🔇 Muted';
+      syncVoiceUi();
+      saveSettingPatch({ behavior: { speak_out: STATE.speakOut } });
       if (!STATE.speakOut) {
         if (window._hinaAudio) { try { window._hinaAudio.pause(); } catch {} }
         if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch {} }
@@ -2409,7 +2420,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
                 <button class="btn-dark" onclick="speakIfEnabled('Hey boss, missing me already? Give me a real problem to solve!', true)">▶ Test</button>
               </div>
             </div>
-            <div class="set-row"><div>Speak Replies Out Loud</div><label class="switch"><input type="checkbox" ${STATE.speakOut?'checked':''} onchange="STATE.speakOut=this.checked;saveSettingPatch({behavior:{speak_out:this.checked}});const vb=document.getElementById('roamVoiceBtn');if(vb)vb.textContent=STATE.speakOut?'🔊 Voice':'🔇 Muted';" /><span class="slider"></span></label></div>
+            <div class="set-row"><div>Speak Replies Out Loud</div><label class="switch"><input type="checkbox" ${STATE.speakOut?'checked':''} onchange="STATE.speakOut=this.checked;syncVoiceUi();saveSettingPatch({behavior:{speak_out:this.checked}});" /><span class="slider"></span></label></div>
             <div class="set-row"><div>Speed</div><select class="sel-dark" onchange="saveSettingPatch({behavior:{speed:this.value}})"><option ${bh.speed==='Normal'?'selected':''}>Normal</option><option ${bh.speed==='Fast'?'selected':''}>Fast</option><option ${bh.speed==='Slow'?'selected':''}>Slow</option></select></div>
             <div class="set-row"><div>Personality</div><select class="sel-dark" onchange="saveSettingPatch({behavior:{personality:this.value}})"><option ${bh.personality==='Warm & Witty'?'selected':''}>Warm &amp; Witty</option><option ${bh.personality==='Assistant'?'selected':''}>Assistant</option><option ${bh.personality==='Formal'?'selected':''}>Formal</option><option ${bh.personality==='Playful'?'selected':''}>Playful</option></select></div>
             <div class="set-row"><div>Dictation Refinement<div class="set-sub">How much H.I.N.A refines speech-to-text transcriptions</div></div><select class="sel-dark" onchange="saveSettingPatch({behavior:{dictation_refinement:this.value}})"><option ${bh.dictation_refinement==='Tidy up'?'selected':''}>Tidy up</option><option ${bh.dictation_refinement==='Raw'?'selected':''}>Raw</option></select></div>

@@ -439,6 +439,137 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_password_reset_quota_key_rotation_billing_admin_and_legal_routes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pol = HinaPolicyEngine(os.path.join(tmp, "company_rules.json"))
+            jarvis = HinaJarvis(
+                ckpt_path=os.path.join(tmp, "ckpt.json"),
+                memory_path=os.path.join(tmp, "mem.json"),
+                enable_voice=False,
+                start_daemon=False,
+                safe_mode=True,
+                use_base_ckpt=True,
+                policy=pol,
+            )
+            keys = HinaKeyManager(os.path.join(tmp, "keys.json"))
+            tenants = HinaTenantHub(tenants_root=os.path.join(tmp, "tenants"), use_base_ckpt=True, policy=pol)
+            accounts = HinaAccountManager(os.path.join(tmp, "users.json"))
+            srv, ctx = create_server(
+                host="127.0.0.1",
+                port=0,
+                jarvis=jarvis,
+                keys=keys,
+                tenants=tenants,
+                policy=pol,
+                admin_secret="admin-sec-999",
+                accounts=accounts,
+            )
+            ctx.guest_daily_limit = 2
+            port = srv.server_address[1]
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                adm = {"X-Admin-Key": "admin-sec-999"}
+
+                # Legal & SEO pages
+                for route, needle in (("/terms", "Terms of Service"), ("/privacy", "Privacy Policy"), ("/robots.txt", "Allow: /")):
+                    with urllib.request.urlopen(base + route, timeout=5) as r:
+                        self.assertEqual(r.status, 200)
+                        self.assertIn(needle, r.read().decode("utf-8"))
+
+                # Guest daily limit blocks 3rd unauthenticated chat with 429
+                self.assertEqual(_http_json(base + "/api/chat", method="POST", body={"prompt": "hi", "model": "hina-v3"})[0], 200)
+                self.assertEqual(_http_json(base + "/api/chat", method="POST", body={"prompt": "hi again", "model": "hina-v3"})[0], 200)
+                self.assertEqual(_http_json(base + "/api/chat", method="POST", body={"prompt": "blocked", "model": "hina-v3"})[0], 429)
+
+                # Signup -> web chat consumes user's key quota & updates /api/auth/me usage
+                st_su, su = _http_json(
+                    base + "/api/auth/signup",
+                    method="POST",
+                    body={"name": "Sam", "email": "sam@gmail.com", "password": "oldpass123"},
+                )
+                self.assertEqual(st_su, 201)
+                old_key = su["api_key"]
+                sess_hdr = {"X-Session-Token": su["session_token"]}
+
+                st_chat, chat_res = _http_json(base + "/api/chat", method="POST", headers=sess_hdr, body={"prompt": "hello hina", "model": "hina-v3"})
+                self.assertEqual(st_chat, 200)
+                self.assertEqual(chat_res["usage"]["requests"], 1)
+
+                st_me, me = _http_json(base + "/api/auth/me", headers=sess_hdr)
+                self.assertEqual(st_me, 200)
+                self.assertEqual(me["usage"]["requests"], 1)
+
+                # Rotate personal API key revokes old key and mints a working new key
+                st_rot, rot = _http_json(base + "/api/auth/key/rotate", method="POST", headers=sess_hdr, body={})
+                self.assertEqual(st_rot, 200)
+                new_key = rot["api_key"]
+                self.assertNotEqual(old_key, new_key)
+                self.assertFalse(keys.verify_key(old_key, "chat", consume=False)[0])
+                self.assertTrue(keys.verify_key(new_key, "chat", consume=False)[0])
+
+                # Billing order + Founder Admin overview & 1-click user upgrade
+                st_chk, chk = _http_json(base + "/api/billing/checkout", method="POST", headers=sess_hdr, body={"plan": "pro", "note": "UPI ref 123"})
+                self.assertEqual(st_chk, 201)
+                ord_id = chk["order"]["id"]
+
+                st_ov, ov = _http_json(base + "/api/admin/overview", headers=adm)
+                self.assertEqual(st_ov, 200)
+                self.assertEqual(len(ov["users"]), 1)
+                self.assertEqual(ov["orders"][0]["id"], ord_id)
+
+                st_upg, upg = _http_json(
+                    base + "/api/admin/upgrade-user",
+                    method="POST",
+                    headers=adm,
+                    body={"user_id": su["id"], "plan": "pro", "order_id": ord_id},
+                )
+                self.assertEqual(st_upg, 200)
+                self.assertEqual(upg["user"]["plan"], "pro")
+                self.assertEqual(upg["key"]["quota_requests"], 50000)
+
+                # HINA_FREE_LOCAL_ONLY=1 prevents free/guest users from spending external GPU credits on /imagine
+                prev_fl = os.environ.get("HINA_FREE_LOCAL_ONLY")
+                os.environ["HINA_FREE_LOCAL_ONLY"] = "1"
+                try:
+                    # Sam was just upgraded to Pro above, so /imagine is not blocked with 402; create free user Bob to verify 402 gate
+                    st_b, su_b = _http_json(base + "/api/auth/signup", method="POST", body={"name": "Bob", "email": "bob@gmail.com", "password": "bobpass123"})
+                    self.assertEqual(st_b, 201)
+                    st_img_free, _ = _http_json(
+                        base + "/api/chat",
+                        method="POST",
+                        headers={"X-Session-Token": su_b["session_token"]},
+                        body={"prompt": "/imagine neon city", "model": "hina-pro"},
+                    )
+                    self.assertEqual(st_img_free, 402)
+                finally:
+                    if prev_fl is None:
+                        os.environ.pop("HINA_FREE_LOCAL_ONLY", None)
+                    else:
+                        os.environ["HINA_FREE_LOCAL_ONLY"] = prev_fl
+
+                # Forgot password OTP reset revokes old session & sets new password
+                reset_box = {}
+                ok_rst, _ = accounts.request_password_reset("sam@gmail.com", send_fn=lambda em, cd: reset_box.setdefault(em, cd))
+                self.assertTrue(ok_rst)
+                st_pr, pr = _http_json(
+                    base + "/api/auth/password/reset",
+                    method="POST",
+                    body={"email": "sam@gmail.com", "code": reset_box["sam@gmail.com"], "new_password": "brandnew999"},
+                )
+                self.assertEqual(st_pr, 200)
+                # Old session revoked on password reset
+                self.assertIsNone(_http_json(base + "/api/auth/me", headers=sess_hdr)[1]["user"])
+                # New password works
+                self.assertEqual(_http_json(base + "/api/auth/login", method="POST", body={"email": "sam@gmail.com", "password": "brandnew999"})[0], 200)
+                # Logout all clears session
+                st_lo, lo = _http_json(base + "/api/auth/logout-all", method="POST", headers={"X-Session-Token": pr["session_token"]}, body={})
+                self.assertEqual(st_lo, 200)
+                self.assertGreaterEqual(lo["logged_out_sessions"], 1)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

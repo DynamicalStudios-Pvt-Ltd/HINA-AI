@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import hmac
 import http.cookies
 import json
@@ -20,6 +21,7 @@ import re
 import secrets
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -29,20 +31,29 @@ from urllib.parse import parse_qs, urlparse
 
 from hina_auth import DEFAULT_USERS_PATH, HinaAccountManager, default_user_settings
 from hina_docs import DOCS_DIR, create_document
-from hina_jarvis import HinaJarvis, HinaTenantHub, PRO_IMAGE_READY, PRO_LLM_READY, get_shared_pro_engine
+from hina_jarvis import (
+    HinaJarvis,
+    HinaTenantHub,
+    PRO_IMAGE_READY,
+    PRO_LLM_READY,
+    get_shared_pro_engine,
+    remote_generate_image,
+    remote_image_configured,
+    remote_llm_configured,
+)
 from hina_keys import DEFAULT_KEYS_PATH, HinaKeyManager, PLAN_PRESETS
 from hina_policy import HinaPolicyEngine
 
 try:
     from hina_pro_engine import GENERATED_DIR
 except Exception:  # pragma: no cover
-    GENERATED_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "generated_images")
+    GENERATED_DIR = os.path.join(os.environ.get("HINA_DATA_DIR", "").strip() or os.path.dirname(os.path.abspath(__file__)), "generated_images")
 
 PUBLIC_PLANS = [
-    {"id": "free", "name": "Sandbox Trial", "price": "$0 / 7 days", "rpm_limit": 10, "quota_requests": 25, "features": ["hina-pro Coding", "SD 1.5 Images", "Isolated Memory"]},
-    {"id": "starter", "name": "Starter", "price": "Commercial", "rpm_limit": 60, "quota_requests": 5000, "features": ["hina-pro + hina-v3", "Streaming SSE", "Custom System Rules"]},
-    {"id": "pro", "name": "Pro Studio", "price": "Commercial", "rpm_limit": 240, "quota_requests": 50000, "features": ["Priority GPU Queue", "HD Image Generation", "Multi-Step Tools"]},
-    {"id": "enterprise", "name": "Enterprise Dedicated", "price": "Custom", "rpm_limit": 1000, "quota_requests": 0, "features": ["Unlimited Quota", "Custom QLoRA Weights", "Private Deployment"]},
+    {"id": "free", "name": "Free Studio", "price": "$0 / mo", "amount_cents": 0, "rpm_limit": 15, "quota_requests": 50, "features": ["hina-pro Coding", "SD 1.5 Images", "Isolated Memory + API Key"]},
+    {"id": "starter", "name": "Starter", "price": "$19 / mo", "amount_cents": 1900, "rpm_limit": 60, "quota_requests": 5000, "features": ["hina-pro + hina-v3", "Streaming SSE", "Custom System Rules"]},
+    {"id": "pro", "name": "Pro Studio", "price": "$49 / mo", "amount_cents": 4900, "rpm_limit": 240, "quota_requests": 50000, "features": ["Priority GPU Queue", "HD Image Generation", "Multi-Step Tools"]},
+    {"id": "enterprise", "name": "Enterprise Dedicated", "price": "Custom", "amount_cents": 19900, "rpm_limit": 1000, "quota_requests": 0, "features": ["Unlimited Quota", "Custom QLoRA Weights", "Private Deployment"]},
 ]
 
 
@@ -76,8 +87,67 @@ class HinaServerContext:
         self.allow_trial_keys = os.environ.get("HINA_ALLOW_TRIAL_KEYS", "1").strip() != "0"
         self._trial_lock = threading.Lock()
         self._trial_ips: Dict[str, List[float]] = {}
+        self._auth_lock = threading.Lock()
+        self._auth_ips: Dict[str, List[float]] = {}
+        self._guest_lock = threading.Lock()
+        self._guest_ips: Dict[str, List[float]] = {}
+        self.guest_daily_limit = int(os.environ.get("HINA_GUEST_DAILY_LIMIT", "25") or "25")
         self._oauth_states: Dict[str, float] = {}
         self.studio_html = self._load_studio_html()
+
+    def check_auth_rate(self, client_ip: str, limit: int = 25, window_sec: float = 300.0) -> bool:
+        now_t = time.time()
+        with self._auth_lock:
+            hist = [ts for ts in self._auth_ips.get(client_ip, []) if now_t - ts < window_sec]
+            if len(hist) >= limit:
+                self._auth_ips[client_ip] = hist
+                return False
+            hist.append(now_t)
+            self._auth_ips[client_ip] = hist
+            return True
+
+    def check_guest_quota(self, client_ip: str, consume: bool = True) -> Tuple[bool, int, int]:
+        limit = self.guest_daily_limit
+        if limit <= 0:
+            return True, 999999, 0
+        now_t = time.time()
+        with self._guest_lock:
+            hist = [ts for ts in self._guest_ips.get(client_ip, []) if now_t - ts < 86400.0]
+            if consume and len(hist) >= limit:
+                self._guest_ips[client_ip] = hist
+                return False, 0, limit
+            if consume:
+                hist.append(now_t)
+            self._guest_ips[client_ip] = hist
+            return True, max(0, limit - len(hist)), limit
+
+    def user_key_factory(self, label: str, email: str, plan: str = "free", prefix_tag: str = "User") -> Dict[str, Any]:
+        preset = PLAN_PRESETS.get(plan, PLAN_PRESETS["free"])
+        return self.keys.create_key(
+            label=f"{prefix_tag}: {label}",
+            plan=plan,
+            scopes=["chat", "image"],
+            rpm_limit=preset["rpm_limit"],
+            quota_requests=preset["quota_requests"],
+            quota_tokens=preset["quota_tokens"],
+            expires_days=preset["days_valid"],
+            customer_email=email,
+        )
+
+    def upgrade_user_account(self, user_id: str, plan: str) -> Optional[Dict[str, Any]]:
+        clean_plan = (plan or "pro").strip().lower()
+        if clean_plan not in PLAN_PRESETS:
+            return None
+        u_pub = self.accounts.update_user_plan(user_id, clean_plan)
+        if not u_pub:
+            return None
+        kid = u_pub.get("api_key_id", "")
+        upgraded_key = self.keys.upgrade_key_plan(kid, clean_plan) if kid else None
+        created_key = None
+        if upgraded_key is None:
+            created_key = self.user_key_factory(u_pub.get("name", "User"), u_pub.get("email", ""), plan=clean_plan)
+            u_pub = self.accounts.update_user_plan(user_id, clean_plan, api_key_info=created_key) or u_pub
+        return {"user": u_pub, "key": created_key or upgraded_key}
 
     @staticmethod
     def _load_studio_html() -> bytes:
@@ -155,14 +225,63 @@ def make_handler(ctx: HinaServerContext):
             self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()
 
-        def _read_json(self) -> Optional[Dict[str, Any]]:
+        def _client_ip(self) -> str:
+            return str(self.headers.get("X-Forwarded-For") or self.headers.get("CF-Connecting-IP") or self.client_address[0]).split(",")[0].strip()
+
+        def _is_https_request(self) -> bool:
+            host_hdr = str(self.headers.get("Host") or "")
+            return (
+                self.headers.get("X-Forwarded-Proto") == "https"
+                or ".trycloudflare.com" in host_hdr
+                or os.environ.get("HINA_PUBLIC_HTTPS", "").strip() == "1"
+            )
+
+        def _base_origin(self) -> str:
+            pub = os.environ.get("HINA_PUBLIC_URL", "").strip().rstrip("/")
+            if pub:
+                return pub
+            host_hdr = str(self.headers.get("Host") or f"{ctx.bind_host}:8787")
+            proto = "https" if self._is_https_request() else "http"
+            return f"{proto}://{host_hdr}"
+
+        def _session_cookie_header(self, token: str, max_age: int = 30 * 86400) -> str:
+            sec = "; Secure" if self._is_https_request() else ""
+            return f"hina_session={token}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{sec}"
+
+        def _send_html(self, status: int, html_body: str) -> None:
+            raw = html_body.encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _integrations_status(self, origin: str = "") -> Dict[str, Any]:
+            base = origin or self._base_origin()
+            return {
+                "google_oauth": bool(os.environ.get("GOOGLE_CLIENT_ID", "").strip() and os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()),
+                "github_oauth": bool(os.environ.get("GITHUB_CLIENT_ID", "").strip() and os.environ.get("GITHUB_CLIENT_SECRET", "").strip()),
+                "smtp_otp": HinaAccountManager.smtp_configured(),
+                "stripe": bool(os.environ.get("STRIPE_SECRET_KEY", "").strip()),
+                "payment_link": os.environ.get("HINA_PAYMENT_LINK", "").strip(),
+                "public_url": os.environ.get("HINA_PUBLIC_URL", "").strip() or base,
+                "google_redirect_uri": f"{base}/api/auth/google/callback",
+                "github_redirect_uri": f"{base}/api/auth/github/callback",
+            }
+
+        def _read_raw_body(self) -> bytes:
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
-                return None
+                return b""
             if length <= 0 or length > 1_048_576:
+                return b""
+            return self.rfile.read(length)
+
+        def _read_json(self) -> Optional[Dict[str, Any]]:
+            raw = self._read_raw_body()
+            if not raw:
                 return {}
-            raw = self.rfile.read(length)
             try:
                 data = json.loads(raw.decode("utf-8"))
                 return data if isinstance(data, dict) else None
@@ -230,6 +349,38 @@ def make_handler(ctx: HinaServerContext):
             parsed = urlparse(self.path)
             path = parsed.path
 
+            if path == "/robots.txt":
+                txt = b"User-agent: *\nAllow: /\n"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(txt)))
+                self.end_headers()
+                self.wfile.write(txt)
+                return
+
+            if path in ("/terms", "/privacy"):
+                is_terms = path == "/terms"
+                title = "Terms of Service" if is_terms else "Privacy Policy"
+                body_copy = (
+                    "<h3>1. Service &amp; Acceptable Use</h3><p>H.I.N.A AI Studio is provided by DynamicalStudios Pvt Ltd. Do not use the platform for illegal abuse, malware generation, or automated scraping beyond your plan RPM quota.</p>"
+                    "<h3>2. Plans &amp; API Keys</h3><p>Free Studio accounts receive 50 monthly requests and a personal <code>ds-hina-...</code> key. Commercial plans increase rate limits and quotas immediately upon activation.</p>"
+                    "<h3>3. Availability</h3><p>Generated images, documents, and code are yours to use commercially.</p>"
+                ) if is_terms else (
+                    "<h3>1. Account &amp; Session Data</h3><p>We store your email, display name, salted PBKDF2 password hash, encrypted API key hash, saved chats, and settings locally or on our hosted storage so your workspace persists across devices.</p>"
+                    "<h3>2. Private Chats</h3><p>Chats started in <strong>Private</strong> mode are never written to saved chat history.</p>"
+                    "<h3>3. Deletion &amp; Control</h3><p>You can delete chats, revoke shared links, rotate API keys, or sign out of all devices anytime in Settings.</p>"
+                )
+                self._send_html(
+                    200,
+                    f'<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                    f'<title>{title} — H.I.N.A AI Studio</title></head>'
+                    f'<body style="background:#141414;color:#f3f4f6;font-family:Inter,system-ui,sans-serif;max-width:740px;margin:40px auto;padding:0 18px;line-height:1.6;">'
+                    f'<a href="/" style="color:#93c5fd;text-decoration:none;">← Back to H.I.N.A AI Studio</a>'
+                    f'<h1 style="margin-top:16px;">{title}</h1><p style="color:#8e8e93;font-size:13px;">DynamicalStudios Pvt Ltd · H.I.N.A AI Studio</p>'
+                    f'{body_copy}</body></html>',
+                )
+                return
+
             if path == "/" or path == "/index.html":
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -243,11 +394,13 @@ def make_handler(ctx: HinaServerContext):
                 self._send_json(200, {
                     "status": "ok",
                     "product": "H.I.N.A AI",
-                    "version": "3.2.0",
+                    "version": "3.4.0",
                     "vendor": "DynamicalStudios Pvt Ltd",
                     "engine": ctx.jarvis.brain.stats().get("engine", "pure_python"),
-                    "pro_llm_ready": PRO_LLM_READY,
-                    "pro_image_ready": PRO_IMAGE_READY,
+                    "pro_llm_ready": PRO_LLM_READY or remote_llm_configured(),
+                    "pro_image_ready": PRO_IMAGE_READY or remote_image_configured(),
+                    "remote_llm_ready": remote_llm_configured(),
+                    "remote_image_ready": remote_image_configured(),
                     "pro_status": pro.status() if pro else None,
                     "safe_mode": ctx.jarvis.safe_mode,
                     "active_api_keys": ctx.keys.active_count(),
@@ -258,8 +411,8 @@ def make_handler(ctx: HinaServerContext):
                 self._send_json(200, {
                     "vendor": "DynamicalStudios Pvt Ltd",
                     "allow_trial_keys": ctx.allow_trial_keys,
-                    "pro_llm_ready": PRO_LLM_READY,
-                    "pro_image_ready": PRO_IMAGE_READY,
+                    "pro_llm_ready": PRO_LLM_READY or remote_llm_configured(),
+                    "pro_image_ready": PRO_IMAGE_READY or remote_image_configured(),
                     "plans": PUBLIC_PLANS,
                 })
                 return
@@ -297,13 +450,19 @@ def make_handler(ctx: HinaServerContext):
 
             if path == "/api/auth/me":
                 u = self._current_user()
-                gid = bool(os.environ.get("GOOGLE_CLIENT_ID", "").strip() and os.environ.get("GOOGLE_CLIENT_SECRET", "").strip())
-                ghid = bool(os.environ.get("GITHUB_CLIENT_ID", "").strip() and os.environ.get("GITHUB_CLIENT_SECRET", "").strip())
+                integ = self._integrations_status()
+                usage = ctx.keys.get_key(u["api_key_id"]) if (u and u.get("api_key_id")) else None
+                _, g_rem, g_lim = ctx.check_guest_quota(self._client_ip(), consume=False)
                 self._send_json(200, {
                     "user": HinaAccountManager._public_user(u) if u else None,
-                    "google_oauth_enabled": gid,
-                    "github_oauth_enabled": ghid,
-                    "smtp_otp_enabled": HinaAccountManager.smtp_configured(),
+                    "usage": usage,
+                    "guest_usage": {"remaining": g_rem, "limit": g_lim},
+                    "google_oauth_enabled": integ["google_oauth"],
+                    "github_oauth_enabled": integ["github_oauth"],
+                    "smtp_otp_enabled": integ["smtp_otp"],
+                    "stripe_enabled": integ["stripe"],
+                    "payment_link": integ["payment_link"],
+                    "public_url": integ["public_url"],
                     "guest_settings": default_user_settings(),
                 })
                 return
@@ -316,11 +475,12 @@ def make_handler(ctx: HinaServerContext):
                         "error": "Google 1-Click OAuth is not configured yet (set GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in .env). Use Gmail/Email Sign-Up right in the login modal!"
                     })
                     return
+                now_t = time.time()
+                for st_k in [k for k, ts in list(ctx._oauth_states.items()) if now_t - ts > 600]:
+                    ctx._oauth_states.pop(st_k, None)
                 state = secrets.token_urlsafe(16)
-                ctx._oauth_states[state] = time.time()
-                host_hdr = str(self.headers.get("Host") or "127.0.0.1:8787")
-                proto = "https" if (self.headers.get("X-Forwarded-Proto") == "https" or ".trycloudflare.com" in host_hdr) else "http"
-                redir = f"{proto}://{host_hdr}/api/auth/google/callback"
+                ctx._oauth_states[state] = now_t
+                redir = f"{self._base_origin()}/api/auth/google/callback"
                 g_url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
                     "client_id": cid, "redirect_uri": redir, "response_type": "code",
                     "scope": "openid email profile", "state": state, "prompt": "select_account",
@@ -334,39 +494,38 @@ def make_handler(ctx: HinaServerContext):
                 qs = parse_qs(parsed.query)
                 code = (qs.get("code") or [""])[0]
                 state = (qs.get("state") or [""])[0]
-                if not code or state not in ctx._oauth_states:
-                    self._send_json(400, {"error": "Invalid OAuth state or code"})
+                ts = ctx._oauth_states.pop(state, None)
+                if not code or ts is None or (time.time() - ts > 600):
+                    self._send_html(400, "<h3>Invalid or expired Google sign-in state.</h3><a href='/'>Return to H.I.N.A Studio</a>")
                     return
-                ctx._oauth_states.pop(state, None)
                 cid = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
                 csec = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
-                host_hdr = str(self.headers.get("Host") or "127.0.0.1:8787")
-                proto = "https" if (self.headers.get("X-Forwarded-Proto") == "https" or ".trycloudflare.com" in host_hdr) else "http"
-                redir = f"{proto}://{host_hdr}/api/auth/google/callback"
-                token_data = urllib.parse.urlencode({
-                    "code": code, "client_id": cid, "client_secret": csec,
-                    "redirect_uri": redir, "grant_type": "authorization_code",
-                }).encode("utf-8")
-                req = urllib.request.Request("https://oauth2.googleapis.com/token", data=token_data, method="POST")
-                with urllib.request.urlopen(req, timeout=10) as resp:
-                    tok_json = json.loads(resp.read().decode("utf-8"))
-                ureq = urllib.request.Request(
-                    "https://openidconnect.googleapis.com/v1/userinfo",
-                    headers={"Authorization": f"Bearer {tok_json['access_token']}"},
-                )
-                with urllib.request.urlopen(ureq, timeout=10) as uresp:
-                    prof = json.loads(uresp.read().decode("utf-8"))
+                redir = f"{self._base_origin()}/api/auth/google/callback"
+                try:
+                    token_data = urllib.parse.urlencode({
+                        "code": code, "client_id": cid, "client_secret": csec,
+                        "redirect_uri": redir, "grant_type": "authorization_code",
+                    }).encode("utf-8")
+                    req = urllib.request.Request("https://oauth2.googleapis.com/token", data=token_data, method="POST")
+                    with urllib.request.urlopen(req, timeout=10) as resp:
+                        tok_json = json.loads(resp.read().decode("utf-8"))
+                    ureq = urllib.request.Request(
+                        "https://openidconnect.googleapis.com/v1/userinfo",
+                        headers={"Authorization": f"Bearer {tok_json['access_token']}"},
+                    )
+                    with urllib.request.urlopen(ureq, timeout=10) as uresp:
+                        prof = json.loads(uresp.read().decode("utf-8"))
+                except Exception as exc:
+                    self._send_html(502, f"<h3>Google Sign-In failed: {str(exc).replace('<', '&lt;')}</h3><a href='/'>Return to H.I.N.A Studio</a>")
+                    return
                 uinfo = ctx.accounts.upsert_oauth_user(
                     email=prof["email"],
                     name=prof.get("name", ""),
                     provider="google",
-                    key_factory=lambda lbl, em: ctx.keys.create_key(
-                        label=f"User: {lbl}", plan="free", scopes=["chat", "image"],
-                        rpm_limit=15, quota_requests=50, quota_tokens=30_000, expires_days=30, customer_email=em,
-                    ),
+                    key_factory=lambda lbl, em: ctx.user_key_factory(lbl, em, plan="free", prefix_tag="Google"),
                 )
                 self.send_response(302)
-                self.send_header("Set-Cookie", f"hina_session={uinfo['session_token']}; Path=/; HttpOnly; SameSite=Lax")
+                self.send_header("Set-Cookie", self._session_cookie_header(uinfo["session_token"]))
                 self.send_header("Location", "/")
                 self.end_headers()
                 return
@@ -377,11 +536,12 @@ def make_handler(ctx: HinaServerContext):
                 if not cid or not csec:
                     self._send_json(501, {"error": "GitHub OAuth requires GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET in .env."})
                     return
+                now_t = time.time()
+                for st_k in [k for k, ts in list(ctx._oauth_states.items()) if now_t - ts > 600]:
+                    ctx._oauth_states.pop(st_k, None)
                 state = secrets.token_urlsafe(16)
-                ctx._oauth_states[state] = time.time()
-                host_hdr = str(self.headers.get("Host") or "127.0.0.1:8787")
-                proto = "https" if (self.headers.get("X-Forwarded-Proto") == "https" or ".trycloudflare.com" in host_hdr) else "http"
-                redir = f"{proto}://{host_hdr}/api/auth/github/callback"
+                ctx._oauth_states[state] = now_t
+                redir = f"{self._base_origin()}/api/auth/github/callback"
                 gh_url = "https://github.com/login/oauth/authorize?" + urllib.parse.urlencode({
                     "client_id": cid, "redirect_uri": redir, "scope": "read:user user:email", "state": state,
                 })
@@ -394,46 +554,68 @@ def make_handler(ctx: HinaServerContext):
                 qs = parse_qs(parsed.query)
                 code = (qs.get("code") or [""])[0]
                 state = (qs.get("state") or [""])[0]
-                if not code or state not in ctx._oauth_states:
-                    self._send_json(400, {"error": "Invalid GitHub OAuth state or code"})
+                ts = ctx._oauth_states.pop(state, None)
+                if not code or ts is None or (time.time() - ts > 600):
+                    self._send_html(400, "<h3>Invalid or expired GitHub sign-in state.</h3><a href='/'>Return to H.I.N.A Studio</a>")
                     return
-                ctx._oauth_states.pop(state, None)
                 cid = os.environ.get("GITHUB_CLIENT_ID", "").strip()
                 csec = os.environ.get("GITHUB_CLIENT_SECRET", "").strip()
-                tok_req = urllib.request.Request(
-                    "https://github.com/login/oauth/access_token",
-                    data=urllib.parse.urlencode({"client_id": cid, "client_secret": csec, "code": code}).encode("utf-8"),
-                    headers={"Accept": "application/json"},
-                    method="POST",
-                )
-                with urllib.request.urlopen(tok_req, timeout=10) as resp:
-                    tok_json = json.loads(resp.read().decode("utf-8"))
-                gh_tok = tok_json["access_token"]
-                gh_hdrs = {"Authorization": f"Bearer {gh_tok}", "User-Agent": "DynamicalStudios-HINA/3.3"}
-                with urllib.request.urlopen(urllib.request.Request("https://api.github.com/user", headers=gh_hdrs), timeout=10) as ur:
-                    prof = json.loads(ur.read().decode("utf-8"))
-                gh_email = (prof.get("email") or "").strip()
-                if not gh_email:
-                    try:
-                        with urllib.request.urlopen(urllib.request.Request("https://api.github.com/user/emails", headers=gh_hdrs), timeout=10) as er:
-                            emails = json.loads(er.read().decode("utf-8"))
-                            prim = next((e["email"] for e in emails if e.get("primary")), None) or emails[0]["email"]
-                            gh_email = prim
-                    except Exception:
-                        gh_email = f"{prof.get('login', 'github')}@users.noreply.github.com"
+                try:
+                    tok_req = urllib.request.Request(
+                        "https://github.com/login/oauth/access_token",
+                        data=urllib.parse.urlencode({"client_id": cid, "client_secret": csec, "code": code}).encode("utf-8"),
+                        headers={"Accept": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(tok_req, timeout=10) as resp:
+                        tok_json = json.loads(resp.read().decode("utf-8"))
+                    gh_tok = tok_json["access_token"]
+                    gh_hdrs = {"Authorization": f"Bearer {gh_tok}", "User-Agent": "DynamicalStudios-HINA/3.3"}
+                    with urllib.request.urlopen(urllib.request.Request("https://api.github.com/user", headers=gh_hdrs), timeout=10) as ur:
+                        prof = json.loads(ur.read().decode("utf-8"))
+                    gh_email = (prof.get("email") or "").strip()
+                    if not gh_email:
+                        try:
+                            with urllib.request.urlopen(urllib.request.Request("https://api.github.com/user/emails", headers=gh_hdrs), timeout=10) as er:
+                                emails = json.loads(er.read().decode("utf-8"))
+                                prim = next((e["email"] for e in emails if e.get("primary")), None) or emails[0]["email"]
+                                gh_email = prim
+                        except Exception:
+                            gh_email = f"{prof.get('login', 'github')}@users.noreply.github.com"
+                except Exception as exc:
+                    self._send_html(502, f"<h3>GitHub Sign-In failed: {str(exc).replace('<', '&lt;')}</h3><a href='/'>Return to H.I.N.A Studio</a>")
+                    return
                 uinfo = ctx.accounts.upsert_oauth_user(
                     email=gh_email,
                     name=prof.get("name") or prof.get("login") or "GitHub User",
                     provider="github",
-                    key_factory=lambda lbl, em: ctx.keys.create_key(
-                        label=f"GitHub: {lbl}", plan="free", scopes=["chat", "image"],
-                        rpm_limit=15, quota_requests=50, quota_tokens=30_000, expires_days=30, customer_email=em,
-                    ),
+                    key_factory=lambda lbl, em: ctx.user_key_factory(lbl, em, plan="free", prefix_tag="GitHub"),
                 )
                 self.send_response(302)
-                self.send_header("Set-Cookie", f"hina_session={uinfo['session_token']}; Path=/; HttpOnly; SameSite=Lax")
+                self.send_header("Set-Cookie", self._session_cookie_header(uinfo["session_token"]))
                 self.send_header("Location", "/")
                 self.end_headers()
+                return
+
+            if path == "/api/billing/orders":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in required"})
+                    return
+                self._send_json(200, {"orders": ctx.accounts.list_orders(u["id"])})
+                return
+
+            if path == "/api/admin/overview":
+                if not self._is_local_admin_allowed():
+                    self._send_json(403, {"error": "Admin secret (X-Admin-Key) or admin API key required"})
+                    return
+                self._send_json(200, {
+                    "users": ctx.accounts.list_users_admin(),
+                    "keys": ctx.keys.list_keys(),
+                    "orders": ctx.accounts.list_orders(),
+                    "integrations": self._integrations_status(),
+                    "guest_daily_limit": ctx.guest_daily_limit,
+                })
                 return
 
             if path.startswith("/docs/"):
@@ -589,10 +771,55 @@ def make_handler(ctx: HinaServerContext):
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path
+
+            if path == "/api/billing/webhook":
+                raw_payload = self._read_raw_body()
+                wh_sec = os.environ.get("STRIPE_WEBHOOK_SECRET", "").strip()
+                if wh_sec:
+                    sig_hdr = str(self.headers.get("Stripe-Signature", ""))
+                    parts = dict(item.split("=", 1) for item in sig_hdr.split(",") if "=" in item)
+                    ts_part = parts.get("t", "")
+                    v1_sig = parts.get("v1", "")
+                    signed = f"{ts_part}.{raw_payload.decode('utf-8', errors='replace')}".encode("utf-8")
+                    expected = hmac.new(wh_sec.encode("utf-8"), signed, hashlib.sha256).hexdigest()
+                    if not ts_part or not v1_sig or not hmac.compare_digest(expected, v1_sig):
+                        self._send_json(400, {"error": "Invalid Stripe webhook signature"})
+                        return
+                try:
+                    event = json.loads(raw_payload.decode("utf-8")) if raw_payload else {}
+                except Exception:
+                    self._send_json(400, {"error": "Invalid webhook JSON"})
+                    return
+                if event.get("type") == "checkout.session.completed":
+                    sess_obj = (event.get("data") or {}).get("object") or {}
+                    meta = sess_obj.get("metadata") or {}
+                    uid = str(meta.get("user_id", ""))
+                    plan = str(meta.get("plan", "pro"))
+                    ord_id = str(meta.get("order_id", ""))
+                    if ord_id:
+                        ctx.accounts.mark_order_paid(ord_id)
+                    if uid:
+                        ctx.upgrade_user_account(uid, plan)
+                self._send_json(200, {"received": True})
+                return
+
             body = self._read_json()
             if body is None:
                 self._send_json(400, {"error": "Invalid JSON body"})
                 return
+
+            if path in (
+                "/api/auth/signup",
+                "/api/auth/login",
+                "/api/auth/apikey",
+                "/api/auth/otp/request",
+                "/api/auth/otp/verify",
+                "/api/auth/password/forgot",
+                "/api/auth/password/reset",
+            ):
+                if not ctx.check_auth_rate(self._client_ip()):
+                    self._send_json(429, {"error": "Too many authentication attempts. Please wait a few minutes and try again."})
+                    return
 
             if path == "/api/auth/signup":
                 email = str(body.get("email", "")).strip()
@@ -600,23 +827,14 @@ def make_handler(ctx: HinaServerContext):
                 name = str(body.get("name", "")).strip()
                 key_info = None
                 if email:
-                    key_info = ctx.keys.create_key(
-                        label=f"User: {name or email.split('@')[0]}",
-                        plan="free",
-                        scopes=["chat", "image"],
-                        rpm_limit=15,
-                        quota_requests=50,
-                        quota_tokens=30_000,
-                        expires_days=30,
-                        customer_email=email,
-                    )
+                    key_info = ctx.user_key_factory(name or email.split("@")[0], email, plan="free", prefix_tag="User")
                 ok, res = ctx.accounts.signup(email=email, password=password, name=name, provider="email", api_key_info=key_info)
                 if not ok:
                     if key_info:
                         ctx.keys.revoke_key(key_info["id"])
                     self._send_json(400, res)
                     return
-                self._send_json(201, res, extra_headers={"Set-Cookie": f"hina_session={res['session_token']}; Path=/; HttpOnly; SameSite=Lax"})
+                self._send_json(201, res, extra_headers={"Set-Cookie": self._session_cookie_header(res["session_token"])})
                 return
 
             if path == "/api/auth/login":
@@ -624,12 +842,21 @@ def make_handler(ctx: HinaServerContext):
                 if not ok:
                     self._send_json(401, res)
                     return
-                self._send_json(200, res, extra_headers={"Set-Cookie": f"hina_session={res['session_token']}; Path=/; HttpOnly; SameSite=Lax"})
+                self._send_json(200, res, extra_headers={"Set-Cookie": self._session_cookie_header(res["session_token"])})
                 return
 
             if path == "/api/auth/logout":
                 ctx.accounts.logout(self._session_token())
-                self._send_json(200, {"logged_out": True}, extra_headers={"Set-Cookie": "hina_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"})
+                self._send_json(200, {"logged_out": True}, extra_headers={"Set-Cookie": self._session_cookie_header("", max_age=0)})
+                return
+
+            if path == "/api/auth/logout-all":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in required"})
+                    return
+                revoked_n = ctx.accounts.logout_all(u["id"])
+                self._send_json(200, {"logged_out_sessions": revoked_n}, extra_headers={"Set-Cookie": self._session_cookie_header("", max_age=0)})
                 return
 
             if path == "/api/auth/apikey":
@@ -639,7 +866,7 @@ def make_handler(ctx: HinaServerContext):
                     self._send_json(401, {"error": msg})
                     return
                 uinfo = ctx.accounts.upsert_apikey_user(rec)
-                self._send_json(200, uinfo, extra_headers={"Set-Cookie": f"hina_session={uinfo['session_token']}; Path=/; HttpOnly; SameSite=Lax"})
+                self._send_json(200, uinfo, extra_headers={"Set-Cookie": self._session_cookie_header(uinfo["session_token"])})
                 return
 
             if path == "/api/auth/otp/request":
@@ -651,15 +878,129 @@ def make_handler(ctx: HinaServerContext):
                 ok, res = ctx.accounts.verify_otp(
                     email=str(body.get("email", "")),
                     code=str(body.get("code", "")),
-                    key_factory=lambda lbl, em: ctx.keys.create_key(
-                        label=f"User: {lbl}", plan="free", scopes=["chat", "image"],
-                        rpm_limit=15, quota_requests=50, quota_tokens=30_000, expires_days=30, customer_email=em,
-                    ),
+                    key_factory=lambda lbl, em: ctx.user_key_factory(lbl, em, plan="free", prefix_tag="User"),
                 )
                 if not ok:
                     self._send_json(400, res)
                     return
-                self._send_json(200, res, extra_headers={"Set-Cookie": f"hina_session={res['session_token']}; Path=/; HttpOnly; SameSite=Lax"})
+                self._send_json(200, res, extra_headers={"Set-Cookie": self._session_cookie_header(res["session_token"])})
+                return
+
+            if path == "/api/auth/password/forgot":
+                ok, msg = ctx.accounts.request_password_reset(str(body.get("email", "")))
+                self._send_json(200 if ok else 400, {"sent": ok, "message": msg} if ok else {"error": msg})
+                return
+
+            if path == "/api/auth/password/reset":
+                ok, res = ctx.accounts.reset_password(
+                    email=str(body.get("email", "")),
+                    code=str(body.get("code", "")),
+                    new_password=str(body.get("new_password", "")),
+                )
+                if not ok:
+                    self._send_json(400, res)
+                    return
+                self._send_json(200, res, extra_headers={"Set-Cookie": self._session_cookie_header(res["session_token"])})
+                return
+
+            if path == "/api/auth/key/rotate":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in required"})
+                    return
+                old_kid = u.get("api_key_id", "")
+                if old_kid:
+                    ctx.keys.revoke_key(old_kid)
+                new_key = ctx.user_key_factory(u.get("name", "User"), u.get("email", ""), plan=u.get("plan", "free"), prefix_tag="User")
+                upd_u = ctx.accounts.update_user_plan(u["id"], u.get("plan", "free"), api_key_info=new_key)
+                self._send_json(200, {"user": upd_u, "api_key": new_key["api_key"], "prefix": new_key["prefix"]})
+                return
+
+            if path == "/api/billing/checkout":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in first so we know which account to upgrade."})
+                    return
+                plan = str(body.get("plan", "pro")).strip().lower()
+                plan_info = next((p for p in PUBLIC_PLANS if p["id"] == plan), None)
+                if not plan_info or plan == "free":
+                    self._send_json(400, {"error": "Choose starter, pro, or enterprise plan to upgrade."})
+                    return
+                note = str(body.get("note", "")).strip()
+                stripe_sk = os.environ.get("STRIPE_SECRET_KEY", "").strip()
+                pay_link = os.environ.get("HINA_PAYMENT_LINK", "").strip()
+                order = ctx.accounts.create_order(
+                    user_id=u["id"],
+                    email=u["email"],
+                    plan=plan,
+                    payment_method="stripe" if stripe_sk else ("payment_link" if pay_link else "manual_request"),
+                    note=note,
+                )
+                if stripe_sk:
+                    origin = self._base_origin()
+                    price_id = os.environ.get(f"STRIPE_PRICE_{plan.upper()}", "").strip()
+                    form_fields: Dict[str, str] = {
+                        "mode": "payment",
+                        "customer_email": u["email"],
+                        "success_url": f"{origin}/?upgraded={plan}",
+                        "cancel_url": f"{origin}/?upgrade_cancelled=1",
+                        "metadata[user_id]": u["id"],
+                        "metadata[plan]": plan,
+                        "metadata[order_id]": order["id"],
+                        "line_items[0][quantity]": "1",
+                    }
+                    if price_id:
+                        form_fields["line_items[0][price]"] = price_id
+                    else:
+                        form_fields["line_items[0][price_data][currency]"] = "usd"
+                        form_fields["line_items[0][price_data][unit_amount]"] = str(plan_info.get("amount_cents", 4900))
+                        form_fields["line_items[0][price_data][product_data][name]"] = f"H.I.N.A AI {plan_info['name']}"
+                    try:
+                        s_req = urllib.request.Request(
+                            "https://api.stripe.com/v1/checkout/sessions",
+                            data=urllib.parse.urlencode(form_fields).encode("utf-8"),
+                            headers={"Authorization": f"Bearer {stripe_sk}"},
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(s_req, timeout=12) as s_resp:
+                            sess_data = json.loads(s_resp.read().decode("utf-8"))
+                        self._send_json(200, {"order": order, "checkout_url": sess_data.get("url", ""), "provider": "stripe"})
+                        return
+                    except Exception as exc:
+                        self._send_json(502, {"error": f"Stripe checkout error: {exc}"})
+                        return
+                self._send_json(201, {
+                    "order": order,
+                    "payment_link": pay_link,
+                    "provider": "payment_link" if pay_link else "manual",
+                    "message": (
+                        f"Order {order['id']} created for {plan_info['name']}. Complete payment via the link or ask Admin to approve it in Admin Panel."
+                        if pay_link
+                        else f"Upgrade request {order['id']} ({plan_info['name']}) saved! Admin can approve it in one click under Upgrade -> Founder Admin Panel."
+                    ),
+                })
+                return
+
+            if path == "/api/admin/upgrade-user":
+                if not self._is_local_admin_allowed():
+                    self._send_json(403, {"error": "Admin secret (X-Admin-Key) or admin API key required"})
+                    return
+                target_uid = str(body.get("user_id", "")).strip()
+                target_email = str(body.get("email", "")).strip().lower()
+                plan = str(body.get("plan", "pro")).strip().lower()
+                order_id = str(body.get("order_id", "")).strip()
+                if not target_uid and target_email:
+                    for u_row in ctx.accounts.list_users_admin():
+                        if u_row["email"].lower() == target_email:
+                            target_uid = u_row["id"]
+                            break
+                upd = ctx.upgrade_user_account(target_uid, plan)
+                if not upd:
+                    self._send_json(404, {"error": "User not found or invalid plan"})
+                    return
+                if order_id:
+                    ctx.accounts.mark_order_paid(order_id)
+                self._send_json(200, upd)
                 return
 
             if path == "/api/settings":
@@ -710,6 +1051,29 @@ def make_handler(ctx: HinaServerContext):
                 project_id = str(body.get("project_id", "")).strip() or None
 
                 u = self._current_user()
+                bound_key_id = u.get("api_key_id", "") if u else ""
+                usage_rec = None
+                guest_rem = None
+                if u and bound_key_id and ctx.keys.get_key(bound_key_id) is not None:
+                    ok_k, usage_rec, msg_k = ctx.keys.consume_key_by_id(bound_key_id, required_scope="chat")
+                    if not ok_k:
+                        status_code = 429 if "rate limit" in msg_k.lower() else 402
+                        self._send_json(status_code, {"error": f"{msg_k}. Upgrade your plan in Upgrade & API Keys."})
+                        return
+                elif not u:
+                    ok_g, guest_rem, g_lim = ctx.check_guest_quota(self._client_ip(), consume=True)
+                    if not ok_g:
+                        self._send_json(429, {"error": f"Guest daily limit ({g_lim} chats) reached. Sign up for a free account to unlock 50 monthly chats and a personal API key!"})
+                        return
+
+                free_local_only = os.environ.get("HINA_FREE_LOCAL_ONLY", "").strip() == "1"
+                is_paid_tier = bool(u and u.get("plan", "free") in ("starter", "pro", "enterprise"))
+                if free_local_only and not is_paid_tier:
+                    if prompt.lower().startswith(("/imagine", "/image")):
+                        self._send_json(402, {"error": "Cloud Image Generation requires a Starter or Pro plan. Click Upgrade to unlock!"})
+                        return
+                    req_model = "hina-v3"
+
                 runner = ctx.tenants.get_tenant(u["tenant_id"]) if u else ctx.jarvis
                 hist = None
                 effective_prompt = prompt
@@ -737,6 +1101,12 @@ def make_handler(ctx: HinaServerContext):
 
                 res = runner.handle(effective_prompt, speak=False, allow_shell=False, conversation_history=hist, requested_model=req_model)
                 res["private"] = is_private
+                if u and bound_key_id:
+                    used_toks = max(1, len(prompt.split()) + len(str(res.get("reply", "")).split()))
+                    ctx.keys.record_usage(bound_key_id, tokens_used=used_toks)
+                    res["usage"] = ctx.keys.get_key(bound_key_id)
+                elif guest_rem is not None:
+                    res["guest_remaining"] = guest_rem
                 if u and not is_private and u.get("settings", {}).get("data_controls", {}).get("personalize_history", True):
                     saved_chat = ctx.accounts.add_chat_message(
                         u["id"], chat_id, prompt, res["reply"], meta=res, project_id=project_id, bot_id=bot_id
@@ -991,10 +1361,6 @@ def make_handler(ctx: HinaServerContext):
                     self._send_json(400, {"error": {"message": f"Declined by {ctx.policy.data.get('company_name', 'company')} policy rule.", "type": "policy_error"}})
                     return
                 pro = get_shared_pro_engine()
-                if pro is None or not PRO_IMAGE_READY:
-                    self._send_json(503, {"error": {"message": "Local image diffusion engine (diffusers) is not installed on this server.", "type": "service_unavailable"}})
-                    return
-
                 size_str = str(body.get("size", "512x512")).lower()
                 width, height = 512, 512
                 if "x" in size_str:
@@ -1003,15 +1369,25 @@ def make_handler(ctx: HinaServerContext):
                         width, height = int(w_s), int(h_s)
                     except Exception:
                         pass
-                info = pro.generate_image(
-                    prompt=img_prompt,
-                    negative_prompt=str(body.get("negative_prompt", "blurry, low quality, distorted, watermark")),
-                    steps=int(body.get("steps", 20)),
-                    guidance_scale=float(body.get("guidance_scale", 7.0)),
-                    width=width,
-                    height=height,
-                    seed=int(body["seed"]) if body.get("seed") is not None else None,
-                )
+                if pro is not None and PRO_IMAGE_READY:
+                    info = pro.generate_image(
+                        prompt=img_prompt,
+                        negative_prompt=str(body.get("negative_prompt", "blurry, low quality, distorted, watermark")),
+                        steps=int(body.get("steps", 20)),
+                        guidance_scale=float(body.get("guidance_scale", 7.0)),
+                        width=width,
+                        height=height,
+                        seed=int(body["seed"]) if body.get("seed") is not None else None,
+                    )
+                elif remote_image_configured():
+                    try:
+                        info = remote_generate_image(prompt=img_prompt, size=f"{width}x{height}")
+                    except Exception as exc:
+                        self._send_json(502, {"error": {"message": f"Cloud image worker error: {exc}", "type": "upstream_error"}})
+                        return
+                else:
+                    self._send_json(503, {"error": {"message": "Image engine (local GPU or HINA_REMOTE_IMAGE_URL) is not configured on this server.", "type": "service_unavailable"}})
+                    return
                 if key_rec:
                     ctx.keys.record_usage(key_rec["id"], tokens_used=250)
                 item: Dict[str, Any] = {"url": info["url"], "revised_prompt": info["prompt"]}
@@ -1106,7 +1482,7 @@ def create_server(
 def main() -> None:
     parser = argparse.ArgumentParser(description="H.I.N.A v3.1 — Web Studio & Commercial Self-Hosted API Server")
     parser.add_argument("--host", type=str, default=os.environ.get("HINA_HOST", "127.0.0.1"), help="Bind host (use 0.0.0.0 for online/Docker)")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("HINA_PORT", "8787")), help="Bind port (default 8787)")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", os.environ.get("HINA_PORT", "8787"))), help="Bind port (default 8787 or $PORT)")
     parser.add_argument("--admin-secret", type=str, default=os.environ.get("HINA_ADMIN_SECRET", ""), help="Admin secret required for /api/keys and /api/policy")
     parser.add_argument("--allow-shell", action="store_true", help="Allow desktop shell tasks locally")
     args = parser.parse_args()

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import base64
 import json
 import operator
 import os
@@ -21,9 +22,11 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -58,12 +61,131 @@ def get_shared_pro_engine() -> Optional[Any]:
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_CKPT_PATH = os.path.join(BASE_DIR, "hina_ckpt.json")
-DEFAULT_GPU_CKPT_PATH = os.path.join(BASE_DIR, "hina_ckpt_gpu.pt")
+DATA_DIR = os.environ.get("HINA_DATA_DIR", "").strip() or BASE_DIR
+DEFAULT_CKPT_PATH = os.path.join(DATA_DIR, "hina_ckpt.json")
+DEFAULT_GPU_CKPT_PATH = os.path.join(DATA_DIR, "hina_ckpt_gpu.pt")
 DEFAULT_BASE_CKPT_PATH = os.path.join(BASE_DIR, "models", "hina_base_v3.json")
 DEFAULT_GPU_BASE_PATH = os.path.join(BASE_DIR, "models", "hina_base_v3_gpu.pt")
 DEFAULT_FOUNDATION_PATH = os.path.join(BASE_DIR, "datasets", "hina_foundation.jsonl")
-DEFAULT_MEMORY_PATH = os.path.join(BASE_DIR, "hina_memory.json")
+DEFAULT_MEMORY_PATH = os.path.join(DATA_DIR, "hina_memory.json")
+
+
+def remote_llm_configured() -> bool:
+    return bool(os.environ.get("HINA_REMOTE_LLM_URL", "").strip() and os.environ.get("HINA_REMOTE_LLM_KEY", "").strip())
+
+
+def remote_image_configured() -> bool:
+    return bool(os.environ.get("HINA_REMOTE_IMAGE_URL", "").strip() and os.environ.get("HINA_REMOTE_IMAGE_KEY", "").strip())
+
+
+def _remote_chat_completion(
+    prompt: str,
+    history: Optional[List[Dict[str, str]]] = None,
+    system_prompt: str = "",
+) -> Tuple[str, str]:
+    """Call an OpenAI-compatible remote LLM/GPU endpoint (RunPod, OpenRouter, Groq, HF)."""
+    base_url = os.environ.get("HINA_REMOTE_LLM_URL", "").strip().rstrip("/")
+    api_key = os.environ.get("HINA_REMOTE_LLM_KEY", "").strip()
+    model_id = os.environ.get("HINA_REMOTE_LLM_MODEL", "").strip() or "Qwen/Qwen2.5-Coder-7B-Instruct"
+    endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
+
+    msgs: List[Dict[str, str]] = []
+    if system_prompt:
+        msgs.append({"role": "system", "content": system_prompt})
+    for h in (history or [])[-6:]:
+        role = "user" if h.get("role") == "user" else "assistant"
+        txt = str(h.get("text") or h.get("content") or "").strip()
+        if txt:
+            msgs.append({"role": role, "content": txt})
+    msgs.append({"role": "user", "content": prompt})
+
+    payload = json.dumps({
+        "model": model_id,
+        "messages": msgs,
+        "temperature": 0.45,
+        "max_tokens": 900,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        endpoint,
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "DynamicalStudios-HINA/3.4",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    reply = ((data.get("choices") or [{}])[0].get("message") or {}).get("content", "").strip()
+    return f"cloud_relay:{model_id}", (reply or "No response returned from cloud inference backend.")
+
+
+def remote_generate_image(prompt: str, size: str = "512x512") -> Dict[str, Any]:
+    """Generate an image via OpenAI-compatible `/images/generations` or raw image endpoint."""
+    t0 = time.perf_counter()
+    base_url = os.environ.get("HINA_REMOTE_IMAGE_URL", "").strip().rstrip("/")
+    api_key = os.environ.get("HINA_REMOTE_IMAGE_KEY", "").strip()
+    model_id = os.environ.get("HINA_REMOTE_IMAGE_MODEL", "").strip() or "black-forest-labs/FLUX.1-schnell"
+    is_hf_raw = "api-inference.huggingface.co" in base_url or "router.huggingface.co/hf-inference" in base_url
+    endpoint = base_url if (is_hf_raw or base_url.endswith("/images/generations")) else f"{base_url}/images/generations"
+
+    body = {"inputs": prompt} if is_hf_raw else {
+        "model": model_id,
+        "prompt": prompt,
+        "size": size,
+        "response_format": "b64_json",
+    }
+    req = urllib.request.Request(
+        endpoint,
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "DynamicalStudios-HINA/3.4",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=90) as resp:
+        ctype = str(resp.headers.get("Content-Type", "")).lower()
+        raw_bytes = resp.read()
+
+    if "application/json" in ctype or raw_bytes[:1] == b"{":
+        j = json.loads(raw_bytes.decode("utf-8"))
+        item = (j.get("data") or [{}])[0]
+        if item.get("b64_json"):
+            img_bytes = base64.b64decode(item["b64_json"])
+        elif item.get("url"):
+            with urllib.request.urlopen(item["url"], timeout=30) as ir:
+                img_bytes = ir.read()
+        else:
+            raise RuntimeError(f"Unexpected image response: {j}")
+    else:
+        img_bytes = raw_bytes
+
+    gen_dir = os.path.join(DATA_DIR, "generated_images")
+    os.makedirs(gen_dir, exist_ok=True)
+    fname = f"hina_cloud_{int(time.time())}_{uuid.uuid4().hex[:6]}.png"
+    out_path = os.path.join(gen_dir, fname)
+    with open(out_path, "wb") as f:
+        f.write(img_bytes)
+
+    w, h = 512, 512
+    if "x" in size.lower():
+        try:
+            ws, hs = size.lower().split("x", 1)
+            w, h = int(ws), int(hs)
+        except Exception:
+            pass
+    return {
+        "url": f"/generated/{fname}",
+        "path": out_path,
+        "prompt": prompt,
+        "model": model_id,
+        "width": w,
+        "height": h,
+        "elapsed_sec": round(time.perf_counter() - t0, 2),
+    }
 
 SEED_CORPUS: List[str] = [
     "<USER> Who are you? <HINA> I am H.I.N.A, the female JARVIS AI built completely from zero by DynamicalStudios Pvt Ltd.",
@@ -936,17 +1058,30 @@ class HinaJarvis:
             if not arg:
                 return {"backend": "command:imagine", "reply": "Usage: /imagine <description of image>", "evolved": [], "learned": []}
             pro = self._get_pro()
-            if pro is None or not PRO_IMAGE_READY:
-                return {"backend": "command:imagine", "reply": "Image engine (diffusers) is not installed on this runtime.", "evolved": [], "learned": []}
-            info = pro.generate_image(prompt=arg)
-            return {
-                "backend": f"hina_pro_diffusion:{info['model']}",
-                "reply": f"Generated image for \"{arg}\" in {info['elapsed_sec']}s -> {info['url']}",
-                "images": [info],
-                "tool_trace": [f"generate_image -> {info['url']}"],
-                "evolved": [],
-                "learned": [],
-            }
+            if pro is not None and PRO_IMAGE_READY:
+                info = pro.generate_image(prompt=arg)
+                return {
+                    "backend": f"hina_pro_diffusion:{info['model']}",
+                    "reply": f"Generated image for \"{arg}\" in {info['elapsed_sec']}s -> {info['url']}",
+                    "images": [info],
+                    "tool_trace": [f"generate_image -> {info['url']}"],
+                    "evolved": [],
+                    "learned": [],
+                }
+            if remote_image_configured():
+                try:
+                    info = remote_generate_image(prompt=arg)
+                    return {
+                        "backend": f"cloud_image:{info['model']}",
+                        "reply": f"Generated image for \"{arg}\" in {info['elapsed_sec']}s -> {info['url']}",
+                        "images": [info],
+                        "tool_trace": [f"cloud_image -> {info['url']}"],
+                        "evolved": [],
+                        "learned": [],
+                    }
+                except Exception as exc:
+                    return {"backend": "cloud_image:error", "reply": f"Cloud image generation error: {exc}", "evolved": [], "learned": []}
+            return {"backend": "command:imagine", "reply": "Image engine (local GPU or HINA_REMOTE_IMAGE_URL) is not configured on this server.", "evolved": [], "learned": []}
 
         if cmd == "/qlora":
             if not arg or not os.path.exists(arg):
@@ -1043,7 +1178,8 @@ class HinaJarvis:
                 self.brain.evolve_step(f"<USER> {prompt} <HINA> Understood. {evolve_text}", epochs=6, lr=0.015)
                 self.brain.save_checkpoint(self.ckpt_path)
 
-            wants_pro = self.enable_pro or ((requested_model or "").strip().lower() in ("hina-pro", "hina-coder", "hina-agent", "hina-image"))
+            req_m = (requested_model or "").strip().lower()
+            wants_pro = False if req_m == "hina-v3" else (self.enable_pro or (req_m in ("hina-pro", "hina-coder", "hina-agent", "hina-image")))
             task_res = self.execute_pc_task(prompt, allow_shell=allow_shell)
             images_out: List[Dict[str, Any]] = []
             tool_trace_out: List[str] = []
@@ -1077,6 +1213,22 @@ class HinaJarvis:
                 tool_trace_out = pro_res.get("tool_trace", [])
                 steps_log_out = pro_res.get("steps_log", [])
                 preserve_structured = True
+            elif wants_pro and remote_llm_configured():
+                try:
+                    sys_note = f"You are {self.policy.data.get('assistant_name', 'H.I.N.A')}, an AI assistant by {self.policy.data.get('company_name', 'DynamicalStudios Pvt Ltd')}."
+                    rules = self.policy.data.get("company_rules", [])
+                    if rules:
+                        sys_note += " Follow these rules: " + "; ".join(rules[:6])
+                    backend, raw_reply = _remote_chat_completion(
+                        prompt,
+                        history=conversation_history or self.memory.data.get("chat_history", [])[:-1],
+                        system_prompt=sys_note,
+                    )
+                    preserve_structured = True
+                except Exception as exc:
+                    local = self.brain.respond(prompt)
+                    backend = local["backend"]
+                    raw_reply = f"{local['reply']}\n\n*(Cloud GPU fallback note: {exc})*"
             else:
                 local = self.brain.respond(prompt)
                 backend = local["backend"]
@@ -1125,7 +1277,7 @@ class HinaTenantHub:
         policy: Optional[HinaPolicyEngine] = None,
         enable_pro: Optional[bool] = None,
     ) -> None:
-        self.tenants_root = tenants_root or os.path.join(BASE_DIR, "tenants")
+        self.tenants_root = tenants_root or os.path.join(DATA_DIR, "tenants")
         self.use_base_ckpt = use_base_ckpt
         self.policy = policy or HinaPolicyEngine()
         self.enable_pro = enable_pro

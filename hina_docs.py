@@ -14,7 +14,8 @@ from typing import Any, Dict, List, Optional
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DOCS_DIR = os.path.join(BASE_DIR, "generated_docs")
+DATA_DIR = os.environ.get("HINA_DATA_DIR", "").strip() or BASE_DIR
+DOCS_DIR = os.path.join(DATA_DIR, "generated_docs")
 
 
 def _pdf_escape(s: str) -> str:

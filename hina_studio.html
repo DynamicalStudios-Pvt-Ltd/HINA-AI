@@ -4,6 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>H.I.N.A AI Studio — DynamicalStudios Pvt Ltd</title>
+  <meta name="description" content="H.I.N.A AI Studio by DynamicalStudios Pvt Ltd — Self-hosted AI coding, image generation, document creation, and OpenAI-compatible APIs." />
+  <meta property="og:title" content="H.I.N.A AI Studio — DynamicalStudios Pvt Ltd" />
+  <meta property="og:description" content="Chat, code on local GPU, generate images, and build custom AI bots with isolated user accounts and commercial API keys." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%23111'/><text x='50' y='68' text-anchor='middle' font-size='56' fill='%23fff' font-family='sans-serif'>H</text></svg>" />
   <style>
     :root {
       --bg: #141414;
@@ -522,6 +526,10 @@
     <div id="chatsList" class="sb-list"></div>
 
     <div class="sb-footer">
+      <div id="sbQuotaLine" style="font-size:11px;color:var(--muted);padding:2px 6px 4px;display:flex;justify-content:space-between;">
+        <span id="sbPlanTag">FREE</span>
+        <span id="sbQuotaCount">0 / 25</span>
+      </div>
       <button class="upgrade-pill" onclick="openView('upgrade')">🚀 &nbsp;Upgrade to Pro &amp; API Keys</button>
       <div class="acct-bar">
         <button class="acct-btn" onclick="openAccountOrAuth()">
@@ -532,6 +540,11 @@
           </div>
         </button>
         <button class="icon-btn" title="Settings" onclick="openSettings('account')">⚙️</button>
+      </div>
+      <div style="display:flex;gap:10px;justify-content:center;font-size:10.5px;color:var(--muted);padding-top:4px;">
+        <a href="/terms" target="_blank" style="color:var(--muted);text-decoration:none;">Terms</a>
+        <span>·</span>
+        <a href="/privacy" target="_blank" style="color:var(--muted);text-decoration:none;">Privacy</a>
       </div>
     </div>
   </aside>
@@ -627,6 +640,12 @@
           <button class="btn-dark" onclick="openView('chat')">Back to Chat</button>
         </div>
         <div id="plansCards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:12px;"></div>
+        <div id="billingFeedback" class="panel-card" style="display:none;border-color:#22c55e66;background:#102216;font-size:12.5px;"></div>
+        <div id="userOrdersBox" class="panel-card" style="display:none;">
+          <h3 style="margin:0 0 8px;">Your Usage &amp; Upgrade Orders</h3>
+          <div id="userUsageSummary" style="font-size:12.5px;color:var(--muted);margin-bottom:8px;"></div>
+          <div id="userOrdersList" style="font-size:12px;color:var(--muted);"></div>
+        </div>
         <div class="panel-card">
           <h3 style="margin:0 0 8px;">Instant Free Sandbox Trial Key (25 Requests · 7 Days)</h3>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -644,17 +663,26 @@
         </div>
         <div class="panel-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <h3 style="margin:0;">Admin Key Manager</h3>
-            <div style="display:flex;gap:8px;">
-              <input id="adminKeyInp" type="password" class="field-inp" style="width:210px;padding:6px 10px;" placeholder="X-Admin-Key" onchange="saveAdminKey(this.value)" />
-              <button class="btn-dark" onclick="loadAdminKeys()">Load Keys</button>
+            <h3 style="margin:0;">Founder Admin Panel (Users, Orders &amp; API Keys)</h3>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <input id="adminKeyInp" type="password" class="field-inp" style="width:200px;padding:6px 10px;" placeholder="X-Admin-Key" onchange="saveAdminKey(this.value)" />
+              <button class="btn-dark" onclick="loadAdminOverview()">Load Admin Panel</button>
               <button class="btn-white" onclick="adminCreateKey()">+ Mint Pro Key</button>
             </div>
           </div>
+          <div id="adminIntegrationsBox" style="display:none;margin-top:10px;padding:10px;border-radius:10px;background:#161618;border:1px solid var(--border);font-size:12px;"></div>
           <div id="adminKeyOut" style="display:none;margin-top:8px;font-size:12px;color:#86efac;"></div>
+          <div id="adminUsersWrap" style="display:none;margin-top:12px;">
+            <h4 style="margin:0 0 6px;font-size:13px;">Registered Users &amp; Upgrade Orders</h4>
+            <table>
+              <thead><tr><th>User</th><th>Email</th><th>Provider</th><th>Plan</th><th>Chats</th><th>Action</th></tr></thead>
+              <tbody id="adminUsersTbody"></tbody>
+            </table>
+            <div id="adminOrdersBox" style="margin-top:10px;font-size:12px;"></div>
+          </div>
           <table style="margin-top:10px;">
             <thead><tr><th>Prefix</th><th>Label</th><th>Plan</th><th>Usage</th><th>Status</th><th>Action</th></tr></thead>
-            <tbody id="adminKeysTbody"><tr><td colspan="6" style="color:var(--muted);">Enter X-Admin-Key (if remote) and click Load Keys.</td></tr></tbody>
+            <tbody id="adminKeysTbody"><tr><td colspan="6" style="color:var(--muted);">Enter X-Admin-Key (if remote) and click Load Admin Panel.</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -705,9 +733,23 @@
         <input id="authEmail" type="email" class="field-inp" placeholder="Gmail or Email (e.g. name@gmail.com)" />
         <input id="authPass" type="password" class="field-inp" placeholder="Password (min 6 chars)" />
         <button class="btn-white" style="padding:10px;" onclick="submitAuth()">Continue</button>
-        <div style="text-align:center;font-size:12px;color:var(--muted);">
-          <span id="authSwitchTxt">Already have an account?</span>
-          <a href="#" style="color:#fff;" onclick="toggleAuthMode(event)" id="authSwitchLink">Sign in</a>
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);">
+          <span><span id="authSwitchTxt">Already have an account?</span>
+          <a href="#" style="color:#fff;" onclick="toggleAuthMode(event)" id="authSwitchLink">Sign in</a></span>
+          <a href="#" style="color:var(--muted);" onclick="openForgotPane(event)">Forgot password?</a>
+        </div>
+      </div>
+
+      <div id="authPaneReset" style="display:none;flex-direction:column;gap:9px;">
+        <input id="resetEmail" type="email" class="field-inp" placeholder="Your account Gmail or Email" />
+        <div style="display:flex;gap:8px;">
+          <input id="resetCode" class="field-inp" placeholder="6-digit reset code" />
+          <button class="btn-dark" onclick="requestResetCode()">Send Code</button>
+        </div>
+        <input id="resetNewPw" type="password" class="field-inp" placeholder="New password (min 6 chars)" />
+        <button class="btn-white" style="padding:10px;" onclick="submitPasswordReset()">Reset Password &amp; Sign In</button>
+        <div style="text-align:center;font-size:12px;">
+          <a href="#" style="color:var(--muted);" onclick="setAuthProviderTab('pw');return false;">← Back to Email / Password</a>
         </div>
       </div>
 
@@ -727,8 +769,11 @@
 
       <div id="authErr" style="display:none;color:#f87171;font-size:12px;"></div>
       <div style="border-top:1px solid var(--border);padding-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <button class="btn-dark" style="padding:9px;" onclick="googleOAuth()">G &nbsp;Google</button>
-        <button class="btn-dark" style="padding:9px;" onclick="githubOAuth()">⌥ &nbsp;GitHub</button>
+        <button class="btn-dark" style="padding:9px;" onclick="googleOAuth()">G &nbsp;Google <span id="gOAuthTag" style="font-size:10px;color:var(--muted);"></span></button>
+        <button class="btn-dark" style="padding:9px;" onclick="githubOAuth()">⌥ &nbsp;GitHub <span id="ghOAuthTag" style="font-size:10px;color:var(--muted);"></span></button>
+      </div>
+      <div style="text-align:center;font-size:11px;color:var(--muted);">
+        By continuing, you agree to <a href="/terms" target="_blank" style="color:#fff;">Terms</a> &amp; <a href="/privacy" target="_blank" style="color:#fff;">Privacy</a>.
       </div>
     </div>
   </div>
@@ -736,9 +781,14 @@
   <script>
     const STATE = {
       user: null,
+      usage: null,
+      guestUsage: { remaining: 25, limit: 25 },
       googleOAuthEnabled: false,
       githubOAuthEnabled: false,
       smtpOtpEnabled: false,
+      stripeEnabled: false,
+      paymentLink: '',
+      publicUrl: '',
       settings: null,
       chats: [],
       bots: [],
@@ -830,10 +880,17 @@
       const me = await meRes.json();
       STATE.appStats = await stRes.json();
       STATE.user = me.user;
+      STATE.usage = me.usage || null;
+      STATE.guestUsage = me.guest_usage || { remaining: 25, limit: 25 };
       STATE.googleOAuthEnabled = !!me.google_oauth_enabled;
       STATE.githubOAuthEnabled = !!me.github_oauth_enabled;
       STATE.smtpOtpEnabled = !!me.smtp_otp_enabled;
+      STATE.stripeEnabled = !!me.stripe_enabled;
+      STATE.paymentLink = me.payment_link || '';
+      STATE.publicUrl = me.public_url || '';
       STATE.settings = (me.user && me.user.settings) ? me.user.settings : me.guest_settings;
+      const gt = document.getElementById('gOAuthTag'); if (gt) gt.textContent = STATE.googleOAuthEnabled ? '· Live' : '';
+      const ght = document.getElementById('ghOAuthTag'); if (ght) ght.textContent = STATE.githubOAuthEnabled ? '· Live' : '';
       applyVisualSettings();
       renderUserProfile();
       if (STATE.user) {
@@ -848,14 +905,24 @@
       const av = document.getElementById('sbAvatar');
       const nm = document.getElementById('sbUserName');
       const sub = document.getElementById('sbUserSub');
+      const pTag = document.getElementById('sbPlanTag');
+      const qCnt = document.getElementById('sbQuotaCount');
       if (STATE.user) {
         av.textContent = (STATE.user.name || STATE.user.email || 'U')[0].toUpperCase();
         nm.textContent = STATE.user.name;
         sub.textContent = STATE.user.email;
+        pTag.textContent = (STATE.user.plan || 'free').toUpperCase();
+        if (STATE.usage) {
+          qCnt.textContent = `${STATE.usage.requests || 0} / ${STATE.usage.quota_requests || '∞'} req`;
+        } else {
+          qCnt.textContent = 'Active';
+        }
       } else {
         av.textContent = 'G';
         nm.textContent = 'Sign up / Gmail';
         sub.textContent = 'Guest session';
+        pTag.textContent = 'GUEST';
+        qCnt.textContent = `${STATE.guestUsage?.remaining ?? 25} / ${STATE.guestUsage?.limit ?? 25} left`;
       }
     }
 
@@ -1054,8 +1121,14 @@
       const data = await res.json();
       thinkingEl.remove();
       if (data.chat_id) STATE.activeChatId = data.chat_id;
+      if (data.usage) { STATE.usage = data.usage; renderUserProfile(); }
+      else if (data.guest_remaining !== undefined) { STATE.guestUsage.remaining = data.guest_remaining; renderUserProfile(); }
       updateContextBadge();
       appendMessage('hina', data.reply || data.error || 'No response.', data);
+      if (res.status === 402 || (res.status === 429 && !STATE.user)) {
+        if (!STATE.user) openAuthModal('signup');
+        else openView('upgrade');
+      }
       speakIfEnabled(data.reply);
       if (STATE.user && !STATE.privateMode) refreshSidebarCollections();
       if (STATE.settings?.notifications?.browser_notifications && 'Notification' in window && Notification.permission === 'granted') {
@@ -1108,13 +1181,40 @@
     async function loadUpgradeView() {
       const res = await fetch('/api/plans');
       const data = await res.json();
-      document.getElementById('plansCards').innerHTML = (data.plans || []).map(p => `
-        <div class="panel-card">
-          <div style="font-weight:700;font-size:14px;">${p.name}</div>
-          <div style="font-size:12.5px;color:var(--muted);margin:4px 0 10px;">${p.price} · ${p.rpm_limit} RPM</div>
-          <div style="font-size:12px;line-height:1.6;">${(p.features||[]).map(f=>'• '+f).join('<br>')}</div>
-        </div>
-      `).join('');
+      const curPlan = (STATE.user?.plan || 'free').toLowerCase();
+      document.getElementById('plansCards').innerHTML = (data.plans || []).map(p => {
+        const isCur = STATE.user && curPlan === p.id;
+        const btnHtml = p.id === 'free'
+          ? (STATE.user ? `<button class="btn-dark" style="margin-top:12px;width:100%;" disabled>${isCur ? 'Current Plan' : 'Included'}</button>`
+                        : `<button class="btn-white" style="margin-top:12px;width:100%;" onclick="openAuthModal('signup')">Sign Up Free</button>`)
+          : `<button class="${isCur ? 'btn-dark' : 'btn-white'}" style="margin-top:12px;width:100%;" onclick="startUpgradeCheckout('${p.id}')">${isCur ? 'Current Plan ✓' : 'Upgrade to ' + p.name}</button>`;
+        return `
+        <div class="panel-card" style="display:flex;flex-direction:column;justify-content:space-between;">
+          <div>
+            <div style="font-weight:700;font-size:14px;">${p.name}</div>
+            <div style="font-size:12.5px;color:var(--muted);margin:4px 0 10px;">${p.price} · ${p.rpm_limit} RPM</div>
+            <div style="font-size:12px;line-height:1.6;">${(p.features||[]).map(f=>'• '+f).join('<br>')}</div>
+          </div>
+          ${btnHtml}
+        </div>`;
+      }).join('');
+
+      const uBox = document.getElementById('userOrdersBox');
+      if (STATE.user) {
+        uBox.style.display = 'block';
+        const ug = STATE.usage || {};
+        document.getElementById('userUsageSummary').innerHTML =
+          `Plan: <strong style="color:#fff;">${(STATE.user.plan||'free').toUpperCase()}</strong> · Requests: <strong>${ug.requests||0}/${ug.quota_requests||'∞'}</strong> · Tokens: <strong>${ug.tokens_used||0}/${ug.quota_tokens||'∞'}</strong> · Key: <code>${STATE.user.api_key_prefix||'none'}</code> ` +
+          `<button class="mini-act" style="margin-left:8px;" onclick="rotatePersonalKey()">Rotate Key</button>`;
+        const oRes = await fetch('/api/billing/orders');
+        const oData = await oRes.json();
+        document.getElementById('userOrdersList').innerHTML = (oData.orders || []).map(o =>
+          `<div>• <code>${o.id}</code> — ${o.plan.toUpperCase()} (${o.payment_method}) · <strong>${o.status}</strong> · ${o.created_at}</div>`
+        ).join('') || 'No upgrade orders yet.';
+      } else {
+        uBox.style.display = 'none';
+      }
+
       const org = window.location.origin;
       document.getElementById('apiSnippets').textContent =
 `from openai import OpenAI
@@ -1123,6 +1223,33 @@ print(client.chat.completions.create(model="hina-pro", messages=[{"role":"user",
 
 # Generate Image API:
 curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H "Content-Type: application/json" -d '{"prompt":"cyberpunk glass studio"}'`;
+    }
+
+    async function startUpgradeCheckout(planId) {
+      if (!STATE.user) { openAuthModal('signup'); return; }
+      const note = STATE.stripeEnabled ? '' : (prompt(`Upgrade request note for ${planId.toUpperCase()} (optional, e.g. UPI/PayPal ref or email):`, '') || '');
+      const res = await fetch('/api/billing/checkout', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plan: planId, note })
+      });
+      const d = await res.json();
+      const box = document.getElementById('billingFeedback');
+      if (!res.ok) { alert(d.error || 'Checkout failed'); return; }
+      if (d.checkout_url) { window.location.href = d.checkout_url; return; }
+      box.style.display = 'block';
+      box.innerHTML = `<strong>${d.message || 'Order created'}</strong>` + (d.payment_link ? ` · <a href="${d.payment_link}" target="_blank" style="color:#fff;">Open Payment Link ↗</a>` : '');
+      loadUpgradeView();
+    }
+
+    async function rotatePersonalKey() {
+      if (!confirm('Generate a fresh personal ds-hina API key? Your old personal key will stop working immediately.')) return;
+      const res = await fetch('/api/auth/key/rotate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const d = await res.json();
+      if (!res.ok) { alert(d.error || 'Could not rotate key'); return; }
+      await bootstrap();
+      if (STATE.settingsTab === 'account' && document.getElementById('settingsBackdrop').classList.contains('open')) switchSettingsTab('account');
+      if (document.getElementById('viewUpgrade').classList.contains('active')) loadUpgradeView();
+      alert(`New personal API key (save now — shown once):\n${d.api_key}`);
     }
 
     async function mintTrialKey() {
@@ -1136,10 +1263,33 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       document.getElementById('trialOut').style.display = 'block';
     }
 
-    async function loadAdminKeys() {
-      const res = await fetch('/api/keys', { headers: adminHeaders() });
+    async function loadAdminOverview() {
+      const res = await fetch('/api/admin/overview', { headers: adminHeaders() });
       const data = await res.json();
       if (!res.ok) { alert(data.error || 'Admin key required'); return; }
+      const integ = data.integrations || {};
+      const iBox = document.getElementById('adminIntegrationsBox');
+      iBox.style.display = 'block';
+      iBox.innerHTML = `
+        <div style="font-weight:600;margin-bottom:6px;">Auth, Payment &amp; Domain Setup Checklist</div>
+        <div>• Google OAuth: <strong style="color:${integ.google_oauth?'var(--ok)':'#fbbf24'}">${integ.google_oauth?'Live':'Set GOOGLE_CLIENT_ID &amp; SECRET in .env'}</strong> · Redirect URI: <code>${integ.google_redirect_uri}</code></div>
+        <div>• GitHub OAuth: <strong style="color:${integ.github_oauth?'var(--ok)':'#fbbf24'}">${integ.github_oauth?'Live':'Set GITHUB_CLIENT_ID &amp; SECRET in .env'}</strong> · Callback URI: <code>${integ.github_redirect_uri}</code></div>
+        <div>• Gmail OTP &amp; Reset: <strong style="color:${integ.smtp_otp?'var(--ok)':'#fbbf24'}">${integ.smtp_otp?'Live':'Set SMTP_USER &amp; SMTP_PASS in .env'}</strong></div>
+        <div>• Stripe Billing: <strong style="color:${integ.stripe?'var(--ok)':'#fbbf24'}">${integ.stripe?'Live':'Set STRIPE_SECRET_KEY (or HINA_PAYMENT_LINK) in .env'}</strong></div>
+      `;
+      document.getElementById('adminUsersWrap').style.display = 'block';
+      document.getElementById('adminUsersTbody').innerHTML = (data.users || []).map(u => `
+        <tr>
+          <td>${u.name}</td><td>${u.email}</td><td>${u.provider}</td><td>${u.plan.toUpperCase()}</td><td>${u.chats_count}</td>
+          <td><button class="mini-act" onclick="adminUpgradeUser('${u.id}','pro')">Make Pro</button></td>
+        </tr>
+      `).join('') || '<tr><td colspan="6" style="color:var(--muted);">No signed-up users yet.</td></tr>';
+
+      const pending = (data.orders || []).filter(o => o.status === 'pending');
+      document.getElementById('adminOrdersBox').innerHTML = pending.length
+        ? '<strong>Pending Upgrade Orders:</strong> ' + pending.map(o => `<div>• <code>${o.id}</code> ${o.email} → <strong>${o.plan.toUpperCase()}</strong> (${o.note || o.payment_method}) <button class="mini-act" onclick="adminUpgradeUser('${o.user_id}','${o.plan}','${o.id}')">Approve &amp; Upgrade</button></div>`).join('')
+        : '<span style="color:var(--muted);">No pending upgrade orders.</span>';
+
       document.getElementById('adminKeysTbody').innerHTML = (data.keys || []).map(k => `
         <tr>
           <td><code>${k.prefix}</code></td><td>${k.label}</td><td>${k.plan}</td>
@@ -1149,6 +1299,17 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         </tr>
       `).join('');
     }
+    async function loadAdminKeys() { return loadAdminOverview(); }
+    async function adminUpgradeUser(userId, plan, orderId = '') {
+      const res = await fetch('/api/admin/upgrade-user', {
+        method: 'POST', headers: adminHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ user_id: userId, plan, order_id: orderId })
+      });
+      const d = await res.json();
+      if (!res.ok) { alert(d.error || 'Upgrade failed'); return; }
+      await bootstrap();
+      loadAdminOverview();
+    }
     async function adminCreateKey() {
       const lbl = prompt('Customer Label:') || 'Pro Buyer';
       const res = await fetch('/api/keys', { method: 'POST', headers: adminHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ label: lbl, plan: 'pro' }) });
@@ -1157,11 +1318,11 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       const out = document.getElementById('adminKeyOut');
       out.textContent = 'Created key (save once): ' + data.api_key;
       out.style.display = 'block';
-      loadAdminKeys();
+      loadAdminOverview();
     }
     async function revokeKey(id) {
       await fetch('/api/keys?id=' + encodeURIComponent(id), { method: 'DELETE', headers: adminHeaders() });
-      loadAdminKeys();
+      loadAdminOverview();
     }
 
     /* Auth Modal */
@@ -1199,13 +1360,42 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       }
     }
     function setAuthProviderTab(tab) {
-      ['pw','otp','apikey'].forEach(k => {
-        document.getElementById('authPane' + (k === 'pw' ? 'Pw' : (k === 'otp' ? 'Otp' : 'Key'))).style.display = (k === tab) ? 'flex' : 'none';
-      });
-      document.getElementById('atabPw').classList.toggle('active', tab === 'pw');
+      document.getElementById('authPanePw').style.display = tab === 'pw' ? 'flex' : 'none';
+      document.getElementById('authPaneOtp').style.display = tab === 'otp' ? 'flex' : 'none';
+      document.getElementById('authPaneKey').style.display = tab === 'apikey' ? 'flex' : 'none';
+      document.getElementById('authPaneReset').style.display = tab === 'reset' ? 'flex' : 'none';
+      document.getElementById('atabPw').classList.toggle('active', tab === 'pw' || tab === 'reset');
       document.getElementById('atabOtp').classList.toggle('active', tab === 'otp');
       document.getElementById('atabKey').classList.toggle('active', tab === 'apikey');
       document.getElementById('authErr').style.display = 'none';
+    }
+    function openForgotPane(e) {
+      if (e) e.preventDefault();
+      const typedEmail = document.getElementById('authEmail').value.trim();
+      if (typedEmail) document.getElementById('resetEmail').value = typedEmail;
+      setAuthProviderTab('reset');
+    }
+    async function requestResetCode() {
+      const em = document.getElementById('resetEmail').value.trim();
+      const res = await fetch('/api/auth/password/forgot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: em }) });
+      const d = await res.json();
+      const err = document.getElementById('authErr');
+      err.style.color = res.ok ? '#86efac' : '#f87171';
+      err.textContent = d.message || d.error || 'Done';
+      err.style.display = 'block';
+    }
+    async function submitPasswordReset() {
+      const res = await fetch('/api/auth/password/reset', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: document.getElementById('resetEmail').value.trim(),
+          code: document.getElementById('resetCode').value.trim(),
+          new_password: document.getElementById('resetNewPw').value,
+        })
+      });
+      const d = await res.json();
+      if (!res.ok) { const err = document.getElementById('authErr'); err.style.color = '#f87171'; err.textContent = d.error || 'Reset failed'; err.style.display = 'block'; return; }
+      closeAuthModal(); await bootstrap();
     }
     async function requestEmailOtp() {
       const em = document.getElementById('otpEmail').value.trim();
@@ -1243,7 +1433,13 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       err.style.display = 'block';
     }
     async function signOut() {
-      await fetch('/api/auth/logout', { method: 'POST' });
+      await fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      closeSettings();
+      await bootstrap();
+      startNewChat();
+    }
+    async function signOutAll() {
+      await fetch('/api/auth/logout-all', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       closeSettings();
       await bootstrap();
       startNewChat();
@@ -1281,6 +1477,8 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
 
       if (tab === 'account') {
         const u = STATE.user;
+        const ug = STATE.usage || {};
+        const pct = ug.quota_requests ? Math.min(100, Math.round(((ug.requests || 0) / ug.quota_requests) * 100)) : 0;
         body.innerHTML = `
           <div class="set-hdr"><h2>Account</h2></div>
           <div class="set-group">
@@ -1290,15 +1488,28 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
                   <div class="avatar">${u.name[0].toUpperCase()}</div>
                   <div><strong>${u.name}</strong><div class="set-sub">${u.email} · Key: <code>${u.api_key_prefix || 'none'}</code></div></div>
                 </div>
-                <div style="display:flex;gap:8px;">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
                   <button class="btn-dark" onclick="document.getElementById('acctManageBox').style.display=document.getElementById('acctManageBox').style.display==='none'?'block':'none'">Manage Account</button>
                   <button class="btn-dark" onclick="signOut()">Sign Out</button>
+                </div>
+              </div>
+              <div class="set-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+                <div style="display:flex;justify-content:space-between;font-size:12px;">
+                  <span>Plan Quota (${(u.plan||'free').toUpperCase()})</span>
+                  <span>${ug.requests||0} / ${ug.quota_requests||'∞'} requests · ${ug.tokens_used||0} tokens</span>
+                </div>
+                <div style="height:6px;background:#262629;border-radius:999px;overflow:hidden;">
+                  <div style="height:100%;width:${pct}%;background:#3b82f6;"></div>
                 </div>
               </div>
               <div id="acctManageBox" style="display:none;padding:12px;border-bottom:1px solid var(--border);background:#18181b;">
                 <div style="display:grid;gap:8px;">
                   <input id="updName" class="field-inp" value="${u.name}" placeholder="Display Name" />
-                  <button class="btn-dark" onclick="saveSettingPatch({name:document.getElementById('updName').value}).then(()=>bootstrap()).then(()=>switchSettingsTab('account'))">Update Display Name</button>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button class="btn-dark" onclick="saveSettingPatch({name:document.getElementById('updName').value}).then(()=>bootstrap()).then(()=>switchSettingsTab('account'))">Update Display Name</button>
+                    <button class="btn-dark" onclick="rotatePersonalKey()">Rotate Personal API Key</button>
+                    <button class="btn-dark" onclick="signOutAll()">Sign Out All Devices</button>
+                  </div>
                   <div style="display:flex;gap:8px;">
                     <input id="oldPw" type="password" class="field-inp" placeholder="Current password" />
                     <input id="newPw" type="password" class="field-inp" placeholder="New password" />
@@ -1308,14 +1519,15 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
               </div>
             ` : `
               <div class="set-row">
-                <div><strong>Guest Session</strong><div class="set-sub">Sign up with Gmail/Email to save chats, bots, and personal API keys.</div></div>
+                <div><strong>Guest Session (${STATE.guestUsage?.remaining ?? 25} / ${STATE.guestUsage?.limit ?? 25} chats left today)</strong><div class="set-sub">Sign up with Gmail/Email to save chats, bots, and personal API keys.</div></div>
                 <div style="display:flex;gap:8px;">
                   <button class="btn-dark" onclick="closeSettings();openAuthModal('login')">Sign In</button>
                   <button class="btn-white" onclick="closeSettings();openAuthModal('signup')">Sign Up</button>
                 </div>
               </div>
             `}
-            <div class="set-row"><div>Google Account</div><button class="btn-dark" onclick="googleOAuth()">${STATE.googleOAuthEnabled?'Connect':'Connect'}</button></div>
+            <div class="set-row"><div>Google Account</div><button class="btn-dark" onclick="googleOAuth()">${STATE.googleOAuthEnabled?'Connect':'Setup Needed'}</button></div>
+            <div class="set-row"><div>GitHub Account</div><button class="btn-dark" onclick="githubOAuth()">${STATE.githubOAuthEnabled?'Connect':'Setup Needed'}</button></div>
             <div class="set-row"><div>Birth Year</div><input class="field-inp" style="width:90px;padding:5px 8px;" value="${st.account?.birth_year||''}" onchange="saveSettingPatch({account:{birth_year:this.value}})" /></div>
           </div>
           <div style="font-size:12px;color:var(--muted);">App</div>

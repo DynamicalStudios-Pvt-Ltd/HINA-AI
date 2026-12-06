@@ -14,7 +14,8 @@ from typing import Any, Dict, List
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_POLICY_PATH = os.path.join(BASE_DIR, "company_rules.json")
+DATA_DIR = os.environ.get("HINA_DATA_DIR", "").strip() or BASE_DIR
+DEFAULT_POLICY_PATH = os.path.join(DATA_DIR, "company_rules.json")
 
 
 class HinaPolicyEngine:

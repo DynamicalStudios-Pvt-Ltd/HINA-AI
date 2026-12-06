@@ -28,12 +28,13 @@ from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = os.environ.get("HINA_DATA_DIR", "").strip() or BASE_DIR
 DEFAULT_HF_CACHE = os.path.join(os.path.dirname(BASE_DIR), "hf_cache")
 os.environ.setdefault("HF_HOME", DEFAULT_HF_CACHE)
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
-GENERATED_DIR = os.path.join(BASE_DIR, "generated_images")
-CODER_LORA_DIR = os.path.join(BASE_DIR, "models", "hina_coder_lora")
+GENERATED_DIR = os.path.join(DATA_DIR, "generated_images")
+CODER_LORA_DIR = os.path.join(DATA_DIR, "models", "hina_coder_lora")
 
 DEFAULT_CODER_MODEL = os.environ.get("HINA_CODER_MODEL", "Qwen/Qwen2.5-Coder-1.5B-Instruct")
 DEFAULT_IMAGE_MODEL = os.environ.get("HINA_IMAGE_MODEL", "stable-diffusion-v1-5/stable-diffusion-v1-5")

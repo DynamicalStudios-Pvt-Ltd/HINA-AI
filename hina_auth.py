@@ -27,9 +27,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_USERS_PATH = os.path.join(BASE_DIR, "hina_users.json")
+DATA_DIR = os.environ.get("HINA_DATA_DIR", "").strip() or BASE_DIR
+DEFAULT_USERS_PATH = os.path.join(DATA_DIR, "hina_users.json")
 
 EMAIL_RE = re.compile(r"^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$")
+SESSION_TTL_SECONDS = 30 * 86400
+OTP_TTL_SECONDS = 600.0
 
 
 def default_user_settings() -> Dict[str, Any]:
@@ -99,7 +102,9 @@ class HinaAccountManager:
         self.users: Dict[str, Dict[str, Any]] = {}  # keyed by user_id
         self.sessions: Dict[str, Dict[str, Any]] = {}  # token -> {user_id, created_at}
         self.shared_links: Dict[str, Dict[str, Any]] = {}  # share_id -> snapshot
+        self.orders: List[Dict[str, Any]] = []  # billing / upgrade orders
         self._otp_codes: Dict[str, Dict[str, Any]] = {}  # email -> {code, exp, attempts}
+        self._reset_codes: Dict[str, Dict[str, Any]] = {}  # email -> {code, exp, attempts}
         self.load()
 
     def load(self) -> None:
@@ -112,17 +117,38 @@ class HinaAccountManager:
                         self.users = data.get("users", {}) or {}
                         self.sessions = data.get("sessions", {}) or {}
                         self.shared_links = data.get("shared_links", {}) or {}
+                        self.orders = data.get("orders", []) or []
                         return
                 except Exception:
                     pass
             self.users = {}
             self.sessions = {}
             self.shared_links = {}
+            self.orders = []
 
     def _save_unlocked(self) -> None:
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         with open(self.path, "w", encoding="utf-8") as f:
-            json.dump({"version": 2, "users": self.users, "sessions": self.sessions, "shared_links": self.shared_links}, f, indent=2)
+            json.dump(
+                {
+                    "version": 3,
+                    "users": self.users,
+                    "sessions": self.sessions,
+                    "shared_links": self.shared_links,
+                    "orders": self.orders,
+                },
+                f,
+                indent=2,
+            )
+
+    def _new_session_unlocked(self, user_id: str) -> str:
+        now = time.time()
+        expired = [t for t, s in self.sessions.items() if now - float(s.get("created_at", 0)) > SESSION_TTL_SECONDS]
+        for t in expired:
+            self.sessions.pop(t, None)
+        tok = secrets.token_urlsafe(32)
+        self.sessions[tok] = {"user_id": user_id, "created_at": now}
+        return tok
 
     def _find_by_email_unlocked(self, email: str) -> Optional[Dict[str, Any]]:
         low = email.strip().lower()
@@ -140,6 +166,7 @@ class HinaAccountManager:
             "provider": u.get("provider", "email"),
             "plan": u.get("plan", "free"),
             "tenant_id": u["tenant_id"],
+            "api_key_id": u.get("api_key_id", ""),
             "api_key_prefix": u.get("api_key_prefix", ""),
             "created_at": u.get("created_at"),
             "settings": u.get("settings", default_user_settings()),
@@ -190,9 +217,8 @@ class HinaAccountManager:
                 ],
                 "library": [],
             }
-            tok = secrets.token_urlsafe(32)
+            tok = self._new_session_unlocked(uid)
             self.users[uid] = user_rec
-            self.sessions[tok] = {"user_id": uid, "created_at": time.time()}
             self._save_unlocked()
             out = self._public_user(user_rec)
             out["session_token"] = tok
@@ -206,8 +232,7 @@ class HinaAccountManager:
             u = self._find_by_email_unlocked(clean_email)
             if not u or not _verify_password(password or "", u.get("salt", ""), u.get("pw_hash", "")):
                 return False, {"error": "Invalid email or password."}
-            tok = secrets.token_urlsafe(32)
-            self.sessions[tok] = {"user_id": u["id"], "created_at": time.time()}
+            tok = self._new_session_unlocked(u["id"])
             self._save_unlocked()
             out = self._public_user(u)
             out["session_token"] = tok
@@ -228,8 +253,7 @@ class HinaAccountManager:
                 key_info = key_factory(name or clean_email, clean_email) if key_factory else None
                 _, created = self.signup(email=clean_email, password="", name=name, provider=provider, api_key_info=key_info)
                 return created
-            tok = secrets.token_urlsafe(32)
-            self.sessions[tok] = {"user_id": u["id"], "created_at": time.time()}
+            tok = self._new_session_unlocked(u["id"])
             self._save_unlocked()
             out = self._public_user(u)
             out["session_token"] = tok
@@ -271,8 +295,7 @@ class HinaAccountManager:
                     "library": [],
                 }
                 self.users[uid] = found
-            tok = secrets.token_urlsafe(32)
-            self.sessions[tok] = {"user_id": found["id"], "created_at": time.time()}
+            tok = self._new_session_unlocked(found["id"])
             self._save_unlocked()
             out = self._public_user(found)
             out["session_token"] = tok
@@ -282,15 +305,27 @@ class HinaAccountManager:
     def smtp_configured() -> bool:
         return bool(os.environ.get("SMTP_USER", "").strip() and os.environ.get("SMTP_PASS", "").strip())
 
-    def send_otp(self, email: str, send_fn: Optional[Any] = None) -> Tuple[bool, str]:
+    def _issue_code_and_send(
+        self,
+        store: Dict[str, Dict[str, Any]],
+        email: str,
+        subject: str,
+        body_template: str,
+        send_fn: Optional[Any] = None,
+        require_existing: bool = False,
+    ) -> Tuple[bool, str]:
         clean_email = (email or "").strip().lower()
         if not EMAIL_RE.match(clean_email):
             return False, "Please enter a valid email address."
+        if require_existing:
+            with self._lock:
+                if self._find_by_email_unlocked(clean_email) is None:
+                    return False, "No account found for that email address."
         if send_fn is None and not self.smtp_configured():
-            return False, "Email 6-digit OTP requires SMTP_USER & SMTP_PASS (e.g. Gmail App Password) in .env. Use Email + Password, API Key, or GitHub/Google instead."
+            return False, "Email 6-digit codes require SMTP_USER & SMTP_PASS (e.g. Gmail App Password) in .env. Use Email + Password, API Key, or GitHub/Google instead."
         code = f"{secrets.randbelow(1_000_000):06d}"
         with self._lock:
-            self._otp_codes[clean_email] = {"code": code, "exp": time.time() + 600.0, "attempts": 0}
+            store[clean_email] = {"code": code, "exp": time.time() + OTP_TTL_SECONDS, "attempts": 0}
         try:
             if send_fn is not None:
                 send_fn(clean_email, code)
@@ -300,37 +335,85 @@ class HinaAccountManager:
                 suser = os.environ.get("SMTP_USER", "").strip()
                 spass = os.environ.get("SMTP_PASS", "").strip()
                 msg = EmailMessage()
-                msg["Subject"] = "Your H.I.N.A AI Studio Verification Code"
+                msg["Subject"] = subject
                 msg["From"] = suser
                 msg["To"] = clean_email
-                msg.set_content(f"Your 6-digit H.I.N.A sign-in code is: {code}\n\nValid for 10 minutes.")
+                msg.set_content(body_template.format(code=code))
                 ctx_ssl = ssl.create_default_context()
                 with smtplib.SMTP_SSL(host, port, context=ctx_ssl, timeout=10) as srv:
                     srv.login(suser, spass)
                     srv.send_message(msg)
-            return True, f"Sent a 6-digit login code to {clean_email}."
+            return True, f"Sent a 6-digit code to {clean_email}."
         except Exception as exc:
-            return False, f"Could not send email OTP: {exc}"
+            return False, f"Could not send email code: {exc}"
 
-    def verify_otp(self, email: str, code: str, key_factory: Optional[Any] = None) -> Tuple[bool, Dict[str, Any]]:
+    def _consume_code(self, store: Dict[str, Dict[str, Any]], email: str, code: str) -> Tuple[bool, str]:
         clean_email = (email or "").strip().lower()
         clean_code = (code or "").strip()
         with self._lock:
-            rec = self._otp_codes.get(clean_email)
+            rec = store.get(clean_email)
             if not rec:
-                return False, {"error": "No active code for this email. Request a new code first."}
+                return False, "No active code for this email. Request a new code first."
             if time.time() > rec["exp"]:
-                self._otp_codes.pop(clean_email, None)
-                return False, {"error": "Verification code expired. Please request a new one."}
+                store.pop(clean_email, None)
+                return False, "Verification code expired. Please request a new one."
             rec["attempts"] += 1
             if rec["attempts"] > 5:
-                self._otp_codes.pop(clean_email, None)
-                return False, {"error": "Too many failed attempts. Request a new code."}
+                store.pop(clean_email, None)
+                return False, "Too many failed attempts. Request a new code."
             if not hmac.compare_digest(clean_code, rec["code"]):
-                return False, {"error": "Invalid 6-digit verification code."}
-            self._otp_codes.pop(clean_email, None)
-            uinfo = self.upsert_oauth_user(clean_email, clean_email.split("@", 1)[0], provider="email_otp", key_factory=key_factory)
-            return True, uinfo
+                return False, "Invalid 6-digit verification code."
+            store.pop(clean_email, None)
+            return True, clean_email
+
+    def send_otp(self, email: str, send_fn: Optional[Any] = None) -> Tuple[bool, str]:
+        return self._issue_code_and_send(
+            self._otp_codes,
+            email=email,
+            subject="Your H.I.N.A AI Studio Verification Code",
+            body_template="Your 6-digit H.I.N.A sign-in code is: {code}\n\nValid for 10 minutes.",
+            send_fn=send_fn,
+            require_existing=False,
+        )
+
+    def verify_otp(self, email: str, code: str, key_factory: Optional[Any] = None) -> Tuple[bool, Dict[str, Any]]:
+        ok, msg_or_email = self._consume_code(self._otp_codes, email, code)
+        if not ok:
+            return False, {"error": msg_or_email}
+        uinfo = self.upsert_oauth_user(msg_or_email, msg_or_email.split("@", 1)[0], provider="email_otp", key_factory=key_factory)
+        return True, uinfo
+
+    def request_password_reset(self, email: str, send_fn: Optional[Any] = None) -> Tuple[bool, str]:
+        return self._issue_code_and_send(
+            self._reset_codes,
+            email=email,
+            subject="Reset Your H.I.N.A AI Studio Password",
+            body_template="Your 6-digit password reset code is: {code}\n\nValid for 10 minutes. Ignore this if you did not request a reset.",
+            send_fn=send_fn,
+            require_existing=True,
+        )
+
+    def reset_password(self, email: str, code: str, new_password: str) -> Tuple[bool, Dict[str, Any]]:
+        if len(new_password or "") < 6:
+            return False, {"error": "New password must be at least 6 characters."}
+        ok, msg_or_email = self._consume_code(self._reset_codes, email, code)
+        if not ok:
+            return False, {"error": msg_or_email}
+        with self._lock:
+            u = self._find_by_email_unlocked(msg_or_email)
+            if not u:
+                return False, {"error": "Account not found."}
+            s, h = _hash_password(new_password)
+            u["salt"] = s
+            u["pw_hash"] = h
+            # Revoke older sessions for safety on password reset, then create fresh session
+            for tok in [t for t, sess in self.sessions.items() if sess.get("user_id") == u["id"]]:
+                self.sessions.pop(tok, None)
+            new_tok = self._new_session_unlocked(u["id"])
+            self._save_unlocked()
+            out = self._public_user(u)
+            out["session_token"] = new_tok
+            return True, out
 
     def get_user_by_session(self, token: str) -> Optional[Dict[str, Any]]:
         tok = (token or "").strip()
@@ -339,6 +422,10 @@ class HinaAccountManager:
         with self._lock:
             sess = self.sessions.get(tok)
             if not sess:
+                return None
+            if time.time() - float(sess.get("created_at", 0)) > SESSION_TTL_SECONDS:
+                self.sessions.pop(tok, None)
+                self._save_unlocked()
                 return None
             u = self.users.get(sess["user_id"])
             return u
@@ -351,6 +438,15 @@ class HinaAccountManager:
             if tok in self.sessions:
                 self.sessions.pop(tok, None)
                 self._save_unlocked()
+
+    def logout_all(self, user_id: str) -> int:
+        with self._lock:
+            tokens = [t for t, s in self.sessions.items() if s.get("user_id") == user_id]
+            for t in tokens:
+                self.sessions.pop(t, None)
+            if tokens:
+                self._save_unlocked()
+            return len(tokens)
 
     def update_settings(self, user_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
         with self._lock:
@@ -580,3 +676,81 @@ class HinaAccountManager:
                 u[field] = [x for x in items if x["id"] != tid]
                 self._save_unlocked()
             return list(u.get(field, []))
+
+    def update_user_plan(
+        self,
+        user_id: str,
+        plan: str,
+        api_key_info: Optional[Dict[str, Any]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            u = self.users.get(user_id)
+            if not u:
+                return None
+            if plan:
+                u["plan"] = plan.strip().lower()
+            if api_key_info:
+                u["api_key_id"] = api_key_info.get("id", u.get("api_key_id", ""))
+                u["api_key_prefix"] = api_key_info.get("prefix", u.get("api_key_prefix", ""))
+            self._save_unlocked()
+            return self._public_user(u)
+
+    def list_users_admin(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            return [
+                {
+                    "id": u["id"],
+                    "name": u.get("name", ""),
+                    "email": u.get("email", ""),
+                    "provider": u.get("provider", "email"),
+                    "plan": u.get("plan", "free"),
+                    "api_key_id": u.get("api_key_id", ""),
+                    "api_key_prefix": u.get("api_key_prefix", ""),
+                    "created_at": u.get("created_at", ""),
+                    "chats_count": len(u.get("chats", [])),
+                }
+                for u in self.users.values()
+            ]
+
+    def create_order(
+        self,
+        user_id: str,
+        email: str,
+        plan: str,
+        payment_method: str = "request",
+        note: str = "",
+        external_id: str = "",
+    ) -> Dict[str, Any]:
+        with self._lock:
+            order = {
+                "id": f"ord_{secrets.token_hex(4)}",
+                "user_id": user_id,
+                "email": email,
+                "plan": plan.strip().lower(),
+                "payment_method": payment_method,
+                "note": note.strip()[:200],
+                "external_id": external_id,
+                "status": "pending",
+                "created_at": datetime.now().isoformat(timespec="seconds"),
+                "paid_at": None,
+            }
+            self.orders.insert(0, order)
+            self.orders = self.orders[:200]
+            self._save_unlocked()
+            return dict(order)
+
+    def list_orders(self, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        with self._lock:
+            if user_id:
+                return [dict(o) for o in self.orders if o.get("user_id") == user_id]
+            return [dict(o) for o in self.orders]
+
+    def mark_order_paid(self, order_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            for o in self.orders:
+                if o.get("id") == order_id:
+                    o["status"] = "paid"
+                    o["paid_at"] = datetime.now().isoformat(timespec="seconds")
+                    self._save_unlocked()
+                    return dict(o)
+        return None

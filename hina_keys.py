@@ -23,7 +23,8 @@ from typing import Any, Deque, Dict, List, Optional, Tuple
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_KEYS_PATH = os.path.join(BASE_DIR, "hina_keys.json")
+DATA_DIR = os.environ.get("HINA_DATA_DIR", "").strip() or BASE_DIR
+DEFAULT_KEYS_PATH = os.path.join(DATA_DIR, "hina_keys.json")
 
 PLAN_PRESETS: Dict[str, Dict[str, Any]] = {
     "free": {"rpm_limit": 20, "quota_requests": 100, "quota_tokens": 25_000, "days_valid": 30},
@@ -146,6 +147,38 @@ class HinaKeyManager:
                 self._save_unlocked()
             return changed
 
+    def get_key(self, key_id_or_prefix: str) -> Optional[Dict[str, Any]]:
+        """Fetch safe metadata for a single key by id or prefix."""
+        target = (key_id_or_prefix or "").strip()
+        if not target:
+            return None
+        with self._lock:
+            for r in self.records:
+                if r.get("id") == target or r.get("prefix") == target:
+                    return {k: v for k, v in r.items() if k != "key_hash"}
+        return None
+
+    def upgrade_key_plan(self, key_id_or_prefix: str, plan: str) -> Optional[Dict[str, Any]]:
+        """Upgrade or switch a customer key to a commercial plan preset."""
+        target = (key_id_or_prefix or "").strip()
+        plan_key = (plan or "pro").strip().lower()
+        if not target or plan_key not in PLAN_PRESETS:
+            return None
+        preset = PLAN_PRESETS[plan_key]
+        with self._lock:
+            for r in self.records:
+                if r.get("id") == target or r.get("prefix") == target:
+                    r["plan"] = plan_key
+                    r["rpm_limit"] = int(preset["rpm_limit"])
+                    r["quota_requests"] = int(preset["quota_requests"])
+                    r["quota_tokens"] = int(preset["quota_tokens"])
+                    r["revoked"] = False
+                    days = int(preset["days_valid"])
+                    r["expires_at"] = (datetime.now() + timedelta(days=days)).isoformat(timespec="seconds") if days > 0 else None
+                    self._save_unlocked()
+                    return {k: v for k, v in r.items() if k != "key_hash"}
+        return None
+
     def topup_key(
         self,
         key_id_or_prefix: str,
@@ -189,56 +222,72 @@ class HinaKeyManager:
                     self._save_unlocked()
                     return
 
+    def _validate_and_consume_unlocked(
+        self,
+        match: Optional[Dict[str, Any]],
+        required_scope: str = "chat",
+        consume: bool = True,
+    ) -> Tuple[bool, Optional[Dict[str, Any]], str]:
+        now_mono = time.monotonic()
+        now_dt = datetime.now()
+        if match is None:
+            return False, None, "Unknown API key"
+        if match.get("revoked", False):
+            return False, None, "API key has been revoked"
+
+        exp_raw = match.get("expires_at")
+        if exp_raw:
+            try:
+                if now_dt > datetime.fromisoformat(exp_raw):
+                    return False, None, "API key license expired"
+            except Exception:
+                pass
+
+        scopes = match.get("scopes", [])
+        if required_scope and required_scope not in scopes and "admin" not in scopes:
+            return False, None, f"API key lacks required scope '{required_scope}'"
+
+        q_req = int(match.get("quota_requests", 0))
+        if q_req > 0 and int(match.get("requests", 0)) >= q_req:
+            return False, None, f"Monthly request quota exceeded ({q_req} requests)"
+
+        q_tok = int(match.get("quota_tokens", 0))
+        if q_tok > 0 and int(match.get("tokens_used", 0)) >= q_tok:
+            return False, None, f"Token quota exceeded ({q_tok} tokens)"
+
+        if consume:
+            rpm = max(1, int(match.get("rpm_limit", 60)))
+            win = self._windows.setdefault(match["id"], deque())
+            while win and now_mono - win[0] > 60.0:
+                win.popleft()
+            if len(win) >= rpm:
+                return False, None, f"Rate limit exceeded ({rpm} req/min)"
+            win.append(now_mono)
+
+            match["requests"] = int(match.get("requests", 0)) + 1
+            match["last_used_at"] = now_dt.isoformat(timespec="seconds")
+            self._save_unlocked()
+        safe_rec = {k: v for k, v in match.items() if k != "key_hash"}
+        return True, safe_rec, "ok"
+
     def verify_key(self, raw_key: str, required_scope: str = "chat", consume: bool = True) -> Tuple[bool, Optional[Dict[str, Any]], str]:
         """Validate bearer key, expiration, quota, scope, and sliding 60-second rate limit."""
         token = (raw_key or "").strip()
         if not token.startswith("ds-hina-"):
             return False, None, "Invalid API key format (expected ds-hina-...)"
         digest = _hash_key(token)
-        now_mono = time.monotonic()
-        now_dt = datetime.now()
-
         with self._lock:
             match = next((r for r in self.records if r.get("key_hash") == digest), None)
-            if match is None:
-                return False, None, "Unknown API key"
-            if match.get("revoked", False):
-                return False, None, "API key has been revoked"
+            return self._validate_and_consume_unlocked(match, required_scope=required_scope, consume=consume)
 
-            exp_raw = match.get("expires_at")
-            if exp_raw:
-                try:
-                    if now_dt > datetime.fromisoformat(exp_raw):
-                        return False, None, "API key license expired"
-                except Exception:
-                    pass
-
-            scopes = match.get("scopes", [])
-            if required_scope and required_scope not in scopes and "admin" not in scopes:
-                return False, None, f"API key lacks required scope '{required_scope}'"
-
-            q_req = int(match.get("quota_requests", 0))
-            if q_req > 0 and int(match.get("requests", 0)) >= q_req:
-                return False, None, f"Monthly request quota exceeded ({q_req} requests)"
-
-            q_tok = int(match.get("quota_tokens", 0))
-            if q_tok > 0 and int(match.get("tokens_used", 0)) >= q_tok:
-                return False, None, f"Token quota exceeded ({q_tok} tokens)"
-
-            if consume:
-                rpm = max(1, int(match.get("rpm_limit", 60)))
-                win = self._windows.setdefault(match["id"], deque())
-                while win and now_mono - win[0] > 60.0:
-                    win.popleft()
-                if len(win) >= rpm:
-                    return False, None, f"Rate limit exceeded ({rpm} req/min)"
-                win.append(now_mono)
-
-                match["requests"] = int(match.get("requests", 0)) + 1
-                match["last_used_at"] = now_dt.isoformat(timespec="seconds")
-                self._save_unlocked()
-            safe_rec = {k: v for k, v in match.items() if k != "key_hash"}
-            return True, safe_rec, "ok"
+    def consume_key_by_id(self, key_id: str, required_scope: str = "chat") -> Tuple[bool, Optional[Dict[str, Any]], str]:
+        """Enforce quota & RPM limits for a signed-in Studio user's bound API key id."""
+        kid = (key_id or "").strip()
+        if not kid:
+            return False, None, "No bound API key"
+        with self._lock:
+            match = next((r for r in self.records if r.get("id") == kid), None)
+            return self._validate_and_consume_unlocked(match, required_scope=required_scope, consume=True)
 
 
 def main() -> None:

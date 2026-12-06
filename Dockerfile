@@ -7,12 +7,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY hina_llm.py hina_torch.py hina_pro_engine.py hina_auth.py hina_docs.py hina_jarvis.py hina_keys.py hina_policy.py hina_server.py hina_studio.html ./
 COPY models/ ./models/
+COPY datasets/ ./datasets/
 
 ENV HINA_HOST=0.0.0.0
 ENV HINA_PORT=8787
 EXPOSE 8787
 
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=3)"
+  CMD sh -c "python -c \"import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT','8787') + '/health', timeout=3)\""
 
-CMD ["python", "hina_server.py", "--host", "0.0.0.0", "--port", "8787"]
+CMD ["sh", "-c", "python -u hina_server.py --host 0.0.0.0 --port ${PORT:-8787}"]

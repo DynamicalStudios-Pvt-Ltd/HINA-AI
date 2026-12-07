@@ -177,6 +177,14 @@ class TestHinaLLMAndJarvis(unittest.TestCase):
             res = reloaded.respond("Who is HINA?")
             self.assertIn("DynamicalStudios", res["reply"])
 
+    def test_natural_image_prompt_routing(self):
+        from hina_pro_engine import _looks_like_image_request
+
+        self.assertEqual(_looks_like_image_request("generate me an burger image"), "burger")
+        self.assertEqual(_looks_like_image_request("create a cyberpunk studio logo"), "cyberpunk studio")
+        self.assertEqual(_looks_like_image_request("[Bot 'Art']\nUser request: draw me a neon dragon wallpaper"), "neon dragon")
+        self.assertIsNone(_looks_like_image_request("create a picture gallery html page"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

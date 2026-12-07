@@ -60,7 +60,7 @@ except Exception:  # pragma: no cover
     GENERATED_DIR = os.path.join(os.environ.get("HINA_DATA_DIR", "").strip() or os.path.dirname(os.path.abspath(__file__)), "generated_images")
 
 PUBLIC_PLANS = [
-    {"id": "free", "name": "Free Studio", "price": "$0 / mo", "amount_cents": 0, "rpm_limit": 15, "quota_requests": 50, "features": ["hina-pro Coding", "SD 1.5 Images", "Isolated Memory + API Key"]},
+    {"id": "free", "name": "Free Studio", "price": "$0 / mo", "amount_cents": 0, "rpm_limit": 20, "quota_requests": 50, "features": ["50 Daily Chats (Auto-Refreshes)", "H.I.N.A Pro + Core + Uncensored", "Isolated Memory + API Key"]},
     {"id": "starter", "name": "Starter", "price": "$19 / mo", "amount_cents": 1900, "rpm_limit": 60, "quota_requests": 5000, "features": ["hina-pro + hina-v3", "Streaming SSE", "Custom System Rules"]},
     {"id": "pro", "name": "Pro Studio", "price": "$49 / mo", "amount_cents": 4900, "rpm_limit": 240, "quota_requests": 50000, "features": ["Priority GPU Queue", "HD Image Generation", "Multi-Step Tools"]},
     {"id": "enterprise", "name": "Enterprise Dedicated", "price": "Custom", "amount_cents": 19900, "rpm_limit": 1000, "quota_requests": 0, "features": ["Unlimited Quota", "Custom QLoRA Weights", "Private Deployment"]},
@@ -196,6 +196,7 @@ class HinaServerContext:
             quota_tokens=preset["quota_tokens"],
             expires_days=preset["days_valid"],
             customer_email=email,
+            auto_reset_days=preset.get("auto_reset_days", 0),
         )
 
     def upgrade_user_account(self, user_id: str, plan: str) -> Optional[Dict[str, Any]]:
@@ -347,7 +348,7 @@ def make_handler(ctx: HinaServerContext):
             if not u:
                 ok_g, guest_rem, g_lim = ctx.check_guest_quota(self._client_ip(), consume=True)
                 if not ok_g:
-                    self._send_json(429, {"error": f"Guest daily limit ({g_lim} chats) reached. Sign up for a free account to unlock 50 monthly chats and a personal API key!"})
+                    self._send_json(429, {"error": f"Guest daily limit ({g_lim} chats) reached. Sign up for a free account to unlock 50 auto-refreshing daily chats!"})
                     return False, None
                 return True, guest_rem
             return True, None
@@ -1828,6 +1829,7 @@ def make_handler(ctx: HinaServerContext):
                     quota_tokens=20_000,
                     expires_days=7,
                     customer_email=email,
+                    auto_reset_days=0,
                 )
                 self._send_json(201, created)
                 return

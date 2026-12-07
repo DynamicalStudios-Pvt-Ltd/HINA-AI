@@ -27,10 +27,10 @@ DATA_DIR = os.environ.get("HINA_DATA_DIR", "").strip() or BASE_DIR
 DEFAULT_KEYS_PATH = os.path.join(DATA_DIR, "hina_keys.json")
 
 PLAN_PRESETS: Dict[str, Dict[str, Any]] = {
-    "free": {"rpm_limit": 20, "quota_requests": 100, "quota_tokens": 25_000, "days_valid": 30},
-    "starter": {"rpm_limit": 60, "quota_requests": 5_000, "quota_tokens": 500_000, "days_valid": 30},
-    "pro": {"rpm_limit": 240, "quota_requests": 50_000, "quota_tokens": 5_000_000, "days_valid": 30},
-    "enterprise": {"rpm_limit": 1_000, "quota_requests": 0, "quota_tokens": 0, "days_valid": 365},
+    "free": {"rpm_limit": 20, "quota_requests": 50, "quota_tokens": 50_000, "days_valid": 0, "auto_reset_days": 1},
+    "starter": {"rpm_limit": 60, "quota_requests": 5_000, "quota_tokens": 500_000, "days_valid": 30, "auto_reset_days": 0},
+    "pro": {"rpm_limit": 240, "quota_requests": 50_000, "quota_tokens": 5_000_000, "days_valid": 30, "auto_reset_days": 0},
+    "enterprise": {"rpm_limit": 1_000, "quota_requests": 0, "quota_tokens": 0, "days_valid": 365, "auto_reset_days": 0},
 }
 
 
@@ -75,6 +75,7 @@ class HinaKeyManager:
         quota_tokens: Optional[int] = None,
         expires_days: Optional[int] = None,
         customer_email: str = "",
+        auto_reset_days: Optional[int] = None,
     ) -> Dict[str, Any]:
         """Generate a new commercial `ds-hina-...` API key; returns plaintext `api_key` once."""
         plan_key = (plan or "pro").strip().lower()
@@ -87,9 +88,13 @@ class HinaKeyManager:
         eff_q_req = max(0, int(preset["quota_requests"] if quota_requests is None else quota_requests))
         eff_q_tok = max(0, int(preset["quota_tokens"] if quota_tokens is None else quota_tokens))
         days = int(preset["days_valid"] if expires_days is None else expires_days)
+        reset_days = int(preset.get("auto_reset_days", 0) if auto_reset_days is None else auto_reset_days)
+        if expires_days is not None and expires_days > 0 and auto_reset_days is None:
+            reset_days = 0
 
         now_dt = datetime.now()
         exp_at = (now_dt + timedelta(days=days)).isoformat(timespec="seconds") if days > 0 else None
+        reset_at = (now_dt + timedelta(days=reset_days)).isoformat(timespec="seconds") if reset_days > 0 else None
 
         token = secrets.token_urlsafe(24)
         raw_key = f"ds-hina-{token}"
@@ -113,6 +118,8 @@ class HinaKeyManager:
             "key_hash": _hash_key(raw_key),
             "created_at": now_dt.isoformat(timespec="seconds"),
             "expires_at": exp_at,
+            "auto_reset_days": reset_days,
+            "reset_at": reset_at,
             "last_used_at": None,
             "revoked": False,
         }
@@ -155,6 +162,7 @@ class HinaKeyManager:
         with self._lock:
             for r in self.records:
                 if r.get("id") == target or r.get("prefix") == target:
+                    self._maybe_refresh_period_unlocked(r, datetime.now())
                     return {k: v for k, v in r.items() if k != "key_hash"}
         return None
 
@@ -174,7 +182,11 @@ class HinaKeyManager:
                     r["quota_tokens"] = int(preset["quota_tokens"])
                     r["revoked"] = False
                     days = int(preset["days_valid"])
-                    r["expires_at"] = (datetime.now() + timedelta(days=days)).isoformat(timespec="seconds") if days > 0 else None
+                    reset_days = int(preset.get("auto_reset_days", 0))
+                    now_dt = datetime.now()
+                    r["expires_at"] = (now_dt + timedelta(days=days)).isoformat(timespec="seconds") if days > 0 else None
+                    r["auto_reset_days"] = reset_days
+                    r["reset_at"] = (now_dt + timedelta(days=reset_days)).isoformat(timespec="seconds") if reset_days > 0 else None
                     self._save_unlocked()
                     return {k: v for k, v in r.items() if k != "key_hash"}
         return None
@@ -222,6 +234,33 @@ class HinaKeyManager:
                     self._save_unlocked()
                     return
 
+    def _maybe_refresh_period_unlocked(self, match: Dict[str, Any], now_dt: datetime) -> None:
+        """Automatically reset recurring Free-tier counters once their refresh window elapses."""
+        reset_days = int(match.get("auto_reset_days") or 0)
+        if reset_days <= 0 and match.get("plan") == "free" and not str(match.get("label", "")).startswith("Trial:"):
+            reset_days = int(PLAN_PRESETS["free"].get("auto_reset_days", 1))
+            if reset_days > 0:
+                match["auto_reset_days"] = reset_days
+                match["expires_at"] = None
+        if reset_days <= 0:
+            return
+        reset_raw = match.get("reset_at")
+        if not reset_raw:
+            match["reset_at"] = (now_dt + timedelta(days=reset_days)).isoformat(timespec="seconds")
+            self._save_unlocked()
+            return
+        try:
+            reset_dt = datetime.fromisoformat(reset_raw)
+        except Exception:
+            match["reset_at"] = (now_dt + timedelta(days=reset_days)).isoformat(timespec="seconds")
+            self._save_unlocked()
+            return
+        if now_dt >= reset_dt:
+            match["requests"] = 0
+            match["tokens_used"] = 0
+            match["reset_at"] = (now_dt + timedelta(days=reset_days)).isoformat(timespec="seconds")
+            self._save_unlocked()
+
     def _validate_and_consume_unlocked(
         self,
         match: Optional[Dict[str, Any]],
@@ -234,6 +273,8 @@ class HinaKeyManager:
             return False, None, "Unknown API key"
         if match.get("revoked", False):
             return False, None, "API key has been revoked"
+
+        self._maybe_refresh_period_unlocked(match, now_dt)
 
         exp_raw = match.get("expires_at")
         if exp_raw:

@@ -980,8 +980,8 @@
               <div id="modePopHero" class="mode-pop">
                 <div id="modeListHero"></div>
                 <div class="mode-foot">
-                  <button type="button" class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="closeModeMenus();openSettings('models')">API Keys</button>
-                  <button type="button" class="btn-white" style="padding:4px 10px;font-size:11px;" onclick="closeModeMenus();openView('upgrade')">Upgrade</button>
+                  <button type="button" class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="closeModeMenus();openSettings('models')">Add API Key</button>
+                  <button type="button" class="btn-white" style="padding:4px 10px;font-size:11px;" onclick="closeModeMenus();openView('upgrade')">Plans</button>
                 </div>
               </div>
             </div>
@@ -1034,8 +1034,8 @@
             <div id="modePopDock" class="mode-pop up">
               <div id="modeListDock"></div>
               <div class="mode-foot">
-                <button type="button" class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="closeModeMenus();openSettings('models')">API Keys</button>
-                <button type="button" class="btn-white" style="padding:4px 10px;font-size:11px;" onclick="closeModeMenus();openView('upgrade')">Upgrade</button>
+                <button type="button" class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="closeModeMenus();openSettings('models')">Add API Key</button>
+                <button type="button" class="btn-white" style="padding:4px 10px;font-size:11px;" onclick="closeModeMenus();openView('upgrade')">Plans</button>
               </div>
             </div>
           </div>
@@ -1582,15 +1582,22 @@
     function renderModelMenus() {
       const catalog = (STATE.models && STATE.models.length) ? STATE.models : DEFAULT_MODEL_LIST;
       const gKeys = getGuestProviderKeys();
-      const locals = catalog.filter(m => m.group === 'local');
-      const clouds = catalog.filter(m => m.group !== 'local');
-      const buildRow = (m) => {
-        const ready = m.configured || !!gKeys[m.provider];
+      const isReady = (m) => m.group === 'local' || m.configured || !!gKeys[m.provider];
+      const readyModels = catalog.filter(isReady);
+      const unreadyModels = catalog.filter(m => !isReady(m));
+      if (STATE.model && !isReady(catalog.find(m => m.id === STATE.model) || { group: 'local' })) {
+        STATE.model = 'hina-pro';
+        STATE.modeName = 'Auto · H.I.N.A Pro';
+      }
+      const buildRow = (m, connected = true) => {
         const chk = (STATE.model === m.id) ? '✓' : '';
-        const bCls = ready ? 'mode-badge ok' : 'mode-badge';
-        const bTxt = m.group === 'local' ? (m.badge || 'Local') : (ready ? 'Ready' : 'Key Req');
+        const bCls = connected ? 'mode-badge ok' : 'mode-badge';
+        const bTxt = connected ? (m.group === 'local' ? (m.badge || 'Free') : 'Connected') : 'Connect';
         const safeName = m.name.replace(/'/g, "\\'");
-        return `<div class="mode-item" onclick="selectMode('${safeName}','${m.id}')">
+        const action = connected
+          ? `selectMode('${safeName}','${m.id}')`
+          : `closeModeMenus();openSettings('models')`;
+        return `<div class="mode-item" onclick="${action}">
           <span style="display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
             <span style="width:12px;color:#60a5fa;">${chk}</span>
             <span>${m.name}</span>
@@ -1598,17 +1605,23 @@
           <span class="${bCls}">${bTxt}</span>
         </div>`;
       };
+      const extToggle = unreadyModels.length ? `
+        <div class="mode-sec-lbl" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;margin-top:4px;" onclick="event.stopPropagation();STATE.showExternalApis=!STATE.showExternalApis;renderModelMenus();">
+          <span>Connect External Models</span>
+          <span>${STATE.showExternalApis ? '▾' : '▸'}</span>
+        </div>
+        ${STATE.showExternalApis ? unreadyModels.map(m => buildRow(m, false)).join('') : ''}
+      ` : '';
       const html = `
-        <div class="mode-sec-lbl">H.I.N.A Local &amp; Uncensored</div>
-        ${locals.map(buildRow).join('')}
-        <div class="mode-sec-lbl">Gemini · Claude · ChatGPT · Grok</div>
-        ${clouds.map(buildRow).join('')}
+        <div class="mode-sec-lbl">Available Models</div>
+        ${readyModels.map(m => buildRow(m, true)).join('')}
+        ${extToggle}
       `;
       ['modeListHero', 'modeListDock'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.innerHTML = html;
       });
-      const lbl = catalog.find(m => m.id === STATE.model)?.name || STATE.modeName || 'Auto';
+      const lbl = catalog.find(m => m.id === STATE.model)?.name || STATE.modeName || 'Auto · H.I.N.A Pro';
       const h = document.getElementById('modeLabelHero'); if (h) h.textContent = lbl;
       const d = document.getElementById('modeLabelDock'); if (d) d.textContent = lbl;
     }
@@ -1871,7 +1884,8 @@
         sub.textContent = STATE.user.email;
         pTag.textContent = (STATE.user.plan || 'free').toUpperCase();
         if (STATE.usage) {
-          qCnt.textContent = `${STATE.usage.requests || 0} / ${STATE.usage.quota_requests || '∞'} req`;
+          const per = Number(STATE.usage.auto_reset_days || 0) === 1 ? ' / day' : '';
+          qCnt.textContent = `${STATE.usage.requests || 0} / ${STATE.usage.quota_requests || '∞'}${per}`;
         } else {
           qCnt.textContent = 'Active';
         }

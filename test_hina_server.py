@@ -81,6 +81,17 @@ class TestHinaServerAndKeys(unittest.TestCase):
             self.assertTrue(mgr.revoke_key(created["id"]))
             self.assertFalse(mgr.verify_key(raw_key, "chat")[0])
 
+            # Free tier auto-refresh check: never expires and resets quota after reset_at elapses
+            free_k = mgr.create_key(label="Free User", plan="free", scopes=["chat"], quota_requests=1, customer_email="free@example.com")
+            self.assertIsNone(free_k["expires_at"])
+            self.assertEqual(free_k["auto_reset_days"], 1)
+            self.assertTrue(mgr.verify_key(free_k["api_key"], "chat")[0])
+            self.assertFalse(mgr.verify_key(free_k["api_key"], "chat")[0])
+            mgr.records[-1]["reset_at"] = "2000-01-01T00:00:00"
+            ok_rf, rec_rf, _ = mgr.verify_key(free_k["api_key"], "chat")
+            self.assertTrue(ok_rf)
+            self.assertEqual(rec_rf["requests"], 1)
+
     def test_studio_multitenant_isolation_sse_streaming_and_safe_mode(self):
         with tempfile.TemporaryDirectory() as tmp:
             ckpt = os.path.join(tmp, "ckpt.json")

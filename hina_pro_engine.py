@@ -78,21 +78,25 @@ def _safe_calc(expr: str) -> str:
 def _looks_like_image_request(prompt: str) -> Optional[str]:
     """Detect explicit image-generation intent and return cleaned visual prompt if matched."""
     raw = (prompt or "").strip()
+    if "\nUser request:" in raw:
+        raw = raw.rsplit("\nUser request:", 1)[-1].strip()
     low = raw.lower()
     if low.startswith("/imagine "):
         return raw[9:].strip()
     if low.startswith("/image "):
         return raw[7:].strip()
 
+    img_nouns = r"(?:image|picture|pic|photo|artwork|illustration|portrait|logo|wallpaper|poster)"
     patterns = [
-        r"^(?:please\s+)?(?:can you\s+)?(?:generate|create|make|draw|paint|render|design)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|pic|photo|artwork|illustration|portrait|logo|wallpaper|poster)\s+(?:of|showing|for|with|about)?\s*(.+)$",
+        rf"^(?:please\s+)?(?:can you\s+)?(?:generate|create|make|draw|paint|render|design)\s+(?:me\s+)?(?:an?\s+)?{img_nouns}\s+(?:of|showing|for|with|about)?\s*(.+)$",
+        rf"^(?:please\s+)?(?:can you\s+)?(?:generate|create|make|draw|paint|render|design)\s+(?:me\s+)?(?:an?\s+)?(.+?)\s+{img_nouns}$",
         r"^(?:imagine|draw)\s+(.+)$",
     ]
     for pat in patterns:
         m = re.match(pat, raw, flags=re.IGNORECASE)
         if m and len(m.group(1).strip()) >= 3:
             # Avoid stealing coding requests like "create a picture gallery html page"
-            if any(code_kw in low for code_kw in ("html", "css", "python", "script", "code", "react", "api", "function", "sql")):
+            if any(code_kw in low for code_kw in ("html", "css", "python", "script", "code", "react", "api", "function", "sql", "component")):
                 return None
             return m.group(1).strip()
     return None

@@ -28,3 +28,5 @@ models/hina_coder_lora/
 .env
 hermes_store/
 hina_gateways.json
+.stop_finetune
+finetune_metrics.json

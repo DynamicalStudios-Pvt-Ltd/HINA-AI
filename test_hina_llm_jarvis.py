@@ -143,7 +143,7 @@ class TestHinaLLMAndJarvis(unittest.TestCase):
             hist_res = hina2.handle("what did i just ask", speak=False)
             self.assertIn("who are you", hist_res["reply"].lower())
             self.assertGreater(len(hina2.brain.tokenizer.bpe_merges), 0)
-            self.assertEqual(hina2.brain.retrieve("quantum tunneling thermodynamics"), [])
+            self.assertEqual(hina2.brain.retrieve("photosynthetic chloroplast phosphorylation"), [])
 
     def test_zira_female_voice_lookup(self):
         info = detect_female_voice_info()

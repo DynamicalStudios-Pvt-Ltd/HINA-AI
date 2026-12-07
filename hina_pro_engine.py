@@ -1277,6 +1277,7 @@ class HinaProEngine:
         epochs: int = 2,
         lr: float = 2e-4,
         max_length: int = 384,
+        system_prompt: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Fine-tune H.I.N.A's Pro Coding LLM on custom DynamicalStudios Q&A/code data using QLoRA."""
         if not PRO_LLM_READY or not PRO_DEPS.get("peft", False):
@@ -1340,7 +1341,7 @@ class HinaProEngine:
                 else:
                     u_clean = "Chat naturally as H.I.N.A."
                     a_clean = raw.strip()
-                sys_tr = "You are H.I.N.A, a witty, warm, playfully teasing female companion. Reply naturally in 1-2 sentences."
+                sys_tr = system_prompt or "You are H.I.N.A, a witty, warm, playfully teasing female companion. Reply naturally in 1-2 sentences."
                 if hasattr(tokenizer, "apply_chat_template"):
                     pref_txt = tokenizer.apply_chat_template(
                         [{"role": "system", "content": sys_tr}, {"role": "user", "content": u_clean}],

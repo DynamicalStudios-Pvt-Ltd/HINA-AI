@@ -1427,6 +1427,12 @@ class HinaJarvis:
                 tool_trace_out = img_res.get("tool_trace", [])
             elif wants_pro and (PRO_LLM_READY or PRO_IMAGE_READY):
                 pro = self._get_pro()
+                from hina_pro_engine import DEFAULT_ABLITERATED_MODEL, DEFAULT_CODER_MODEL, has_abliterated_model
+
+                if wants_uncensored and has_abliterated_model():
+                    pro.set_coder_model(DEFAULT_ABLITERATED_MODEL)
+                else:
+                    pro.set_coder_model(DEFAULT_CODER_MODEL)
                 can_shell_eff = (not self.safe_mode) if allow_shell is None else allow_shell
                 persona_eff = self.policy.data.get("system_persona", "")
                 rules_eff = list(self.policy.data.get("company_rules", []))

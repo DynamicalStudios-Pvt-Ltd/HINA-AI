@@ -36,9 +36,18 @@ os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
 GENERATED_DIR = os.path.join(DATA_DIR, "generated_images")
 CODER_LORA_DIR = os.path.join(DATA_DIR, "models", "hina_coder_lora")
+ABLITERATED_CODER_DIR = os.path.join(BASE_DIR, "models", "hina_abliterated_1.5b")
 
 DEFAULT_CODER_MODEL = os.environ.get("HINA_CODER_MODEL", "Qwen/Qwen2.5-Coder-1.5B-Instruct")
+DEFAULT_ABLITERATED_MODEL = os.environ.get("HINA_ABLITERATED_MODEL", "").strip() or ABLITERATED_CODER_DIR
 DEFAULT_IMAGE_MODEL = os.environ.get("HINA_IMAGE_MODEL", "stable-diffusion-v1-5/stable-diffusion-v1-5")
+
+
+def has_abliterated_model() -> bool:
+    """Return True when the local abliterated 1.5B checkpoint exists on disk."""
+    if os.path.isfile(os.path.join(DEFAULT_ABLITERATED_MODEL, "config.json")):
+        return True
+    return bool(os.environ.get("HINA_ABLITERATED_MODEL", "").strip())
 
 try:
     import torch
@@ -174,9 +183,18 @@ class HinaProEngine:
             "llm_quant": self._llm_quant,
             "coder_model": self.coder_model_id,
             "image_model": self.image_model_id,
+            "abliterated_ready": has_abliterated_model(),
             "lora_loaded": os.path.exists(os.path.join(self.lora_dir, "adapter_config.json")),
             "hf_cache": os.environ.get("HF_HOME", DEFAULT_HF_CACHE),
         }
+
+    def set_coder_model(self, model_id: str) -> None:
+        """Switch active local coder/chat checkpoint safely, freeing old VRAM first."""
+        target = (model_id or DEFAULT_CODER_MODEL).strip()
+        with self._lock:
+            if target != self.coder_model_id:
+                self._release_gpu(keep="none")
+                self.coder_model_id = target
 
     def _release_gpu(self, keep: str = "none") -> None:
         """Unload inactive heavy GPU models cleanly so 6 GB VRAM never hits OOM."""

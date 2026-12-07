@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
@@ -88,6 +89,14 @@ MODEL_CATALOG: List[Dict[str, Any]] = [
         "provider": "agents",
         "badge": "Multi-Agent",
         "description": "Planner -> Researcher -> Coder -> Reviewer orchestration",
+    },
+    {
+        "id": "gemini-3.5-flash-lite",
+        "name": "Gemini 3.5 Flash Lite",
+        "group": "cloud",
+        "provider": "gemini",
+        "badge": "Gemini API",
+        "description": "Latest fast multimodal Gemini via Google AI API key",
     },
     {
         "id": "gemini-2.5-flash",
@@ -226,11 +235,15 @@ def list_models_for_client(
     return out
 
 
+def _sanitize_url(url: str) -> str:
+    return re.sub(r"([?&](?:key|api_key|token)=)[^&\s]+", r"\1***", str(url or ""))
+
+
 def _http_post_json(url: str, headers: Dict[str, str], payload: Dict[str, Any], timeout: int = 45) -> Dict[str, Any]:
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "User-Agent": "DynamicalStudios-HINA/3.5", **headers},
+        headers={"Content-Type": "application/json", "User-Agent": "DynamicalStudios-HINA/3.7", **headers},
         method="POST",
     )
     try:
@@ -239,10 +252,11 @@ def _http_post_json(url: str, headers: Dict[str, str], payload: Dict[str, Any], 
     except urllib.error.HTTPError as exc:
         err_body = ""
         try:
-            err_body = exc.read().decode("utf-8", errors="replace")[:260]
+            err_body = exc.read().decode("utf-8", errors="replace")[:320]
         except Exception:
             pass
-        raise RuntimeError(f"HTTP {exc.code} from {url}: {err_body or exc.reason}") from exc
+        safe_url = _sanitize_url(url)
+        raise RuntimeError(f"HTTP {exc.code} from {safe_url}: {err_body or exc.reason}") from exc
 
 
 def call_provider_messages(
@@ -275,7 +289,6 @@ def call_provider_messages(
     system_prompt = "\n\n".join(sys_parts).strip()
 
     if prov == "gemini":
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{entry['id']}:generateContent?key={api_key}"
         contents = [
             {"role": ("user" if m["role"] == "user" else "model"), "parts": [{"text": m["content"]}]}
             for m in turns
@@ -286,11 +299,39 @@ def call_provider_messages(
         }
         if system_prompt:
             body["systemInstruction"] = {"parts": [{"text": system_prompt}]}
-        data = _http_post_json(url, {}, body, timeout=60)
-        cands = data.get("candidates") or []
-        parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
-        reply = "\n".join(str(p.get("text", "")) for p in parts if p.get("text")).strip()
-        return f"gemini:{entry['id']}", (reply or "No response text returned from Gemini API.")
+
+        candidates: List[str] = [entry["id"]]
+        for alt in ("gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"):
+            if alt not in candidates:
+                candidates.append(alt)
+
+        tried: set[str] = set()
+        last_err: Optional[Exception] = None
+        idx = 0
+        while idx < len(candidates):
+            cand_id = candidates[idx]
+            idx += 1
+            if cand_id in tried:
+                continue
+            tried.add(cand_id)
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{cand_id}:generateContent"
+            try:
+                data = _http_post_json(url, {"x-goog-api-key": api_key}, body, timeout=60)
+                cands = data.get("candidates") or []
+                parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
+                reply = "\n".join(str(p.get("text", "")) for p in parts if p.get("text")).strip()
+                return f"gemini:{cand_id}", (reply or "No response text returned from Gemini API.")
+            except RuntimeError as exc:
+                last_err = exc
+                msg = str(exc)
+                if "HTTP 404" in msg or "no longer available" in msg.lower():
+                    for m_alt in re.findall(r"models/([a-zA-Z0-9._-]+)", msg):
+                        if m_alt not in tried and m_alt not in candidates:
+                            candidates.insert(idx, m_alt)
+                    continue
+                raise
+        assert last_err is not None
+        raise last_err
 
     if prov == "anthropic":
         body = {

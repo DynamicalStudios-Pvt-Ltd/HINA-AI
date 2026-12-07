@@ -250,6 +250,7 @@ def make_handler(ctx: HinaServerContext):
                     self.send_header(hk, hv)
             self.end_headers()
             self.wfile.write(raw)
+            self.wfile.flush()
 
         def _send_sse_completion(
             self,
@@ -321,6 +322,7 @@ def make_handler(ctx: HinaServerContext):
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
+            self.wfile.flush()
 
         def _integrations_status(self, origin: str = "") -> Dict[str, Any]:
             base = origin or self._base_origin()
@@ -551,9 +553,11 @@ def make_handler(ctx: HinaServerContext):
             if path == "/" or path == "/index.html":
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, must-revalidate")
                 self.send_header("Content-Length", str(len(ctx.studio_html)))
                 self.end_headers()
                 self.wfile.write(ctx.studio_html)
+                self.wfile.flush()
                 return
 
             if path == "/health":

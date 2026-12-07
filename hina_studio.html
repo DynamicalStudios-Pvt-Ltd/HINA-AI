@@ -2186,6 +2186,7 @@
       const scroll = document.getElementById('chatScroll');
       const wrap = document.createElement('div');
       wrap.className = 'msg-wrap ' + role;
+      if (meta && meta.thinking === true) wrap.dataset.thinking = '1';
       const b = document.createElement('div');
       b.className = 'msg-bubble';
       if (role === 'hina' && meta && Array.isArray(meta.agent_steps) && meta.agent_steps.length) {
@@ -2197,7 +2198,7 @@
       }
       const bodySpan = document.createElement('div');
       if (role === 'user') bodySpan.textContent = text;
-      else if (meta && meta.thinking) bodySpan.innerHTML = '<span class="thinking-dots"><i></i><span>Thinking...</span></span>';
+      else if (meta && meta.thinking === true) bodySpan.innerHTML = '<span class="thinking-dots"><i></i><span>Thinking...</span></span>';
       else bodySpan.innerHTML = formatReplyHtml(text);
       b.appendChild(bodySpan);
 
@@ -2254,7 +2255,7 @@
       }
       wrap.appendChild(b);
 
-      if (role === 'hina' && meta && !meta.thinking && text !== 'Thinking...') {
+      if (role === 'hina' && meta && meta.thinking !== true && text !== 'Thinking...') {
         const m = document.createElement('div');
         m.className = 'msg-meta';
         if (meta.backend) m.title = meta.backend;
@@ -2442,8 +2443,11 @@
       });
     }
     function stopGeneration() {
+      STATE.reqSeq = (STATE.reqSeq || 0) + 1;
       try { STATE.abortCtrl?.abort(); } catch {}
       STATE.abortCtrl = null;
+      document.querySelectorAll('#chatScroll .msg-wrap[data-thinking="1"]').forEach(el => el.remove());
+      if (STATE._activeThinkingEl) { try { STATE._activeThinkingEl.remove(); } catch {} STATE._activeThinkingEl = null; }
       setGeneratingUi(false);
     }
     function handleSendOrStop(where) {
@@ -2452,98 +2456,120 @@
     }
 
     async function submitPrompt(where, overrideText = null) {
-      if (STATE.isGenerating) stopGeneration();
-      const inp = document.getElementById(where === 'hero' ? 'promptHero' : 'promptDock');
-      const text = (overrideText !== null ? String(overrideText) : inp.value).trim();
-      if (!text) return;
-      const att = STATE.attachment;
-      inp.value = '';
-      autoGrowPrompt(inp);
-      closeSlashMenus();
-      updateVoiceTypedBtn();
-      clearAttachment();
-      showActiveThread();
-      appendMessage('user', att ? `${text}\n[${att.filename}]` : text);
-
-      if (STATE.voiceModeActive) {
-        const lbl = document.getElementById('voiceStateLabel');
-        if (lbl) lbl.textContent = 'Thinking...';
-        try { window._liveVoiceRec?.abort?.(); } catch {}
-      }
-      const thinkingEl = appendMessage('hina', '', { backend: STATE.model, thinking: true });
-      const curCat = (STATE.models || DEFAULT_MODEL_LIST).find(m => m.id === STATE.model);
-      const guestKeys = getGuestProviderKeys();
-      const explicitProvKey = (curCat && curCat.provider) ? (guestKeys[curCat.provider] || '') : '';
-      const tabHistory = (!STATE.user || STATE.privateMode) ? STATE.guestHistory.slice(-8) : undefined;
-      STATE.abortCtrl = new AbortController();
-      setGeneratingUi(true);
-      let res, data;
+      let thinkingEl = null;
+      let myReqId = 0;
+      const clearThinking = () => {
+        try { if (myReqId) document.getElementById('hinaThink_' + myReqId)?.remove(); } catch {}
+        try { thinkingEl?.remove(); } catch {}
+        try { document.querySelectorAll('#chatScroll .msg-wrap[data-thinking="1"]').forEach(el => el.remove()); } catch {}
+        if (thinkingEl && STATE._activeThinkingEl === thinkingEl) STATE._activeThinkingEl = null;
+      };
       try {
-        res = await fetch('/api/chat', {
-          method: 'POST',
-          signal: STATE.abortCtrl.signal,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            prompt: text,
-            model: STATE.model,
-            provider_key: explicitProvKey,
-            private: STATE.privateMode,
-            chat_id: STATE.activeChatId,
-            bot_id: STATE.activeBotId,
-            project_id: STATE.activeProjectId,
-            attachment_name: att ? att.filename : '',
-            attachment_text: att ? att.text : '',
-            history: tabHistory,
-            personal_memory: STATE.personalMemory,
-            allow_shell: window.__HINA_DESKTOP_MODE__ ? !!document.getElementById('deskShellChk')?.checked : false,
-            allow_pc_control: window.__HINA_DESKTOP_MODE__ ? !!document.getElementById('deskPcChk')?.checked : false,
-          })
-        });
-        data = await res.json();
-      } catch (err) {
-        thinkingEl.remove();
-        setGeneratingUi(false);
-        if (err && err.name === 'AbortError') {
-          appendMessage('hina', 'Stopped.');
+        if (STATE.isGenerating) stopGeneration();
+        myReqId = (STATE.reqSeq = (STATE.reqSeq || 0) + 1);
+        const inp = document.getElementById(where === 'hero' ? 'promptHero' : 'promptDock');
+        const text = (overrideText !== null ? String(overrideText) : inp.value).trim();
+        if (!text) return;
+        const att = STATE.attachment;
+        inp.value = '';
+        autoGrowPrompt(inp);
+        closeSlashMenus();
+        updateVoiceTypedBtn();
+        clearAttachment();
+        showActiveThread();
+        appendMessage('user', att ? `${text}\n[${att.filename}]` : text);
+
+        if (STATE.voiceModeActive) {
+          const lbl = document.getElementById('voiceStateLabel');
+          if (lbl) lbl.textContent = 'Thinking...';
+          try { window._liveVoiceRec?.abort?.(); } catch {}
+        }
+        thinkingEl = appendMessage('hina', '', { backend: STATE.model, thinking: true });
+        if (thinkingEl) thinkingEl.id = 'hinaThink_' + myReqId;
+        STATE._activeThinkingEl = thinkingEl;
+
+        let res = null, data = null;
+        try {
+          const curCat = (STATE.models || DEFAULT_MODEL_LIST).find(m => m.id === STATE.model);
+          const guestKeys = getGuestProviderKeys();
+          const explicitProvKey = (curCat && curCat.provider) ? (guestKeys[curCat.provider] || '') : '';
+          const tabHistory = (!STATE.user || STATE.privateMode) ? STATE.guestHistory.slice(-8) : undefined;
+          setGeneratingUi(true);
+          res = await fetch('/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt: text,
+              model: STATE.model,
+              provider_key: explicitProvKey,
+              private: STATE.privateMode,
+              chat_id: STATE.activeChatId,
+              bot_id: STATE.activeBotId,
+              project_id: STATE.activeProjectId,
+              attachment_name: att ? att.filename : '',
+              attachment_text: att ? att.text : '',
+              history: tabHistory,
+              personal_memory: STATE.personalMemory,
+              allow_shell: window.__HINA_DESKTOP_MODE__ ? !!document.getElementById('deskShellChk')?.checked : false,
+              allow_pc_control: window.__HINA_DESKTOP_MODE__ ? !!document.getElementById('deskPcChk')?.checked : false,
+            })
+          });
+          const rawTxt = await res.text();
+          data = JSON.parse(rawTxt);
+        } catch (err) {
+          console.error('[HINA submitPrompt fetch]', err);
+          setGeneratingUi(false);
+          clearThinking();
+          if (myReqId === STATE.reqSeq) appendMessage('hina', 'Connection failed — please try again.');
           return;
+        } finally {
+          setGeneratingUi(false);
+          clearThinking();
         }
-        appendMessage('hina', 'Connection failed — please try again.');
-        return;
-      }
-      setGeneratingUi(false);
-      thinkingEl.remove();
-      if (data.chat_id) STATE.activeChatId = data.chat_id;
-      if (data.switched_model) { STATE.model = data.switched_model; renderModelMenus(); }
-      if (data.canvas && data.canvas.code) openCanvas(data.canvas.title, data.canvas.language, data.canvas.code);
-      if (!STATE.user || STATE.privateMode) {
-        STATE.guestHistory.push({ role: 'user', content: text.slice(0, 1000) });
-        if (data.reply) STATE.guestHistory.push({ role: 'assistant', content: String(data.reply).slice(0, 1000) });
-        if (STATE.guestHistory.length > 12) STATE.guestHistory = STATE.guestHistory.slice(-12);
-      }
-      if (data.usage) { STATE.usage = data.usage; renderUserProfile(); }
-      else if (data.guest_remaining !== undefined) { STATE.guestUsage.remaining = data.guest_remaining; renderUserProfile(); }
-      updateContextBadge();
-      appendMessage('hina', data.reply || data.error || 'No response.', data, text);
-      if (window._HINA_3D?.loaded) {
-        if (data.emotion) setAvatarMood(data.emotion);
-        const talkSec = Math.min(5.0, Math.max(1.5, (data.reply || '').length / 42));
-        if (!STATE.speakOut) triggerAvatarSpeech(talkSec);
-        if (window._HINA_3D.open && window._HINA_3D.mode === 'roam') {
-          const shortCap = (data.reply || '').replace(/\s+/g, ' ').slice(0, 140);
-          window._HINA_3D.showBubble?.(shortCap + ((data.reply || '').length > 140 ? '...' : ''), talkSec + 2.5);
+        if (!data || myReqId !== STATE.reqSeq) return;
+        try {
+          if (data.chat_id) STATE.activeChatId = data.chat_id;
+          if (data.switched_model) { STATE.model = data.switched_model; renderModelMenus(); }
+          if (data.canvas && data.canvas.code) openCanvas(data.canvas.title, data.canvas.language, data.canvas.code);
+          if (!STATE.user || STATE.privateMode) {
+            STATE.guestHistory.push({ role: 'user', content: text.slice(0, 1000) });
+            if (data.reply) STATE.guestHistory.push({ role: 'assistant', content: String(data.reply).slice(0, 1000) });
+            if (STATE.guestHistory.length > 12) STATE.guestHistory = STATE.guestHistory.slice(-12);
+          }
+          if (data.usage) { STATE.usage = data.usage; renderUserProfile(); }
+          else if (data.guest_remaining !== undefined) { STATE.guestUsage.remaining = data.guest_remaining; renderUserProfile(); }
+          updateContextBadge();
+          appendMessage('hina', data.reply || data.error || 'No response.', data, text);
+        } catch (renderErr) {
+          console.error('[HINA render reply]', renderErr);
+          appendMessage('hina', String(data.reply || data.error || ('UI render error: ' + renderErr.message)));
         }
-      }
-      if (res.status === 402 || (res.status === 429 && !STATE.user)) {
-        if (!STATE.user) openAuthModal('signup');
-        else openView('upgrade');
-      }
-      await speakIfEnabled(data.reply);
-      if (STATE.voiceModeActive && !STATE.voiceMicMuted) {
-        listenLiveVoiceTurn();
-      }
-      if (STATE.user && !STATE.privateMode) refreshSidebarCollections();
-      if (STATE.settings?.notifications?.browser_notifications && 'Notification' in window && Notification.permission === 'granted') {
-        new Notification('H.I.N.A replied', { body: (data.reply || '').slice(0, 90) });
+        if (window._HINA_3D?.loaded) {
+          if (data.emotion) setAvatarMood(data.emotion);
+          const talkSec = Math.min(5.0, Math.max(1.5, (data.reply || '').length / 42));
+          if (!STATE.speakOut) triggerAvatarSpeech(talkSec);
+          if (window._HINA_3D.open && window._HINA_3D.mode === 'roam') {
+            const shortCap = (data.reply || '').replace(/\s+/g, ' ').slice(0, 140);
+            window._HINA_3D.showBubble?.(shortCap + ((data.reply || '').length > 140 ? '...' : ''), talkSec + 2.5);
+          }
+        }
+        if (res.status === 402 || (res.status === 429 && !STATE.user)) {
+          if (!STATE.user) openAuthModal('signup');
+          else openView('upgrade');
+        }
+        await speakIfEnabled(data.reply);
+        if (STATE.voiceModeActive && !STATE.voiceMicMuted) {
+          listenLiveVoiceTurn();
+        }
+        if (STATE.user && !STATE.privateMode) refreshSidebarCollections();
+        if (STATE.settings?.notifications?.browser_notifications && 'Notification' in window && Notification.permission === 'granted') {
+          new Notification('H.I.N.A replied', { body: (data.reply || '').slice(0, 90) });
+        }
+      } catch (outerErr) {
+        console.error('[HINA submitPrompt outer]', outerErr);
+        setGeneratingUi(false);
+        clearThinking();
+        appendMessage('hina', 'Submit error: ' + (outerErr && outerErr.message ? outerErr.message : String(outerErr)));
       }
     }
 
@@ -3770,7 +3796,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
     let _deferredPwaPrompt = null;
     window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); _deferredPwaPrompt = e; });
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      navigator.serviceWorker.getRegistrations?.().then(rs => rs.forEach(r => r.unregister())).catch(() => {});
     }
     async function installHinaPwa() {
       if (_deferredPwaPrompt) {

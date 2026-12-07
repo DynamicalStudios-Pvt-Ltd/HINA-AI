@@ -1810,6 +1810,10 @@ def make_handler(ctx: HinaServerContext):
                     self._send_json(500, {"error": f"TTS error: {exc}", "fallback": "browser"})
                 return
 
+            if path == "/api/stt":
+                self._send_json(501, {"error": "Offline Whisper STT not installed", "fallback": "browser"})
+                return
+
             if path == "/api/keys/trial":
                 if not ctx.allow_trial_keys:
                     self._send_json(403, {"error": "Self-serve trial keys are disabled on this host."})

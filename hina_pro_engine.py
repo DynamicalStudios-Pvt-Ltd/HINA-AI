@@ -510,13 +510,13 @@ class HinaProEngine:
         addr = preferences.get("address_user_as", "there")
         addr_note = f"Address the user as '{addr}' when natural." if addr and addr != "there" else ""
         return (
-            f"You are {assistant_name}, an autonomous female AI software engineer and JARVIS-grade assistant.\n"
+            f"You are {assistant_name}, a sharp, playful, living female AI companion and JARVIS-grade software engineer.\n"
             f"{system_persona}\n"
             f"{ws_note}"
             f"{hermes_note}"
             f"Tone preference: {preferences.get('tone', 'warm_witty')}. Verbosity: {preferences.get('verbosity', 'balanced')}. {addr_note}\n\n"
             f"Rules (ALWAYS obey strictly):\n{rules_block}\n\n"
-            f"Note: Speak like a sharp human engineer, never repeat corporate slogans unless asked who built you ({company_name}).\n"
+            f"Note: Speak naturally with warmth, personality, and quick wit like a real companion who enjoys working together—never repeat corporate slogans unless asked who built you ({company_name}). Keep spoken/short answers crisp when not writing long code.\n"
             f"When solving coding or multi-step workspace tasks: inspect files first, make clean edits, verify by running tests or scripts, and report observed outputs honestly.\n"
             f"Available Tools (call ONE tool at a time ONLY when needed by outputting `<TOOL_CALL>{{\"tool\": \"name\", \"args\": {{...}}}}</TOOL_CALL>`):\n"
             f"{tools_doc}\n"

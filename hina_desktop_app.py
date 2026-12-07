@@ -575,6 +575,16 @@ def make_desktop_handler(ctx: HinaDesktopContext):
                 self._send_json(200, out)
                 return
 
+            if path == "/api/hina/thought":
+                try:
+                    idle_sec = float((qs.get("idle") or ["0"])[0])
+                except Exception:
+                    idle_sec = 0.0
+                prefs = ctx.jarvis.memory.data.get("preferences", {})
+                uname = str(prefs.get("address_user_as") or "boss")
+                self._send_json(200, ctx.jarvis.autonomous_thought(idle_sec=idle_sec, user_name=uname))
+                return
+
             if path == "/api/plugins":
                 self._send_json(200, {"plugins": ctx.get_plugins_view()})
                 return
@@ -926,6 +936,10 @@ def make_desktop_handler(ctx: HinaDesktopContext):
                 self.wfile.write(wav_bytes)
                 return
 
+            if path == "/api/stt":
+                self._send_json(501, {"error": "Offline Whisper STT not installed", "fallback": "browser"})
+                return
+
             self._send_json(404, {"error": f"Unknown endpoint: {path}"})
 
         def do_DELETE(self) -> None:
@@ -987,28 +1001,108 @@ def create_desktop_server(
 
 
 class DesktopBridge:
-    """Native PyWebView JS API bridge for Windows Folder Picker dialogs."""
+    """Native PyWebView JS API bridge for folder picker & floating transparent companion overlay."""
 
-    def __init__(self, ctx: HinaDesktopContext) -> None:
+    def __init__(self, ctx: HinaDesktopContext, base_url: str = "") -> None:
         self.ctx = ctx
+        self.base_url = base_url.rstrip("/")
         self.window: Any = None
+        self.studio_window: Any = None
+        self.companion_window: Any = None
 
     def pick_folder(self) -> Optional[str]:
-        if not self.window or webview is None:
+        target_win = self.studio_window or self.window
+        if not target_win or webview is None:
             return None
-        res = self.window.create_file_dialog(webview.FOLDER_DIALOG, directory=self.ctx.workspace_root)
+        res = target_win.create_file_dialog(webview.FOLDER_DIALOG, directory=self.ctx.workspace_root)
         if res and len(res) > 0 and os.path.isdir(res[0]):
             self.ctx.workspace_root = os.path.abspath(res[0])
             return self.ctx.workspace_root
         return None
 
+    def open_companion(self) -> Dict[str, Any]:
+        """Launch or focus transparent frameless always-on-top 3D companion window."""
+        if webview is None or not self.base_url:
+            return {"ok": False, "error": "PyWebView unavailable"}
+        if self.companion_window is not None:
+            try:
+                self.companion_window.show()
+                return {"ok": True, "reused": True}
+            except Exception:
+                self.companion_window = None
+        comp_url = f"{self.base_url}/?companion=1"
+        try:
+            self.companion_window = webview.create_window(
+                "H.I.N.A Companion",
+                url=comp_url,
+                js_api=self,
+                width=430,
+                height=590,
+                min_size=(300, 380),
+                frameless=True,
+                transparent=True,
+                on_top=True,
+                easy_drag=False,
+            )
+            return {"ok": True, "transparent": True}
+        except Exception:
+            try:
+                self.companion_window = webview.create_window(
+                    "H.I.N.A Companion",
+                    url=comp_url,
+                    js_api=self,
+                    width=430,
+                    height=590,
+                    min_size=(300, 380),
+                    frameless=True,
+                    on_top=True,
+                )
+                return {"ok": True, "transparent": False}
+            except Exception as exc:
+                return {"ok": False, "error": str(exc)}
+
+    def open_studio(self) -> Dict[str, Any]:
+        """Focus existing Studio IDE window or open one when launched directly in companion mode."""
+        if webview is None or not self.base_url:
+            return {"ok": False, "error": "PyWebView unavailable"}
+        if self.studio_window is not None:
+            try:
+                self.studio_window.show()
+                return {"ok": True, "reused": True}
+            except Exception:
+                self.studio_window = None
+        try:
+            self.studio_window = webview.create_window(
+                "H.I.N.A Desktop Agent — DynamicalStudios Pvt Ltd",
+                url=f"{self.base_url}/",
+                js_api=self,
+                width=1320,
+                height=860,
+                min_size=(960, 620),
+            )
+            if self.window is None:
+                self.window = self.studio_window
+            return {"ok": True}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def close_companion(self) -> Dict[str, Any]:
+        if self.companion_window is not None:
+            try:
+                self.companion_window.destroy()
+            except Exception:
+                pass
+            self.companion_window = None
+        return {"ok": True}
+
 
 def main() -> None:
     _boot_log("main() entered")
-    parser = argparse.ArgumentParser(description="H.I.N.A v3.2 Desktop Workspace & PC Task App")
+    parser = argparse.ArgumentParser(description="H.I.N.A v3.7 Desktop Workspace & Living Companion App")
     parser.add_argument("--workspace", type=str, default=DEFAULT_WORKSPACE, help="Initial workspace folder path")
     parser.add_argument("--port", type=int, default=0, help="Local port (default random ephemeral)")
     parser.add_argument("--headless", action="store_true", help="Run server only without native window (print URL)")
+    parser.add_argument("--companion", action="store_true", help="Start directly as transparent frameless desktop companion")
     args = parser.parse_args()
 
     _boot_log("Initializing HinaDesktopContext...")
@@ -1016,7 +1110,8 @@ def main() -> None:
     ctx.scheduler.start()
     srv, ctx = create_desktop_server(port=args.port, ctx=ctx)
     actual_port = srv.server_address[1]
-    url = f"http://127.0.0.1:{actual_port}/"
+    base_origin = f"http://127.0.0.1:{actual_port}"
+    url = f"{base_origin}/?companion=1" if args.companion else f"{base_origin}/"
     threading.Thread(target=srv.serve_forever, daemon=True, name="HinaDesktopServer").start()
     _boot_log(f"HTTP server listening at {url} WEBVIEW_AVAILABLE={WEBVIEW_AVAILABLE}")
 
@@ -1040,16 +1135,44 @@ def main() -> None:
             srv.server_close()
         return
 
-    bridge = DesktopBridge(ctx)
+    bridge = DesktopBridge(ctx, base_url=base_origin)
     _boot_log("Creating PyWebView window...")
-    win = webview.create_window(
-        "H.I.N.A Desktop Agent — DynamicalStudios Pvt Ltd",
-        url=url,
-        js_api=bridge,
-        width=1320,
-        height=860,
-        min_size=(960, 620),
-    )
+    if args.companion:
+        try:
+            win = webview.create_window(
+                "H.I.N.A Companion",
+                url=url,
+                js_api=bridge,
+                width=430,
+                height=590,
+                min_size=(300, 380),
+                frameless=True,
+                transparent=True,
+                on_top=True,
+                easy_drag=False,
+            )
+        except Exception:
+            win = webview.create_window(
+                "H.I.N.A Companion",
+                url=url,
+                js_api=bridge,
+                width=430,
+                height=590,
+                min_size=(300, 380),
+                frameless=True,
+                on_top=True,
+            )
+        bridge.companion_window = win
+    else:
+        win = webview.create_window(
+            "H.I.N.A Desktop Agent — DynamicalStudios Pvt Ltd",
+            url=url,
+            js_api=bridge,
+            width=1320,
+            height=860,
+            min_size=(960, 620),
+        )
+        bridge.studio_window = win
     bridge.window = win
     try:
         _boot_log("Calling webview.start()...")

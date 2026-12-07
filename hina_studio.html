@@ -18,7 +18,8 @@
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
         "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
-        "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.2/lib/three-vrm.module.min.js"
+        "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.2/lib/three-vrm.module.min.js",
+        "@pixiv/three-vrm-animation": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm-animation@3.3.2/lib/three-vrm-animation.module.min.js"
       }
     }
   </script>
@@ -801,10 +802,10 @@
       position: fixed;
       right: 18px;
       top: 58px;
-      width: 340px;
-      height: 460px;
-      max-width: calc(100vw - 32px);
-      max-height: calc(100vh - 84px);
+      width: 356px;
+      height: 490px;
+      max-width: calc(100vw - 24px);
+      max-height: calc(100vh - 76px);
       background: radial-gradient(circle at 50% 24%, #1e2436 0%, #0d0d11 78%);
       border: 1px solid #32323a;
       border-radius: 18px;
@@ -813,9 +814,22 @@
       display: none;
       flex-direction: column;
       overflow: hidden;
+      transition: width 0.2s ease, height 0.2s ease;
     }
     .avatar-dock.open { display: flex; }
-    .avatar-dock.expanded { width: 480px; height: 640px; }
+    .avatar-dock.expanded { width: 490px; height: 650px; }
+    .avatar-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 12px;
+      background: rgba(16,16,20,0.9);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      cursor: grab;
+      user-select: none;
+    }
+    .avatar-hdr:active { cursor: grabbing; }
     .avatar-stage { flex: 1; position: relative; min-height: 0; }
     .avatar-stage canvas { width: 100% !important; height: 100% !important; display: block; outline: none; }
     .avatar-bar {
@@ -828,6 +842,7 @@
       background: #121216;
       border-top: 1px solid var(--border);
     }
+    .mini-act.on { border-color: #60a5fa; color: #93c5fd; background: rgba(96,165,250,0.12); }
     .hina-roam-stage {
       position: fixed;
       inset: 0;
@@ -839,6 +854,15 @@
       overflow: hidden;
     }
     .hina-roam-stage.open { display: block; }
+    .hina-hitbox {
+      position: fixed;
+      z-index: 92;
+      display: none;
+      pointer-events: auto;
+      cursor: pointer;
+      background: transparent;
+      border-radius: 999px;
+    }
     .hina-roam-stage canvas {
       position: fixed;
       inset: 0;
@@ -886,6 +910,78 @@
       font-size: 12px;
     }
     .hina-roam-bar.open { display: flex; }
+    html.companion-mode, body.companion-mode {
+      background: transparent !important;
+      overflow: hidden !important;
+    }
+    body.companion-mode aside#sidebar,
+    body.companion-mode main,
+    body.companion-mode .avatar-dock,
+    body.companion-mode .hina-roam-bar,
+    body.companion-mode .cookie-banner {
+      display: none !important;
+    }
+    .companion-capsule {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      z-index: 96;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 10px 10px;
+      border-radius: 18px;
+      background: rgba(15, 16, 24, 0.78);
+      border: 1px solid rgba(96, 165, 250, 0.34);
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.52);
+      backdrop-filter: blur(14px);
+      pointer-events: auto;
+    }
+    body.companion-mode .companion-capsule { display: flex; }
+    .comp-drag {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      cursor: grab;
+      user-select: none;
+      font-size: 11.5px;
+    }
+    .comp-drag:active { cursor: grabbing; }
+    .comp-actions {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .comp-status {
+      font-size: 11px;
+      color: #93c5fd;
+      padding: 0 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: none;
+    }
+    .comp-status.open { display: block; }
+    .comp-input-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .comp-inp {
+      flex: 1;
+      min-width: 0;
+      padding: 7px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.08);
+      color: #f3f4f6;
+      font-size: 12.5px;
+      outline: none;
+    }
+    .comp-inp:focus { border-color: rgba(96, 165, 250, 0.7); }
     @media (max-width: 780px) {
       aside#sidebar { position: fixed; z-index: 40; height: 100vh; }
       .settings-modal { grid-template-columns: 1fr; grid-template-rows: auto 1fr 52px; height: 88vh; }
@@ -1001,6 +1097,7 @@
           <button class="icon-btn" onclick="openDesktopFolder()" title="Open folder"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></button>
           <button class="icon-btn" onclick="openDesktopVsCode()" title="Open in VS Code"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></button>
           <button class="icon-btn" id="deskIdeBtn" onclick="toggleDesktopIdeDrawer()" title="Workspace &amp; Terminal"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></button>
+          <button class="mini-act" id="deskFloatCompBtn" onclick="launchDesktopCompanion()" title="Pop out transparent floating desktop companion">Float</button>
           <label class="desk-chk"><input id="deskShellChk" type="checkbox" checked /> Shell</label>
           <label class="desk-chk"><input id="deskPcChk" type="checkbox" checked /> PC</label>
         </div>
@@ -1489,31 +1586,65 @@
 
   <!-- Free-Roam Full-Screen H.I.N.A Overlay (pointer-events:none so UI behind remains clickable) -->
   <div id="hinaRoamStage" class="hina-roam-stage"></div>
+  <div id="hinaHitbox" class="hina-hitbox" onclick="pokeHina()" title="Click or hover H.I.N.A"></div>
   <div id="hinaSpeechBubble" class="hina-speech-bubble" onclick="pokeHina()"></div>
   <div id="hinaRoamBar" class="hina-roam-bar">
-    <span id="hinaRoamStatus" style="color:var(--accent);font-weight:600;padding:0 4px;">🦋 H.I.N.A Roaming</span>
-    <button class="mini-act" onclick="pokeHina()" title="Poke or tease H.I.N.A">👉 Poke</button>
-    <button class="mini-act" id="roamWalkBtn" onclick="toggleHinaRoamWalk()">⏸️ Stay</button>
-    <button class="mini-act" id="roamSizeBtn" onclick="cycleHinaSize()" title="Cycle H.I.N.A size (S / M / L)">📏 Size: M</button>
-    <button class="mini-act" id="roamVoiceBtn" onclick="toggleHinaVoice()" title="Toggle soft anime voice">🔇 Voice</button>
-    <button class="mini-act" id="roamMindBtn" onclick="toggleHinaMind()">💭 Mind: On</button>
-    <button class="mini-act" onclick="setAvatarMood('teasing')">😏</button>
-    <button class="mini-act" onclick="setAvatarMood('happy')">😊</button>
-    <button class="mini-act" onclick="setAvatarMood('pout')">🥺</button>
-    <button class="mini-act" onclick="setAvatarMode('dock')">🪟 Dock</button>
-    <button class="mini-act" onclick="toggleHinaAvatar()">✕</button>
+    <span id="hinaRoamStatus" style="color:var(--accent);font-weight:600;padding:0 4px;">H.I.N.A 3D</span>
+    <button class="mini-act" onclick="pokeHina()" title="Interact with H.I.N.A">Interact</button>
+    <button class="mini-act" onclick="triggerAvatarGesture('peek')" title="Peek closer at screen">Peek</button>
+    <button class="mini-act" id="roamSitBtn" onclick="toggleAvatarSit()" title="Sit above chat bar">Sit</button>
+    <button class="mini-act" onclick="triggerAvatarGesture('wave')" title="Wave">Wave</button>
+    <button class="mini-act" id="roamDanceBtn" onclick="toggleAvatarDance()" title="Dance">Dance</button>
+    <button class="mini-act" id="roamWalkBtn" onclick="toggleHinaRoamWalk()">Stay</button>
+    <button class="mini-act" id="roamSizeBtn" onclick="cycleHinaSize()" title="Cycle size (S / M / L)">Size: M</button>
+    <button class="mini-act" id="roamLightBtn" onclick="cycleAvatarLight()" title="Cycle 3D lighting">Light: Studio</button>
+    <button class="mini-act" id="roamVoiceBtn" onclick="toggleHinaVoice()" title="Toggle voice mode">Voice</button>
+    <button class="mini-act" id="roamMindBtn" onclick="toggleHinaMind()">Mind: On</button>
+    <button class="mini-act" onclick="setAvatarMood('teasing')">Tease</button>
+    <button class="mini-act" onclick="setAvatarMood('happy')">Happy</button>
+    <button class="mini-act" onclick="setAvatarMood('pout')">Pout</button>
+    <button class="mini-act" onclick="setAvatarMode('dock')">Dock</button>
+    <button class="mini-act" onclick="toggleHinaAvatar()" title="Close 3D">✕</button>
+  </div>
+
+  <!-- Transparent Borderless Floating Companion Capsule (?companion=1) -->
+  <div id="companionCapsule" class="companion-capsule">
+    <div class="comp-drag pywebview-drag-region" title="Drag floating companion window">
+      <div style="display:flex;align-items:center;gap:6px;">
+        <span style="width:7px;height:7px;border-radius:99px;background:#22c55e;display:inline-block;"></span>
+        <strong style="color:#f3f4f6;">H.I.N.A</strong>
+        <span id="compMoodBadge" style="color:var(--muted);font-size:10.5px;">happy</span>
+      </div>
+      <div class="comp-actions" onmousedown="event.stopPropagation()">
+        <button class="mini-act" id="compVoiceBtn" onclick="toggleHinaVoice()" title="Toggle hands-free voice loop">Voice</button>
+        <button class="mini-act" onclick="triggerAvatarGesture('wave')" title="Wave">Wave</button>
+        <button class="mini-act" id="compSitBtn" onclick="toggleAvatarSit()" title="Sit">Sit</button>
+        <button class="mini-act" id="compDanceBtn" onclick="toggleAvatarDance()" title="Dance">Dance</button>
+        <button class="mini-act" onclick="returnToFullStudio()" title="Open full Studio window">Studio</button>
+        <button class="mini-act" onclick="closeDesktopCompanion()" title="Close companion window">✕</button>
+      </div>
+    </div>
+    <div id="compVoiceStatus" class="comp-status">Listening...</div>
+    <div class="comp-input-row">
+      <input id="companionPrompt" class="comp-inp" type="text" placeholder="Talk to H.I.N.A..." onkeydown="if(event.key==='Enter'){event.preventDefault();submitPrompt('companion');}" />
+      <button class="mini-act" onclick="submitPrompt('companion')" style="padding:6px 12px;">Send</button>
+    </div>
   </div>
 
   <!-- Live 3D H.I.N.A VRM Avatar Stage (Dock Mode) -->
   <aside id="hinaAvatarDock" class="avatar-dock">
-    <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:rgba(16,16,20,0.86);border-bottom:1px solid var(--border);font-size:12px;">
-      <span><strong>H.I.N.A 3D</strong> <span id="avatarSub" style="color:var(--muted);">· VRM 1.0 Live</span></span>
-      <div style="display:flex;gap:4px;">
-        <button class="mini-act" onclick="setAvatarMode('roam')" title="Let H.I.N.A roam whole screen">🦋 Roam</button>
+    <div id="avatarDockHdr" class="avatar-hdr">
+      <span><strong>H.I.N.A 3D</strong> <span id="avatarSub" style="color:var(--muted);">· VRM Live</span></span>
+      <div style="display:flex;gap:4px;" onmousedown="event.stopPropagation()">
+        <button class="mini-act" onclick="document.getElementById('vrmUploadInp').click()" title="Upload .vrm model or .vrma animation">Upload .vrm</button>
+        <button class="mini-act" id="dockStopAnimBtn" style="display:none;" onclick="window._HINA_3D?.stopVrmAnimation?.()" title="Stop .vrma animation">Stop Anim</button>
+        <button class="mini-act" id="dockLightBtn" onclick="cycleAvatarLight()" title="Cycle lighting">Studio</button>
+        <button class="mini-act" onclick="setAvatarMode('roam')" title="Let H.I.N.A roam screen">Roam</button>
         <button class="mini-act" onclick="document.getElementById('hinaAvatarDock').classList.toggle('expanded')" title="Expand / Compact">⤢</button>
-        <button class="mini-act" onclick="toggleHinaAvatar()">✕</button>
+        <button class="mini-act" onclick="toggleHinaAvatar()" title="Close 3D">✕</button>
       </div>
     </div>
+    <input type="file" id="vrmUploadInp" style="display:none;" accept=".vrm,.vrma" onchange="handleVrmUpload(this)" />
     <div class="avatar-stage" id="avatarStageWrap">
       <div id="avatarLoading" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;font-size:12px;color:var(--muted);padding:16px;text-align:center;">
         Loading H.I.N.A 3D Model...
@@ -1524,14 +1655,17 @@
         <button class="mini-act" onclick="setAvatarCamera('face')">Face</button>
         <button class="mini-act" onclick="setAvatarCamera('upper')">Half</button>
         <button class="mini-act" onclick="setAvatarCamera('full')">Full</button>
+        <button class="mini-act" onclick="triggerAvatarGesture('peek')">Peek</button>
+        <button class="mini-act" id="dockSitBtn" onclick="toggleAvatarSit()">Sit</button>
+        <button class="mini-act" onclick="triggerAvatarGesture('wave')">Wave</button>
+        <button class="mini-act" id="dockDanceBtn" onclick="toggleAvatarDance()">Dance</button>
       </div>
       <div style="display:flex;gap:4px;">
-        <button class="mini-act" onclick="setAvatarMood('happy')">😊</button>
-        <button class="mini-act" onclick="setAvatarMood('teasing')">😏</button>
-        <button class="mini-act" onclick="setAvatarMood('pout')">🥺</button>
-        <button class="mini-act" onclick="setAvatarMood('surprised')">✨</button>
-        <button class="mini-act" onclick="setAvatarMood('relaxed')">😌</button>
-        <button class="mini-act" onclick="triggerAvatarSpeech(2.5)" title="Speak Lip-Sync">🗣️</button>
+        <button class="mini-act" onclick="setAvatarMood('happy')">Happy</button>
+        <button class="mini-act" onclick="setAvatarMood('teasing')">Tease</button>
+        <button class="mini-act" onclick="setAvatarMood('pout')">Pout</button>
+        <button class="mini-act" onclick="setAvatarMood('surprised')">Wow</button>
+        <button class="mini-act" onclick="setAvatarMood('relaxed')">Chill</button>
       </div>
     </div>
   </aside>
@@ -1871,6 +2005,16 @@
       }
       initCookieBanner();
       initGoogleOneTap();
+      const qsParams = new URLSearchParams(location.search);
+      if (qsParams.get('companion') === '1' && !STATE.companionBooted) {
+        STATE.companionBooted = true;
+        STATE.companionMode = true;
+        document.documentElement.classList.add('companion-mode');
+        document.body.classList.add('companion-mode');
+        STATE.speakOut = true;
+        syncVoiceUi();
+        setTimeout(() => { setAvatarMode('roam'); }, 60);
+      }
       if (STATE.user) {
         await refreshSidebarCollections();
       } else {
@@ -2435,6 +2579,7 @@
     const _IC_STOP = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>';
     function setGeneratingUi(busy) {
       STATE.isGenerating = !!busy;
+      if (window._HINA_3D) window._HINA_3D.thinking = !!busy;
       ['sendHeroBtn', 'sendDockBtn'].forEach(id => {
         const b = document.getElementById(id);
         if (!b) return;
@@ -2467,22 +2612,26 @@
       try {
         if (STATE.isGenerating) stopGeneration();
         myReqId = (STATE.reqSeq = (STATE.reqSeq || 0) + 1);
-        const inp = document.getElementById(where === 'hero' ? 'promptHero' : 'promptDock');
-        const text = (overrideText !== null ? String(overrideText) : inp.value).trim();
+        const inp = document.getElementById(where === 'hero' ? 'promptHero' : (where === 'companion' ? 'companionPrompt' : 'promptDock'));
+        const text = (overrideText !== null ? String(overrideText) : (inp ? inp.value : '')).trim();
         if (!text) return;
         const att = STATE.attachment;
-        inp.value = '';
-        autoGrowPrompt(inp);
+        if (inp) { inp.value = ''; if (where !== 'companion') autoGrowPrompt(inp); }
         closeSlashMenus();
         updateVoiceTypedBtn();
         clearAttachment();
-        showActiveThread();
+        if (where !== 'companion') showActiveThread();
         appendMessage('user', att ? `${text}\n[${att.filename}]` : text);
 
         if (STATE.voiceModeActive) {
           const lbl = document.getElementById('voiceStateLabel');
+          const clbl = document.getElementById('compVoiceStatus');
           if (lbl) lbl.textContent = 'Thinking...';
+          if (clbl) { clbl.textContent = 'Thinking...'; clbl.classList.add('open'); }
           try { window._liveVoiceRec?.abort?.(); } catch {}
+        }
+        if (where === 'companion' && window._HINA_3D?.open) {
+          window._HINA_3D.showBubble?.('Thinking...', 6.0);
         }
         thinkingEl = appendMessage('hina', '', { backend: STATE.model, thinking: true });
         if (thinkingEl) thinkingEl.id = 'hinaThink_' + myReqId;
@@ -2546,11 +2695,16 @@
         }
         if (window._HINA_3D?.loaded) {
           if (data.emotion) setAvatarMood(data.emotion);
+          if (data.gesture) {
+            if (data.gesture === 'dance') { if (!window._HINA_3D.dancing) toggleAvatarDance(); }
+            else if (data.gesture === 'sit') { if (!window._HINA_3D.sitting) toggleAvatarSit(); }
+            else triggerAvatarGesture(data.gesture);
+          }
           const talkSec = Math.min(5.0, Math.max(1.5, (data.reply || '').length / 42));
           if (!STATE.speakOut) triggerAvatarSpeech(talkSec);
-          if (window._HINA_3D.open && window._HINA_3D.mode === 'roam') {
-            const shortCap = (data.reply || '').replace(/\s+/g, ' ').slice(0, 140);
-            window._HINA_3D.showBubble?.(shortCap + ((data.reply || '').length > 140 ? '...' : ''), talkSec + 2.5);
+          if (window._HINA_3D.open && (window._HINA_3D.mode === 'roam' || STATE.companionMode)) {
+            const shortCap = (data.reply || '').replace(/\s+/g, ' ').slice(0, 150);
+            window._HINA_3D.showBubble?.(shortCap + ((data.reply || '').length > 150 ? '...' : ''), talkSec + 2.8);
           }
         }
         if (res.status === 402 || (res.status === 429 && !STATE.user)) {
@@ -2590,22 +2744,37 @@
     }
 
     function speakBrowserFallback(clean, beh) {
-      if (!clean || !('speechSynthesis' in window)) return;
-      const u = new SpeechSynthesisUtterance(clean);
-      const voices = speechSynthesis.getVoices();
-      const fem =
-        voices.find(v => /natural/i.test(v.name) && /aria|ava|jenny|emma|nanami|ana|sonia|libby|female/i.test(v.name)) ||
-        voices.find(v => /ava|aria|jenny|nanami|google us english|samantha/i.test(v.name)) ||
-        voices.find(v => /female|zira|hazel/i.test(v.name));
-      if (fem) u.voice = fem;
-      u.pitch = 1.24;
-      u.rate = beh.speed === 'Fast' ? 1.14 : (beh.speed === 'Slow' ? 0.88 : 0.96);
-      u.volume = 0.92;
-      u.onstart = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = true; };
-      u.onend = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = false; };
-      u.onerror = () => { if (window._HINA_3D) window._HINA_3D.ttsActive = false; };
-      speechSynthesis.cancel();
-      speechSynthesis.speak(u);
+      if (!clean || !('speechSynthesis' in window)) return Promise.resolve();
+      return new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          if (window._HINA_3D) window._HINA_3D.ttsActive = false;
+          document.getElementById('voiceSkyOrb')?.classList.remove('speaking');
+          resolve();
+        };
+        const u = new SpeechSynthesisUtterance(clean);
+        const voices = speechSynthesis.getVoices();
+        const fem =
+          voices.find(v => /natural/i.test(v.name) && /aria|ava|jenny|emma|nanami|ana|sonia|libby|female/i.test(v.name)) ||
+          voices.find(v => /ava|aria|jenny|nanami|google us english|samantha/i.test(v.name)) ||
+          voices.find(v => /female|zira|hazel/i.test(v.name));
+        if (fem) u.voice = fem;
+        u.pitch = 1.24;
+        u.rate = beh.speed === 'Fast' ? 1.14 : (beh.speed === 'Slow' ? 0.88 : 0.96);
+        u.volume = 0.92;
+        u.onstart = () => {
+          if (window._HINA_3D) window._HINA_3D.ttsActive = true;
+          document.getElementById('voiceSkyOrb')?.classList.add('speaking');
+          if (STATE.voiceModeActive) _setVoiceStatus('Speaking...');
+        };
+        u.onend = finish;
+        u.onerror = finish;
+        speechSynthesis.cancel();
+        speechSynthesis.speak(u);
+        setTimeout(finish, Math.max(4000, clean.length * 95));
+      });
     }
 
     function splitSpeechChunks(clean) {
@@ -2660,19 +2829,20 @@
             const url = URL.createObjectURL(curBlob);
             const aud = new Audio(url);
             window._hinaAudio = aud;
+            try { window._HINA_3D?.attachAudio?.(aud); } catch {}
             aud.onplay = () => {
               if (window._HINA_3D) window._HINA_3D.ttsActive = true;
               orb?.classList.add('speaking');
               if (STATE.voiceModeActive && lbl) lbl.textContent = 'Speaking...';
             };
             aud.onended = () => {
-              if (window._HINA_3D) window._HINA_3D.ttsActive = false;
+              if (window._HINA_3D) { window._HINA_3D.ttsActive = false; window._HINA_3D.audioLow = 0; window._HINA_3D.audioMid = 0; }
               orb?.classList.remove('speaking');
               URL.revokeObjectURL(url);
               resolve();
             };
             aud.onerror = () => {
-              if (window._HINA_3D) window._HINA_3D.ttsActive = false;
+              if (window._HINA_3D) { window._HINA_3D.ttsActive = false; window._HINA_3D.audioLow = 0; window._HINA_3D.audioMid = 0; }
               orb?.classList.remove('speaking');
               URL.revokeObjectURL(url);
               resolve();
@@ -2684,13 +2854,20 @@
         orb?.classList.remove('speaking');
         if (STATE._ttsSeq === seq) return;
       }
-      if (STATE._ttsSeq === seq) speakBrowserFallback(clean, beh);
+      if (STATE._ttsSeq === seq) await speakBrowserFallback(clean, beh);
     }
 
     function syncVoiceUi() {
       const on = !!STATE.speakOut || !!STATE.voiceModeActive;
-      const vb = document.getElementById('roamVoiceBtn');
-      if (vb) vb.textContent = on ? '🔊 Voice' : '🔇 Voice';
+      ['roamVoiceBtn', 'compVoiceBtn'].forEach((id) => {
+        const vb = document.getElementById(id);
+        if (vb) {
+          vb.textContent = STATE.voiceModeActive ? 'Voice: Live' : (on ? 'Voice: On' : 'Voice');
+          vb.classList.toggle('on', on);
+        }
+      });
+      const cv = document.getElementById('compVoiceStatus');
+      if (cv && !STATE.voiceModeActive) cv.classList.remove('open');
       const tb = document.getElementById('voiceModeBtn');
       if (tb) {
         const lbl = tb.querySelector('.sb-lbl');
@@ -2713,42 +2890,77 @@
       b.style.display = (STATE.voiceModeActive && hasTxt) ? 'grid' : 'none';
     }
 
-    function listenLiveVoiceTurn() {
-      if (!STATE.voiceModeActive || STATE.voiceMicMuted) return;
-      const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    function _setVoiceStatus(msg) {
       const lbl = document.getElementById('voiceStateLabel');
+      const clbl = document.getElementById('compVoiceStatus');
+      if (lbl) lbl.textContent = msg;
+      if (clbl) {
+        clbl.textContent = msg;
+        clbl.classList.toggle('open', !!STATE.voiceModeActive && !!msg);
+      }
+    }
+
+    function listenLiveVoiceTurn() {
+      if (!STATE.voiceModeActive || STATE.voiceMicMuted || STATE.isGenerating || window._HINA_3D?.ttsActive) return;
+      const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
       const orb = document.getElementById('voiceSkyOrb');
       if (!Rec) {
-        if (lbl) lbl.textContent = 'Voice Mode ready (type below to talk)';
+        _setVoiceStatus('Voice output active (type below to talk)');
         return;
       }
+      clearTimeout(window._voiceRetryTimer);
       try { window._liveVoiceRec?.abort?.(); } catch {}
       const rec = new Rec();
       window._liveVoiceRec = rec;
       rec.lang = 'en-US';
-      rec.interimResults = false;
+      rec.interimResults = true;
+      rec.continuous = false;
       orb?.classList.remove('muted');
-      if (lbl) lbl.textContent = 'Listening...';
+      _setVoiceStatus('Listening...');
+      let sentTurn = false;
+      let fatalMicErr = false;
       rec.onresult = (ev) => {
-        const transcript = (ev.results?.[0]?.[0]?.transcript || '').trim();
-        if (transcript && STATE.voiceModeActive) {
-          submitPrompt('dock', transcript);
+        let interim = '';
+        let finalTxt = '';
+        for (let i = ev.resultIndex || 0; i < (ev.results?.length || 0); i++) {
+          const part = (ev.results[i]?.[0]?.transcript || '').trim();
+          if (ev.results[i]?.isFinal) finalTxt += (finalTxt ? ' ' : '') + part;
+          else interim += (interim ? ' ' : '') + part;
+        }
+        if (interim && STATE.voiceModeActive) {
+          _setVoiceStatus('Heard: "' + interim.slice(0, 64) + '"');
+        }
+        const spoken = finalTxt.trim();
+        if (spoken && STATE.voiceModeActive && !sentTurn) {
+          sentTurn = true;
+          try { rec.stop(); } catch {}
+          submitPrompt(STATE.companionMode ? 'companion' : 'dock', spoken);
         }
       };
-      rec.onerror = () => {
-        if (STATE.voiceModeActive && lbl) lbl.textContent = 'Tap orb or type below';
+      rec.onerror = (ev) => {
+        const code = ev?.error || '';
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          fatalMicErr = true;
+          _setVoiceStatus('Mic blocked — allow microphone or type below');
+          return;
+        }
+        if (code === 'no-speech' || code === 'aborted') return;
+        _setVoiceStatus('Mic hiccup (' + (code || 'retry') + ') — type or speak');
       };
       rec.onend = () => {
-        if (STATE.voiceModeActive && !STATE.voiceMicMuted && !window._HINA_3D?.ttsActive && lbl && lbl.textContent === 'Listening...') {
-          lbl.textContent = 'Tap orb or type below';
+        if (!fatalMicErr && !sentTurn && STATE.voiceModeActive && !STATE.voiceMicMuted && !STATE.isGenerating && !window._HINA_3D?.ttsActive) {
+          clearTimeout(window._voiceRetryTimer);
+          window._voiceRetryTimer = setTimeout(() => { listenLiveVoiceTurn(); }, 550);
         }
       };
       try { rec.start(); } catch {}
     }
 
     function startLiveVoiceMode() {
-      openView('chat');
-      showActiveThread();
+      if (!STATE.companionMode) {
+        openView('chat');
+        showActiveThread();
+      }
       STATE.voiceModeActive = true;
       STATE.voiceMicMuted = false;
       STATE.speakOut = true;
@@ -2762,6 +2974,7 @@
       STATE.voiceModeActive = false;
       STATE.speakOut = false;
       STATE._ttsSeq = (STATE._ttsSeq || 0) + 1;
+      clearTimeout(window._voiceRetryTimer);
       try { window._liveVoiceRec?.abort?.(); } catch {}
       if (window._hinaAudio) { try { window._hinaAudio.pause(); } catch {} }
       if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch {} }
@@ -2812,6 +3025,7 @@
         document.getElementById('hinaAvatarDock')?.classList.remove('open');
         document.getElementById('hinaRoamStage')?.classList.remove('open');
         document.getElementById('hinaRoamBar')?.classList.remove('open');
+        const hb = document.getElementById('hinaHitbox'); if (hb) hb.style.display = 'none';
         const bub = document.getElementById('hinaSpeechBubble');
         if (bub) bub.style.display = 'none';
       }
@@ -2828,10 +3042,76 @@
     function toggleHinaRoamWalk() { window._HINA_3D?.toggleWalk?.(); }
     function toggleHinaMind() { window._HINA_3D?.toggleMind?.(); }
     function setAvatarCamera(preset) { window._HINA_3D?.setCamera?.(preset); }
-    function setAvatarMood(mood) { window._HINA_3D?.setMood?.(mood); }
-    function triggerAvatarSpeech(secs = 2.5) {
-      if (window._HINA_3D) window._HINA_3D.talkUntil = performance.now() + secs * 1000;
+    function setAvatarMood(mood) {
+      window._HINA_3D?.setMood?.(mood);
+      const mb = document.getElementById('compMoodBadge');
+      if (mb && mood) mb.textContent = mood;
     }
+    function triggerAvatarGesture(kind) { window._HINA_3D?.gesture?.(kind); }
+    function toggleAvatarSit() { window._HINA_3D?.toggleSit?.(); }
+    function toggleAvatarDance() { window._HINA_3D?.toggleDance?.(); }
+    function cycleAvatarLight() { window._HINA_3D?.cycleLight?.(); }
+    function launchDesktopCompanion() {
+      if (window.pywebview?.api?.open_companion) {
+        window.pywebview.api.open_companion();
+        return;
+      }
+      window.open('/?companion=1', 'hinaCompanion', 'width=430,height=600,menubar=no,toolbar=no,location=no,status=no');
+    }
+    function returnToFullStudio() {
+      if (window.pywebview?.api?.open_studio) {
+        window.pywebview.api.open_studio();
+        return;
+      }
+      window.location.href = '/';
+    }
+    function closeDesktopCompanion() {
+      if (window.pywebview?.api?.close_companion) {
+        window.pywebview.api.close_companion();
+        return;
+      }
+      if (window.opener) window.close();
+      else window.location.href = '/';
+    }
+    function handleVrmUpload(inp) {
+      const f = inp.files && inp.files[0];
+      inp.value = '';
+      if (!f) return;
+      const objUrl = URL.createObjectURL(f);
+      if (f.name.toLowerCase().endsWith('.vrma')) {
+        window._HINA_3D?.loadVrmAnimation?.(objUrl, f.name);
+      } else {
+        window._HINA_3D?.loadVrmSource?.(objUrl, f.name);
+      }
+    }
+    function triggerAvatarSpeech(secs = 2.5) {
+      if (window._HINA_3D) {
+        window._HINA_3D.talkUntil = performance.now() + secs * 1000;
+        window._HINA_3D.gesture?.('nod');
+      }
+    }
+    (function initAvatarDockDrag() {
+      const hdr = document.getElementById('avatarDockHdr');
+      const dock = document.getElementById('hinaAvatarDock');
+      if (!hdr || !dock) return;
+      let drag = null;
+      hdr.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        const r = dock.getBoundingClientRect();
+        drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+        dock.style.right = 'auto';
+        dock.style.left = r.left + 'px';
+        dock.style.top = r.top + 'px';
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!drag) return;
+        const maxX = Math.max(0, window.innerWidth - dock.offsetWidth);
+        const maxY = Math.max(0, window.innerHeight - dock.offsetHeight);
+        dock.style.left = Math.max(0, Math.min(maxX, e.clientX - drag.dx)) + 'px';
+        dock.style.top = Math.max(0, Math.min(maxY, e.clientY - drag.dy)) + 'px';
+      });
+      window.addEventListener('mouseup', () => { drag = null; });
+    })();
 
     function toggleMic(where) {
       const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -4295,8 +4575,14 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       sizeLabel: 'M',
       roaming: true,
       autonomousMind: true,
+      thinking: false,
+      dancing: false,
+      sitting: false,
+      lightIdx: 0,
       vrm: null,
       ttsActive: false,
+      audioLow: 0,
+      audioMid: 0,
       talkUntil: 0,
       mood: 'happy',
       lastUserAt: Date.now(),
@@ -4309,9 +4595,37 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       toggleWalk: null,
       toggleMind: null,
       cycleSize: null,
+      gesture: null,
+      toggleSit: null,
+      toggleDance: null,
+      cycleLight: null,
+      loadVrmSource: null,
+      attachAudio: null,
       init: null,
     };
     window._HINA_3D = state3D;
+
+    let audioCtx = null;
+    let analyser = null;
+    let freqBins = null;
+    state3D.attachAudio = (audioEl) => {
+      if (!audioEl) return;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!audioCtx) {
+          audioCtx = new AC();
+          analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 64;
+          analyser.smoothingTimeConstant = 0.65;
+          freqBins = new Uint8Array(analyser.frequencyBinCount);
+          analyser.connect(audioCtx.destination);
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        const src = audioCtx.createMediaElementSource(audioEl);
+        src.connect(analyser);
+      } catch {}
+    };
 
     ['pointerdown', 'keydown'].forEach((evtName) => {
       window.addEventListener(evtName, () => { state3D.lastUserAt = Date.now(); }, { passive: true });
@@ -4339,10 +4653,24 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         roamStage?.classList.remove('open');
         roamBar?.classList.remove('open');
         dock?.classList.add('open');
+        const hb = document.getElementById('hinaHitbox'); if (hb) hb.style.display = 'none';
         if (bub) bub.style.display = 'none';
       }
       state3D._applyCanvasHost?.();
     };
+
+    function createShadowTexture() {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const g = c.getContext('2d');
+      const gr = g.createRadialGradient(64, 64, 8, 64, 64, 62);
+      gr.addColorStop(0, 'rgba(0,0,0,0.45)');
+      gr.addColorStop(0.55, 'rgba(0,0,0,0.16)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 128, 128);
+      return new THREE.CanvasTexture(c);
+    }
 
     state3D.init = async function initHinaVRM() {
       if (state3D.started) return;
@@ -4374,40 +4702,77 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       controls.maxDistance = 4.6;
       controls.update();
 
+      const shadowMesh = new THREE.Mesh(
+        new THREE.CircleGeometry(0.42, 32),
+        new THREE.MeshBasicMaterial({ map: createShadowTexture(), transparent: true, depthWrite: false })
+      );
+      shadowMesh.rotation.x = -Math.PI / 2;
+      shadowMesh.position.set(0, 0.01, 0);
+      scene.add(shadowMesh);
+
+      let peekUntil = 0;
+      let roamZ = 0;
       state3D._applyCanvasHost = () => {
         const host = (state3D.mode === 'roam') ? roamStage : wrap;
         if (!host) return;
         if (renderer.domElement.parentNode !== host) host.appendChild(renderer.domElement);
-        const w = (state3D.mode === 'roam') ? window.innerWidth : (wrap.clientWidth || 340);
-        const h = (state3D.mode === 'roam') ? window.innerHeight : (wrap.clientHeight || 400);
+        const w = (state3D.mode === 'roam') ? window.innerWidth : (wrap.clientWidth || 350);
+        const h = (state3D.mode === 'roam') ? window.innerHeight : (wrap.clientHeight || 410);
         camera.aspect = Math.max(0.2, w / Math.max(1, h));
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
         controls.enabled = (state3D.mode === 'dock');
         if (state3D.mode === 'roam') {
-          camera.position.set(0, 0.92, 4.1);
-          controls.target.set(0, 0.78, 0);
+          if (STATE.companionMode) {
+            camera.position.set(0, 0.94, 2.72);
+            controls.target.set(0, 0.84, 0);
+          } else {
+            camera.position.set(0, 0.92, 4.1);
+            controls.target.set(0, 0.78, 0);
+          }
           controls.update();
         } else {
+          peekUntil = 0;
+          roamZ = 0;
           if (state3D.vrm) {
             state3D.vrm.scene.scale.setScalar(1.0);
             state3D.vrm.scene.position.set(0, 0, 0);
             state3D.vrm.scene.rotation.y = 0;
           }
-          camera.position.set(0, 1.38, 1.25);
-          controls.target.set(0, 1.32, 0);
+          camera.position.set(0, 1.25, 1.55);
+          controls.target.set(0, 1.15, 0);
           controls.update();
         }
       };
 
-      // Clean 3-point studio lighting
-      scene.add(new THREE.AmbientLight(0xffffff, 0.78));
+      const ambLight = new THREE.AmbientLight(0xffffff, 0.78);
+      scene.add(ambLight);
       const keyLight = new THREE.DirectionalLight(0xfff6ee, 1.45);
       keyLight.position.set(1.2, 2.2, 2.4);
       scene.add(keyLight);
-      const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.85);
+      const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.9);
       rimLight.position.set(-1.5, 1.6, -1.6);
       scene.add(rimLight);
+
+      const LIGHT_PRESETS = [
+        { name: 'Studio', amb: [0xffffff, 0.78], key: [0xfff6ee, 1.45], rim: [0x60a5fa, 0.90], dockBg: 'radial-gradient(circle at 50% 24%, #1e2436 0%, #0d0d11 78%)' },
+        { name: 'Cyber',  amb: [0xdbeafe, 0.65], key: [0x38bdf8, 1.55], rim: [0xa855f7, 1.25], dockBg: 'radial-gradient(circle at 50% 24%, #181a38 0%, #09090f 78%)' },
+        { name: 'Sunset', amb: [0xfff1e6, 0.72], key: [0xfb923c, 1.50], rim: [0xf43f5e, 0.95], dockBg: 'radial-gradient(circle at 50% 24%, #2d1b24 0%, #0e0b10 78%)' },
+        { name: 'Soft',   amb: [0xfdf2f8, 0.85], key: [0xfbcfe8, 1.25], rim: [0x93c5fd, 0.80], dockBg: 'radial-gradient(circle at 50% 24%, #241f2e 0%, #0d0d12 78%)' },
+      ];
+      state3D.cycleLight = () => {
+        state3D.lightIdx = (state3D.lightIdx + 1) % LIGHT_PRESETS.length;
+        const p = LIGHT_PRESETS[state3D.lightIdx];
+        ambLight.color.setHex(p.amb[0]); ambLight.intensity = p.amb[1];
+        keyLight.color.setHex(p.key[0]); keyLight.intensity = p.key[1];
+        rimLight.color.setHex(p.rim[0]); rimLight.intensity = p.rim[1];
+        const dock = document.getElementById('hinaAvatarDock');
+        if (dock) dock.style.background = p.dockBg;
+        const rl = document.getElementById('roamLightBtn');
+        if (rl) rl.textContent = 'Light: ' + p.name;
+        const dl = document.getElementById('dockLightBtn');
+        if (dl) dl.textContent = p.name;
+      };
 
       const lookTarget = new THREE.Object3D();
       lookTarget.position.set(0, 1.45, 2.0);
@@ -4419,10 +4784,18 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         lookTarget.position.set(nx * 0.75, 1.35 + ny * 0.35, 2.2);
       }, { passive: true });
 
+      let dockDownPt = null;
+      renderer.domElement.addEventListener('pointerdown', (e) => { dockDownPt = { x: e.clientX, y: e.clientY }; });
+      renderer.domElement.addEventListener('pointerup', (e) => {
+        if (!dockDownPt || state3D.mode !== 'dock') return;
+        const moved = Math.hypot(e.clientX - dockDownPt.x, e.clientY - dockDownPt.y);
+        dockDownPt = null;
+        if (moved < 5) state3D.poke?.();
+      });
+
       window.addEventListener('resize', () => {
         if (state3D.open && state3D.mode === 'roam') state3D._applyCanvasHost?.();
       });
-
       new ResizeObserver(() => {
         if (state3D.open && state3D.mode === 'dock') state3D._applyCanvasHost?.();
       }).observe(wrap);
@@ -4454,14 +4827,11 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         neutral: {},
       };
       const MOOD_KEYS = ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'blinkLeft', 'blinkRight', 'neutral'];
+      const curExpr = {};
+      MOOD_KEYS.forEach((k) => { curExpr[k] = 0; });
 
       state3D.setMood = (m) => {
         state3D.mood = m || 'neutral';
-        const em = state3D.vrm?.expressionManager;
-        if (!em) return;
-        MOOD_KEYS.forEach((k) => em.setValue(k, 0));
-        const cfg = MOOD_WEIGHTS[state3D.mood] || {};
-        Object.entries(cfg).forEach(([k, val]) => em.setValue(k, val));
       };
 
       let roamX = 0.78;
@@ -4471,6 +4841,28 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       let nextWanderAt = 2.5;
       let yaw = 0;
       let waveUntil = 0;
+      let nodUntil = 0;
+      let typingUntil = 0;
+      let activeObjUrl = null;
+
+      let hoverDodging = 0;
+      const hbEl = document.getElementById('hinaHitbox');
+      if (hbEl) {
+        hbEl.addEventListener('mouseenter', () => {
+          if (!state3D.open || state3D.mode !== 'roam') return;
+          hoverDodging = performance.now() + 900;
+          state3D.setMood('surprised');
+          if (state3D.roaming && !state3D.sitting && !state3D.dancing) {
+            targetX = Math.max(-0.9, Math.min(0.9, roamX + (roamX > 0 ? -0.42 : 0.42)));
+          }
+        });
+      }
+
+      ['promptHero', 'promptDock'].forEach((pid) => {
+        document.getElementById(pid)?.addEventListener('input', () => {
+          typingUntil = performance.now() + 1800;
+        }, { passive: true });
+      });
 
       function pickRoamTarget() {
         const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * camera.position.z;
@@ -4478,6 +4870,35 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         targetX = (Math.random() * 2 - 1) * maxX;
         targetY = -0.04 + Math.random() * 0.28;
       }
+
+      state3D.gesture = (kind) => {
+        const now = performance.now();
+        if (kind === 'wave') waveUntil = now + 2200;
+        else if (kind === 'nod') nodUntil = now + 900;
+        else if (kind === 'peek') {
+          peekUntil = now + 4200;
+          state3D.setMood('teasing');
+        }
+      };
+
+      state3D.toggleSit = () => {
+        state3D.sitting = !state3D.sitting;
+        if (state3D.sitting) state3D.dancing = false;
+        ['roamSitBtn', 'dockSitBtn', 'compSitBtn'].forEach(id => document.getElementById(id)?.classList.toggle('on', state3D.sitting));
+        ['roamDanceBtn', 'dockDanceBtn', 'compDanceBtn'].forEach(id => document.getElementById(id)?.classList.toggle('on', state3D.dancing));
+        if (state3D.sitting) {
+          state3D.setMood('relaxed');
+          if (state3D.mode === 'roam') state3D.showBubble('Sitting right here while you work~', 3.5);
+        }
+      };
+
+      state3D.toggleDance = () => {
+        state3D.dancing = !state3D.dancing;
+        if (state3D.dancing) state3D.sitting = false;
+        ['roamSitBtn', 'dockSitBtn', 'compSitBtn'].forEach(id => document.getElementById(id)?.classList.toggle('on', state3D.sitting));
+        ['roamDanceBtn', 'dockDanceBtn', 'compDanceBtn'].forEach(id => document.getElementById(id)?.classList.toggle('on', state3D.dancing));
+        if (state3D.dancing) state3D.setMood('happy');
+      };
 
       state3D.cycleSize = () => {
         const order = [
@@ -4490,7 +4911,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         state3D.sizeLabel = nxt.label;
         state3D.roamScale = nxt.scale;
         const sb = document.getElementById('roamSizeBtn');
-        if (sb) sb.textContent = `📏 Size: ${nxt.label}`;
+        if (sb) sb.textContent = `Size: ${nxt.label}`;
       };
 
       async function askHinaThought(idleSec, speakThought = false) {
@@ -4502,17 +4923,18 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
             state3D.showBubble(d.thought, 7.5);
             triggerAvatarSpeech(Math.min(4.2, Math.max(1.6, d.thought.length / 34)));
             if (speakThought) speakIfEnabled(d.thought);
-            waveUntil = performance.now() + 1800;
+            if (d.gesture && d.gesture !== 'sit' && d.gesture !== 'dance') state3D.gesture?.(d.gesture);
+            else waveUntil = performance.now() + 1800;
           }
         } catch {}
       }
 
       state3D.poke = () => {
         const moods = ['teasing', 'pout', 'happy', 'surprised'];
-        const pick = moods[Math.floor(Math.random() * moods.length)];
-        state3D.setMood?.(pick);
+        state3D.setMood?.(moods[Math.floor(Math.random() * moods.length)]);
         waveUntil = performance.now() + 2000;
-        if (state3D.roaming) pickRoamTarget();
+        nodUntil = performance.now() + 800;
+        if (state3D.roaming && state3D.mode === 'roam') pickRoamTarget();
         askHinaThought(0, true);
       };
 
@@ -4520,76 +4942,134 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         state3D.roaming = !state3D.roaming;
         const wb = document.getElementById('roamWalkBtn');
         const st = document.getElementById('hinaRoamStatus');
-        if (wb) wb.textContent = state3D.roaming ? '⏸️ Stay' : '🦋 Walk';
-        if (st) st.textContent = state3D.roaming ? '🦋 H.I.N.A Roaming' : '🧍 H.I.N.A Chilling';
+        if (wb) wb.textContent = state3D.roaming ? 'Stay' : 'Walk';
+        if (st) st.textContent = state3D.roaming ? 'H.I.N.A Roaming' : 'H.I.N.A Idle';
         if (state3D.roaming) pickRoamTarget();
       };
 
       state3D.toggleMind = () => {
         state3D.autonomousMind = !state3D.autonomousMind;
         const mb = document.getElementById('roamMindBtn');
-        if (mb) mb.textContent = state3D.autonomousMind ? '💭 Mind: On' : '💭 Mind: Off';
+        if (mb) mb.textContent = state3D.autonomousMind ? 'Mind: On' : 'Mind: Off';
       };
 
       setInterval(() => {
         if (!state3D.open || !state3D.loaded || !state3D.autonomousMind) return;
         const idleSec = (Date.now() - state3D.lastUserAt) / 1000;
         if (performance.now() > state3D.bubbleUntil && idleSec >= 18) {
+          peekUntil = performance.now() + 3800;
           askHinaThought(idleSec);
         }
       }, 15000);
 
       const loader = new GLTFLoader();
       loader.register((parser) => new VRMLoaderPlugin(parser));
-      loader.load(
-        '/assets/hina.vrm',
-        (gltf) => {
-          const vrm = gltf.userData.vrm;
-          VRMUtils.removeUnnecessaryVertices(gltf.scene);
-          VRMUtils.combineSkeletons(gltf.scene);
-          if (vrm.meta?.metaVersion === '0') {
-            VRMUtils.rotateVRM0(vrm);
-          }
-          vrm.scene.traverse((obj) => { obj.frustumCulled = false; });
-          scene.add(vrm.scene);
-          state3D.vrm = vrm;
-          state3D.loaded = true;
-          if (vrm.lookAt) vrm.lookAt.target = lookTarget;
-          state3D.setMood(state3D.mood);
+      let vrmMixer = null;
+      let vrmClipPlaying = false;
+      let activeAnimUrl = null;
+      let vrmaLoaderMod = null;
 
-          if (loadEl) loadEl.style.display = 'none';
-          if (subEl) subEl.textContent = '· Free-Roam & Dock Ready';
-          if (state3D.mode === 'roam') {
-            pickRoamTarget();
-            setTimeout(() => { askHinaThought(0); }, 700);
-          }
-        },
-        (xhr) => {
-          if (loadEl && xhr.total) {
-            const pct = Math.round((xhr.loaded / xhr.total) * 100);
-            loadEl.textContent = `Loading H.I.N.A 3D (${pct}%)...`;
-          }
-        },
-        (err) => {
-          if (loadEl) loadEl.textContent = `Could not load HINA.vrm: ${err?.message || err}`;
+      state3D.stopVrmAnimation = () => {
+        vrmClipPlaying = false;
+        if (vrmMixer) { vrmMixer.stopAllAction(); vrmMixer = null; }
+        const b = document.getElementById('dockStopAnimBtn');
+        if (b) b.style.display = 'none';
+      };
+
+      state3D.loadVrmAnimation = async (url, labelName = 'Animation') => {
+        if (!state3D.vrm) return;
+        try {
+          if (!vrmaLoaderMod) vrmaLoaderMod = await import('@pixiv/three-vrm-animation');
+          const { VRMAnimationLoaderPlugin, createVRMAnimationClip } = vrmaLoaderMod;
+          const animLoader = new GLTFLoader();
+          animLoader.register((parser) => new VRMAnimationLoaderPlugin(parser));
+          const gltf = await animLoader.loadAsync(url);
+          const vrmAnim = gltf.userData.vrmAnimations?.[0];
+          if (!vrmAnim) throw new Error('No VRMAnimation found in file');
+          if (activeAnimUrl && activeAnimUrl !== url) { try { URL.revokeObjectURL(activeAnimUrl); } catch {} }
+          activeAnimUrl = url.startsWith('blob:') ? url : null;
+          vrmMixer = new THREE.AnimationMixer(state3D.vrm.scene);
+          const clip = createVRMAnimationClip(vrmAnim, state3D.vrm);
+          const act = vrmMixer.clipAction(clip);
+          act.reset().play();
+          vrmClipPlaying = true;
+          const b = document.getElementById('dockStopAnimBtn');
+          if (b) b.style.display = 'inline-block';
+          if (state3D.mode === 'roam') state3D.showBubble(`Playing ${labelName.slice(0, 26)}~`, 3.5);
+        } catch (err) {
+          alert('Could not load .vrma animation: ' + (err?.message || err));
         }
-      );
+      };
+
+      state3D.loadVrmSource = (url, labelName = 'VRM Live') => {
+        state3D.stopVrmAnimation?.();
+        if (loadEl) { loadEl.style.display = 'flex'; loadEl.textContent = 'Loading 3D Model...'; }
+        loader.load(
+          url,
+          (gltf) => {
+            const nextVrm = gltf.userData.vrm;
+            VRMUtils.removeUnnecessaryVertices(gltf.scene);
+            VRMUtils.combineSkeletons(gltf.scene);
+            if (nextVrm.meta?.metaVersion === '0') VRMUtils.rotateVRM0(nextVrm);
+            nextVrm.scene.traverse((obj) => { obj.frustumCulled = false; });
+            if (state3D.vrm) {
+              scene.remove(state3D.vrm.scene);
+              try { VRMUtils.deepDispose?.(state3D.vrm.scene); } catch {}
+            }
+            if (activeObjUrl && activeObjUrl !== url) { try { URL.revokeObjectURL(activeObjUrl); } catch {} }
+            activeObjUrl = url.startsWith('blob:') ? url : null;
+            scene.add(nextVrm.scene);
+            state3D.vrm = nextVrm;
+            state3D.loaded = true;
+            if (nextVrm.lookAt) nextVrm.lookAt.target = lookTarget;
+            state3D.setMood(state3D.mood);
+            if (loadEl) loadEl.style.display = 'none';
+            if (subEl) subEl.textContent = `· ${labelName.slice(0, 22)}`;
+            if (state3D.mode === 'roam') {
+              if (STATE.companionMode) { roamX = 0; roamY = 0.04; }
+              else pickRoamTarget();
+              setTimeout(() => { askHinaThought(0); }, 600);
+            }
+          },
+          (xhr) => {
+            if (loadEl && xhr.total) {
+              const pct = Math.round((xhr.loaded / xhr.total) * 100);
+              loadEl.textContent = `Loading 3D (${pct}%)...`;
+            }
+          },
+          (err) => {
+            if (loadEl) loadEl.textContent = `Could not load 3D model: ${err?.message || err}`;
+          }
+        );
+      };
+      state3D.loadVrmSource('/assets/hina.vrm', 'VRM Live');
 
       const clock = new THREE.Clock();
       const vowels = ['aa', 'ih', 'ou', 'ee', 'oh'];
       const bubVec = new THREE.Vector3();
       let nextBlink = 2.5;
       let blinkTimer = -1;
+      let smoothLow = 0;
+      let smoothMid = 0;
+
+      function lerpBone(node, axis, target, alpha) {
+        if (node) node.rotation[axis] += (target - node.rotation[axis]) * alpha;
+      }
 
       function animate() {
         requestAnimationFrame(animate);
         const dt = Math.min(clock.getDelta(), 0.1);
         const elapsed = clock.elapsedTime;
+        const alpha = Math.min(1, dt * 10);
         if (state3D.mode === 'dock') controls.update();
 
         const vrm = state3D.vrm;
         if (vrm && state3D.open) {
           const hum = vrm.humanoid;
+          const hips = hum?.getNormalizedBoneNode('hips');
+          const spine = hum?.getNormalizedBoneNode('spine');
+          const chest = hum?.getNormalizedBoneNode('chest');
+          const head = hum?.getNormalizedBoneNode('head');
           const lua = hum?.getNormalizedBoneNode('leftUpperArm');
           const rua = hum?.getNormalizedBoneNode('rightUpperArm');
           const lfa = hum?.getNormalizedBoneNode('leftLowerArm');
@@ -4598,78 +5078,153 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
           const rul = hum?.getNormalizedBoneNode('rightUpperLeg');
           const lll = hum?.getNormalizedBoneNode('leftLowerLeg');
           const rll = hum?.getNormalizedBoneNode('rightLowerLeg');
-          const spine = hum?.getNormalizedBoneNode('spine');
-          const head = hum?.getNormalizedBoneNode('head');
+
+          const now = performance.now();
+          const waving = now < waveUntil;
+          const nodding = now < nodUntil;
+          const peeking = now < peekUntil;
+          const watchingType = now < typingUntil;
+          const cursorStartled = now < hoverDodging;
 
           let isWalking = false;
           if (state3D.mode === 'roam') {
-            if (state3D.roaming && elapsed > nextWanderAt) {
-              pickRoamTarget();
-              nextWanderAt = elapsed + 5.5 + Math.random() * 5.0;
-            }
-            const dx = targetX - roamX;
-            const dy = targetY - roamY;
-            const dist = Math.hypot(dx, dy);
-            if (state3D.roaming && dist > 0.04) {
-              isWalking = true;
-              const step = Math.min(dist, dt * 0.46);
-              roamX += (dx / dist) * step;
-              roamY += (dy / dist) * step;
-              const desiredYaw = Math.max(-0.85, Math.min(0.85, Math.atan2(dx, 0.5)));
-              yaw += (desiredYaw - yaw) * Math.min(1, dt * 5);
+            if (STATE.companionMode) {
+              roamX += (0 - roamX) * Math.min(1, dt * 6);
+              roamY += (0.04 - roamY) * Math.min(1, dt * 6);
+              const targetZ = peeking ? 0.55 : 0;
+              roamZ += (targetZ - roamZ) * Math.min(1, dt * 4.5);
+              yaw += (0 - yaw) * Math.min(1, dt * 4);
+              const bounce = state3D.dancing
+                ? Math.abs(Math.sin(elapsed * 7.2)) * 0.025
+                : Math.sin(elapsed * 1.8) * 0.004;
+              const compSitY = state3D.sitting ? -0.18 : 0;
+              vrm.scene.scale.setScalar(0.86);
+              vrm.scene.position.set(roamX, roamY + bounce + compSitY, roamZ);
+              vrm.scene.rotation.y = yaw;
+              shadowMesh.scale.setScalar(0.86);
+              shadowMesh.position.set(roamX, roamY + 0.01 + compSitY, roamZ);
             } else {
-              yaw += (0 - yaw) * Math.min(1, dt * 3.5);
+              if (state3D.roaming && !state3D.dancing && !state3D.sitting && !peeking && elapsed > nextWanderAt) {
+                pickRoamTarget();
+                nextWanderAt = elapsed + 5.5 + Math.random() * 5.0;
+              }
+              const goalX = peeking ? 0 : (state3D.sitting ? 0.56 : targetX);
+              const goalY = peeking ? 0.08 : (state3D.sitting ? -0.14 : targetY);
+              const dx = goalX - roamX;
+              const dy = goalY - roamY;
+              const dist = Math.hypot(dx, dy);
+              if ((state3D.roaming || state3D.sitting || peeking) && !state3D.dancing && dist > 0.04) {
+                isWalking = !state3D.sitting;
+                const step = Math.min(dist, dt * (peeking ? 0.65 : 0.52));
+                roamX += (dx / dist) * step;
+                roamY += (dy / dist) * step;
+                const desiredYaw = state3D.sitting ? -0.18 : Math.max(-0.85, Math.min(0.85, Math.atan2(dx, 0.5)));
+                yaw += (desiredYaw - yaw) * Math.min(1, dt * 5);
+              } else {
+                const restYaw = state3D.sitting ? -0.18 : 0;
+                yaw += (restYaw - yaw) * Math.min(1, dt * 3.5);
+              }
+              const targetZ = peeking ? 1.25 : 0;
+              roamZ += (targetZ - roamZ) * Math.min(1, dt * 4.5);
+              const bounce = state3D.dancing
+                ? Math.abs(Math.sin(elapsed * 7.2)) * 0.032
+                : (isWalking ? Math.abs(Math.sin(elapsed * 6.5)) * 0.02 : Math.sin(elapsed * 1.8) * 0.004);
+              vrm.scene.scale.setScalar(state3D.roamScale);
+              vrm.scene.position.set(roamX, roamY + bounce, roamZ);
+              vrm.scene.rotation.y = yaw;
+              shadowMesh.scale.setScalar(state3D.sitting ? state3D.roamScale * 0.85 : state3D.roamScale);
+              shadowMesh.position.set(roamX, roamY + 0.01, roamZ);
             }
-            const bounce = isWalking ? Math.abs(Math.sin(elapsed * 6.5)) * 0.022 : Math.sin(elapsed * 1.8) * 0.004;
-            vrm.scene.scale.setScalar(state3D.roamScale);
-            vrm.scene.position.set(roamX, roamY + bounce, 0);
-            vrm.scene.rotation.y = yaw;
           } else {
+            const dockBounce = state3D.dancing ? Math.abs(Math.sin(elapsed * 7.2)) * 0.025 : 0;
+            roamZ = 0;
+            const dockSitY = state3D.sitting ? -0.22 : 0;
             vrm.scene.scale.setScalar(1.0);
-            vrm.scene.position.set(0, 0, 0);
-            vrm.scene.rotation.y = 0;
+            vrm.scene.position.set(0, dockBounce + dockSitY, 0);
+            vrm.scene.rotation.y = state3D.dancing ? Math.sin(elapsed * 3.6) * 0.14 : 0;
+            shadowMesh.scale.setScalar(1.0);
+            shadowMesh.position.set(0, 0.01 + dockSitY, 0);
           }
 
-          // Expressive stride + wave + studio stance
-          const p = elapsed * 6.5;
-          if (lul && rul && lll && rll) {
-            if (isWalking) {
-              lul.rotation.x = Math.sin(p) * 0.45;
-              rul.rotation.x = -Math.sin(p) * 0.45;
-              lll.rotation.x = Math.max(0, -Math.sin(p + 0.4) * 0.52);
-              rll.rotation.x = Math.max(0, Math.sin(p + 0.4) * 0.52);
-            } else {
-              lul.rotation.x += (0 - lul.rotation.x) * 0.16;
-              rul.rotation.x += (0 - rul.rotation.x) * 0.16;
-              lll.rotation.x += (0 - lll.rotation.x) * 0.16;
-              rll.rotation.x += (0 - rll.rotation.x) * 0.16;
-            }
-          }
-          const waving = performance.now() < waveUntil;
-          if (lua) {
-            lua.rotation.z = -1.22;
-            lua.rotation.x = isWalking ? -Math.sin(p) * 0.34 : 0.08;
-          }
-          if (rua) {
-            if (waving) {
-              rua.rotation.z = 0.25 + Math.sin(elapsed * 9) * 0.24;
-              rua.rotation.x = -0.35;
-            } else {
-              rua.rotation.z = 1.22;
-              rua.rotation.x = isWalking ? Math.sin(p) * 0.34 : 0.08;
-            }
-          }
-          if (lfa) lfa.rotation.z = -0.15;
-          if (rfa) rfa.rotation.z = waving ? 0.42 : 0.15;
+          const p = elapsed * (state3D.dancing ? 7.2 : 6.5);
 
-          if (spine) spine.rotation.x = Math.sin(elapsed * 1.5) * 0.016;
-          if (head) {
-            head.rotation.y = Math.sin(elapsed * 0.55) * 0.05;
-            head.rotation.z = Math.sin(elapsed * 0.42) * 0.035;
+          // Target joint angles computed cleanly by active gesture state
+          let luaX = 0.06, luaZ = -1.16, lfaZ = -0.18, lfaX = 0;
+          let ruaX = 0.06, ruaZ = 1.16, rfaZ = 0.18, rfaX = 0;
+          let lulX = 0, rulX = 0, lllX = 0, rllX = 0;
+          let spineX = Math.sin(elapsed * 1.6) * 0.018, spineZ = 0;
+          let chestX = Math.sin(elapsed * 2.1) * 0.022;
+          let headX = nodding ? Math.sin(elapsed * 12) * 0.12 : (watchingType ? 0.14 : 0);
+          let headY = cursorStartled ? Math.sin(elapsed * 16) * 0.14 : Math.sin(elapsed * 0.55) * 0.05;
+          let headZ = watchingType ? 0.08 : Math.sin(elapsed * 0.42) * 0.035;
+
+          if (state3D.dancing) {
+            spineZ = Math.sin(elapsed * 3.6) * 0.09;
+            luaZ = -0.55 + Math.sin(elapsed * 7.2) * 0.35;
+            ruaZ = 0.55 + Math.sin(elapsed * 7.2) * 0.35;
+            luaX = -0.25 + Math.cos(elapsed * 3.6) * 0.22;
+            ruaX = -0.25 - Math.cos(elapsed * 3.6) * 0.22;
+            lfaZ = -0.55; rfaZ = 0.55;
+            lulX = Math.sin(p) * 0.18; rulX = -Math.sin(p) * 0.18;
+            lllX = Math.max(0, -Math.sin(p) * 0.26); rllX = Math.max(0, Math.sin(p) * 0.26);
+          } else if (state3D.sitting) {
+            spineX = 0.08 + Math.sin(elapsed * 1.5) * 0.014;
+            lulX = -1.18; rulX = -1.18;
+            lllX = 1.25 + Math.sin(elapsed * 2.4) * 0.11;
+            rllX = 1.25 - Math.sin(elapsed * 2.4) * 0.11;
+            luaZ = -1.05; ruaZ = 1.05;
+            luaX = -0.28; ruaX = -0.28;
+            lfaZ = -0.35; rfaZ = 0.35;
+          } else if (peeking) {
+            spineX = 0.14;
+            headX = -0.08;
+            headZ = 0.16;
+            luaZ = -0.78; luaX = -0.55; lfaZ = -1.15;
+            ruaZ = 0.78; ruaX = -0.55; rfaZ = 1.15;
+          } else if (isWalking) {
+            luaX = -Math.sin(p) * 0.34; ruaX = Math.sin(p) * 0.34;
+            lulX = Math.sin(p) * 0.45; rulX = -Math.sin(p) * 0.45;
+            lllX = Math.max(0, -Math.sin(p + 0.4) * 0.52); rllX = Math.max(0, Math.sin(p + 0.4) * 0.52);
+          } else if (state3D.thinking) {
+            ruaZ = 0.72; ruaX = -0.78; rfaZ = 1.45; rfaX = -0.45;
+            headZ = 0.11; headX = -0.05;
+          } else {
+            spineZ = Math.sin(elapsed * 0.9) * 0.025;
+            if (hips) hips.position.x += (Math.sin(elapsed * 0.9) * 0.015 - hips.position.x) * alpha;
+          }
+
+          if (waving && !state3D.dancing) {
+            ruaZ = 0.25 + Math.sin(elapsed * 9) * 0.24;
+            ruaX = -0.35;
+            rfaZ = 0.48;
+            rfaX = -0.15;
+          }
+
+          if (vrmClipPlaying && vrmMixer) {
+            vrmMixer.update(dt);
+          } else {
+            lerpBone(lua, 'x', luaX, alpha); lerpBone(lua, 'z', luaZ, alpha);
+            lerpBone(rua, 'x', ruaX, alpha); lerpBone(rua, 'z', ruaZ, alpha);
+            lerpBone(lfa, 'z', lfaZ, alpha); lerpBone(lfa, 'x', lfaX, alpha);
+            lerpBone(rfa, 'z', rfaZ, alpha); lerpBone(rfa, 'x', rfaX, alpha);
+            lerpBone(lul, 'x', lulX, alpha); lerpBone(rul, 'x', rulX, alpha);
+            lerpBone(lll, 'x', lllX, alpha); lerpBone(rll, 'x', rllX, alpha);
+            lerpBone(spine, 'x', spineX, alpha); lerpBone(spine, 'z', spineZ, alpha);
+            lerpBone(chest, 'x', chestX, alpha);
+            lerpBone(head, 'x', headX, alpha); lerpBone(head, 'y', headY, alpha); lerpBone(head, 'z', headZ, alpha);
           }
 
           const em = vrm.expressionManager;
           if (em) {
+            // Smooth expression blending instead of hard snaps
+            const targetW = MOOD_WEIGHTS[state3D.thinking ? 'focused' : state3D.mood] || {};
+            const exprAlpha = Math.min(1, dt * 8);
+            MOOD_KEYS.forEach((k) => {
+              const goal = targetW[k] || 0;
+              curExpr[k] += (goal - curExpr[k]) * exprAlpha;
+              em.setValue(k, curExpr[k]);
+            });
+
             if (elapsed > nextBlink && blinkTimer < 0) {
               blinkTimer = 0;
               nextBlink = elapsed + 2.6 + Math.random() * 2.8;
@@ -4685,22 +5240,54 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
               }
             }
 
-            const speaking = state3D.ttsActive || performance.now() < state3D.talkUntil;
+            // Real Web Audio lip-sync amplitude with synthetic cadence fallback
+            let lowAmp = 0, midAmp = 0;
+            if (analyser && freqBins && state3D.ttsActive) {
+              analyser.getByteFrequencyData(freqBins);
+              let lowSum = 0, midSum = 0;
+              for (let bi = 1; bi < 6; bi++) lowSum += freqBins[bi] || 0;
+              for (let bi = 6; bi < 14; bi++) midSum += freqBins[bi] || 0;
+              lowAmp = Math.min(1, (lowSum / (5 * 140)));
+              midAmp = Math.min(1, (midSum / (8 * 120)));
+            } else if (state3D.ttsActive || now < state3D.talkUntil) {
+              lowAmp = 0.28 + 0.42 * Math.abs(Math.sin(elapsed * 15));
+              midAmp = 0.18 + 0.25 * Math.abs(Math.cos(elapsed * 11));
+            }
+            smoothLow += (lowAmp - smoothLow) * Math.min(1, dt * 18);
+            smoothMid += (midAmp - smoothMid) * Math.min(1, dt * 18);
             vowels.forEach((v) => em.setValue(v, 0));
-            if (speaking) {
-              const vIdx = Math.floor(elapsed * 9) % vowels.length;
-              const amp = 0.35 + 0.45 * Math.abs(Math.sin(elapsed * 16));
-              em.setValue(vowels[vIdx], amp);
+            if (smoothLow > 0.02 || smoothMid > 0.02) {
+              em.setValue('aa', Math.min(0.95, smoothLow * 0.9));
+              em.setValue('oh', Math.min(0.6, smoothLow * 0.38));
+              em.setValue('ih', Math.min(0.7, smoothMid * 0.72));
             }
           }
           vrm.update(dt);
 
-          // Position floating speech bubble gracefully near H.I.N.A's head
+          const hb = document.getElementById('hinaHitbox');
+          if (hb) {
+            if (state3D.mode === 'roam') {
+              const sNow = state3D.roamScale || 0.56;
+              const topV = bubVec.set(vrm.scene.position.x, vrm.scene.position.y + 1.55 * sNow, vrm.scene.position.z).project(camera);
+              const tx = (topV.x * 0.5 + 0.5) * window.innerWidth;
+              const ty = (-topV.y * 0.5 + 0.5) * window.innerHeight;
+              const bw = Math.round(135 * sNow / 0.56);
+              const bh = Math.round(280 * sNow / 0.56);
+              hb.style.left = Math.round(tx - bw / 2) + 'px';
+              hb.style.top = Math.max(48, Math.round(ty)) + 'px';
+              hb.style.width = bw + 'px';
+              hb.style.height = bh + 'px';
+              hb.style.display = 'block';
+            } else {
+              hb.style.display = 'none';
+            }
+          }
+
           const bub = document.getElementById('hinaSpeechBubble');
           if (bub) {
-            if (state3D.mode === 'roam' && performance.now() < state3D.bubbleUntil) {
+            if (state3D.mode === 'roam' && now < state3D.bubbleUntil) {
               const sNow = state3D.roamScale || 0.56;
-              bubVec.set(vrm.scene.position.x + 0.08, vrm.scene.position.y + 1.56 * sNow, 0).project(camera);
+              bubVec.set(vrm.scene.position.x + 0.08, vrm.scene.position.y + 1.56 * sNow, vrm.scene.position.z).project(camera);
               const sx = (bubVec.x * 0.5 + 0.5) * window.innerWidth;
               const sy = (-bubVec.y * 0.5 + 0.5) * window.innerHeight;
               bub.style.left = `${Math.max(16, Math.min(window.innerWidth - 286, sx))}px`;

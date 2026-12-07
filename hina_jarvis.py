@@ -41,11 +41,12 @@ from hina_policy import HinaPolicyEngine
 from hina_providers import MODEL_CATALOG, PROVIDER_META, call_provider_chat, call_provider_messages, get_catalog_entry, resolve_provider_key
 
 try:
-    from hina_pro_engine import HinaProEngine, PRO_IMAGE_READY, PRO_LLM_READY
+    from hina_pro_engine import HinaProEngine, PRO_IMAGE_READY, PRO_LLM_READY, _looks_like_image_request
 except Exception:  # pragma: no cover - optional Pro GPU dependencies
     HinaProEngine = None  # type: ignore
     PRO_LLM_READY = False
     PRO_IMAGE_READY = False
+    _looks_like_image_request = None  # type: ignore
 
 _PRO_ENGINE_SINGLETON: Optional[Any] = None
 _PRO_ENGINE_LOCK = threading.Lock()
@@ -769,6 +770,34 @@ class HinaJarvis:
         self.pro_engine = get_shared_pro_engine()
         return self.pro_engine
 
+    def _run_image_generation(self, prompt_text: str) -> Dict[str, Any]:
+        """Generate an image via local GPU diffusion or configured remote image worker."""
+        pro = self._get_pro()
+        if pro is not None and PRO_IMAGE_READY:
+            info = pro.generate_image(prompt=prompt_text)
+            return {
+                "backend": f"hina_pro_diffusion:{info['model']}",
+                "reply": f"Generated image for \"{prompt_text}\" in {info['elapsed_sec']}s -> {info['url']}",
+                "images": [info],
+                "tool_trace": [f"generate_image -> {info['url']}"],
+                "evolved": [],
+                "learned": [],
+            }
+        if remote_image_configured():
+            try:
+                info = remote_generate_image(prompt=prompt_text)
+                return {
+                    "backend": f"cloud_image:{info['model']}",
+                    "reply": f"Generated image for \"{prompt_text}\" in {info['elapsed_sec']}s -> {info['url']}",
+                    "images": [info],
+                    "tool_trace": [f"cloud_image -> {info['url']}"],
+                    "evolved": [],
+                    "learned": [],
+                }
+            except Exception as exc:
+                return {"backend": "cloud_image:error", "reply": f"Cloud image generation error: {exc}", "evolved": [], "learned": []}
+        return {"backend": "command:imagine", "reply": "Image engine (local GPU or HINA_REMOTE_IMAGE_URL) is not configured on this server.", "evolved": [], "learned": []}
+
     def train_qlora(self, path: str, epochs: int = 2) -> Dict[str, Any]:
         """Run QLoRA adapter fine-tuning on the Pro Coder LLM using a .jsonl or .txt dataset."""
         samples = _load_corpus_file(path)
@@ -1091,31 +1120,7 @@ class HinaJarvis:
         if cmd in ("/imagine", "/image"):
             if not arg:
                 return {"backend": "command:imagine", "reply": "Usage: /imagine <description of image>", "evolved": [], "learned": []}
-            pro = self._get_pro()
-            if pro is not None and PRO_IMAGE_READY:
-                info = pro.generate_image(prompt=arg)
-                return {
-                    "backend": f"hina_pro_diffusion:{info['model']}",
-                    "reply": f"Generated image for \"{arg}\" in {info['elapsed_sec']}s -> {info['url']}",
-                    "images": [info],
-                    "tool_trace": [f"generate_image -> {info['url']}"],
-                    "evolved": [],
-                    "learned": [],
-                }
-            if remote_image_configured():
-                try:
-                    info = remote_generate_image(prompt=arg)
-                    return {
-                        "backend": f"cloud_image:{info['model']}",
-                        "reply": f"Generated image for \"{arg}\" in {info['elapsed_sec']}s -> {info['url']}",
-                        "images": [info],
-                        "tool_trace": [f"cloud_image -> {info['url']}"],
-                        "evolved": [],
-                        "learned": [],
-                    }
-                except Exception as exc:
-                    return {"backend": "cloud_image:error", "reply": f"Cloud image generation error: {exc}", "evolved": [], "learned": []}
-            return {"backend": "command:imagine", "reply": "Image engine (local GPU or HINA_REMOTE_IMAGE_URL) is not configured on this server.", "evolved": [], "learned": []}
+            return self._run_image_generation(arg)
 
         if cmd == "/model":
             q = (arg or "").strip().lower()
@@ -1412,6 +1417,12 @@ class HinaJarvis:
             elif task_res is not None:
                 backend, raw_reply = task_res
                 preserve_structured = backend in ("pc_task:background_log", "pc_task:adb_devices", "pc_task:memory_read")
+            elif _looks_like_image_request is not None and (img_req := _looks_like_image_request(prompt)) and (PRO_IMAGE_READY or remote_image_configured()):
+                img_res = self._run_image_generation(img_req)
+                backend = img_res["backend"]
+                raw_reply = img_res["reply"]
+                images_out = img_res.get("images", [])
+                tool_trace_out = img_res.get("tool_trace", [])
             elif wants_pro and (PRO_LLM_READY or PRO_IMAGE_READY):
                 pro = self._get_pro()
                 can_shell_eff = (not self.safe_mode) if allow_shell is None else allow_shell

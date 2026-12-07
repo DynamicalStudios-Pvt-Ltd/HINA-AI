@@ -181,6 +181,9 @@ class TestHinaLLMAndJarvis(unittest.TestCase):
         from hina_pro_engine import _looks_like_image_request
 
         self.assertEqual(_looks_like_image_request("generate me an burger image"), "burger")
+        self.assertEqual(_looks_like_image_request("generate me an burger image!"), "burger")
+        self.assertEqual(_looks_like_image_request("generate burger image please"), "burger")
+        self.assertEqual(_looks_like_image_request("make a burger image with fries"), "burger with fries")
         self.assertEqual(_looks_like_image_request("create a cyberpunk studio logo"), "cyberpunk studio")
         self.assertEqual(_looks_like_image_request("[Bot 'Art']\nUser request: draw me a neon dragon wallpaper"), "neon dragon")
         self.assertIsNone(_looks_like_image_request("create a picture gallery html page"))

@@ -86,19 +86,26 @@ def _looks_like_image_request(prompt: str) -> Optional[str]:
     if low.startswith("/image "):
         return raw[7:].strip()
 
-    img_nouns = r"(?:image|picture|pic|photo|artwork|illustration|portrait|logo|wallpaper|poster)"
+    cleaned = re.sub(r"[\s.!?]+$", "", raw).strip()
+    cleaned = re.sub(r"\s+(?:please|pls|for me|right now|now)$", "", cleaned, flags=re.IGNORECASE).strip()
+    low_clean = cleaned.lower()
+    if any(code_kw in low_clean for code_kw in ("html", "css", "python", "script", "code", "react", "api", "function", "sql", "component", "json", "regex")):
+        return None
+
+    verbs = r"(?:generate|create|make|draw|paint|render|design|show|give)"
+    img_nouns = r"(?:images?|pictures?|pics?|photos?|artwork|illustrations?|portraits?|logos?|wallpapers?|posters?|drawings?)"
     patterns = [
-        rf"^(?:please\s+)?(?:can you\s+)?(?:generate|create|make|draw|paint|render|design)\s+(?:me\s+)?(?:an?\s+)?{img_nouns}\s+(?:of|showing|for|with|about)?\s*(.+)$",
-        rf"^(?:please\s+)?(?:can you\s+)?(?:generate|create|make|draw|paint|render|design)\s+(?:me\s+)?(?:an?\s+)?(.+?)\s+{img_nouns}$",
-        r"^(?:imagine|draw)\s+(.+)$",
+        rf"^(?:please\s+)?(?:can you\s+|could you\s+)?{verbs}\s+(?:me\s+)?(?:an?\s+)?{img_nouns}\s+(?:of|showing|for|with|about)?\s*(.+)$",
+        rf"^(?:please\s+)?(?:can you\s+|could you\s+)?{verbs}\s+(?:me\s+)?(?:an?\s+)?(.+?)\s+{img_nouns}(?:\s+((?:with|of|in|on|style|background|art|for)\s+.+))?$",
+        r"^(?:imagine|draw|paint|sketch)\s+(?:me\s+)?(?:an?\s+)?(.+)$",
     ]
     for pat in patterns:
-        m = re.match(pat, raw, flags=re.IGNORECASE)
-        if m and len(m.group(1).strip()) >= 3:
-            # Avoid stealing coding requests like "create a picture gallery html page"
-            if any(code_kw in low for code_kw in ("html", "css", "python", "script", "code", "react", "api", "function", "sql", "component")):
-                return None
-            return m.group(1).strip()
+        m = re.match(pat, cleaned, flags=re.IGNORECASE)
+        if m:
+            parts = [g.strip() for g in m.groups() if g and g.strip()]
+            out = " ".join(parts).strip()
+            if len(out) >= 3:
+                return out
     return None
 
 

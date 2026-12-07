@@ -1409,7 +1409,8 @@ def make_handler(ctx: HinaServerContext):
                 free_local_only = os.environ.get("HINA_FREE_LOCAL_ONLY", "").strip() == "1"
                 is_paid_tier = bool(u and u.get("plan", "free") in ("starter", "pro", "enterprise"))
                 if free_local_only and not is_paid_tier:
-                    if prompt.lower().startswith(("/imagine", "/image")):
+                    from hina_pro_engine import _looks_like_image_request
+                    if prompt.lower().startswith(("/imagine", "/image")) or _looks_like_image_request(prompt):
                         self._send_json(402, {"error": "Cloud Image Generation requires a Starter or Pro plan. Click Upgrade to unlock!"})
                         return
                     req_model = "hina-v3"

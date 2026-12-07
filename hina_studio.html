@@ -60,17 +60,23 @@
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: #333338; border-radius: 6px; }
 
-    /* Left Sidebar */
+    /* Left Sidebar (Minimal Symbol-Only Rail by default, expands smoothly on click) */
     aside#sidebar {
-      width: 248px;
-      min-width: 248px;
+      width: 244px;
+      min-width: 244px;
       background: var(--sidebar);
       border-right: 1px solid var(--border);
       display: flex;
       flex-direction: column;
-      padding: 10px;
-      gap: 8px;
-      transition: width 0.2s ease, min-width 0.2s ease, padding 0.2s ease;
+      padding: 10px 9px;
+      gap: 4px;
+      transition: width 0.18s cubic-bezier(.4,0,.2,1), min-width 0.18s cubic-bezier(.4,0,.2,1), padding 0.18s ease;
+    }
+    aside#sidebar.rail {
+      width: 56px;
+      min-width: 56px;
+      padding: 10px 8px;
+      align-items: center;
     }
     aside#sidebar.collapsed {
       width: 0;
@@ -79,30 +85,50 @@
       border-right: 0;
       overflow: hidden;
     }
-    .sb-top { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px; }
+    .sb-top { display: flex; justify-content: space-between; align-items: center; padding: 2px 2px 6px; width: 100%; }
+    aside#sidebar.rail .sb-top { justify-content: center; padding-bottom: 8px; }
+    .sb-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    aside#sidebar.rail .sb-brand,
+    aside#sidebar.rail .sb-lbl,
+    aside#sidebar.rail .sb-section,
+    aside#sidebar.rail .sb-list,
+    aside#sidebar.rail #botsList,
+    aside#sidebar.rail #projectsList,
+    aside#sidebar.rail #sbQuotaLine,
+    aside#sidebar.rail .sb-legal,
+    aside#sidebar.rail .acct-meta,
+    aside#sidebar.rail .sb-exp-only { display: none !important; }
+    aside#sidebar.rail .sb-spacer { flex: 1; }
+    aside#sidebar:not(.rail) .sb-spacer { display: none; }
+    .sb-ico { width: 17px; height: 17px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
     .icon-btn {
       background: transparent;
       border: 0;
       color: var(--muted);
       cursor: pointer;
-      padding: 6px;
-      border-radius: 8px;
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border-radius: 9px;
       font-size: 14px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      flex-shrink: 0;
+      transition: background 0.14s ease, color 0.14s ease;
     }
     .icon-btn:hover { background: var(--surface); color: var(--text); }
+    .icon-btn.on { background: rgba(59, 130, 246, 0.16); color: #93c5fd; }
     .pill-new {
       width: 100%;
       display: flex;
       align-items: center;
-      gap: 9px;
+      gap: 10px;
       background: var(--surface);
       border: 1px solid var(--border);
       color: var(--text);
-      border-radius: 999px;
-      padding: 9px 14px;
+      border-radius: 10px;
+      padding: 8px 10px;
       font-size: 13px;
       font-weight: 500;
       cursor: pointer;
@@ -114,26 +140,38 @@
       gap: 10px;
       padding: 8px 10px;
       border-radius: 9px;
-      color: var(--text);
+      color: #c4c4cc;
       font-size: 13px;
       cursor: pointer;
       border: 0;
       background: transparent;
       width: 100%;
       text-align: left;
+      transition: background 0.14s ease, color 0.14s ease;
     }
     .sb-nav:hover, .sb-nav.active, .sb-nav.on { background: var(--surface); color: #fff; }
-    .sb-nav.on { box-shadow: inset 3px 0 0 #60a5fa; }
+    .sb-nav.on { box-shadow: inset 2.5px 0 0 #60a5fa; }
+    aside#sidebar.rail .pill-new,
+    aside#sidebar.rail .sb-nav {
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      justify-content: center;
+      border-radius: 10px;
+    }
+    aside#sidebar.rail .sb-nav.on { box-shadow: none; background: rgba(59, 130, 246, 0.18); color: #93c5fd; }
+    aside#sidebar.rail .pill-new { background: transparent; border-color: transparent; color: var(--muted); }
+    aside#sidebar.rail .pill-new:hover { background: var(--surface); color: var(--text); }
     .sb-section {
       font-size: 11px;
       font-weight: 600;
       color: var(--muted);
-      padding: 10px 10px 4px;
+      padding: 10px 10px 3px;
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
-    .sb-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+    .sb-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; width: 100%; }
     .chat-row {
       display: flex;
       align-items: center;
@@ -146,32 +184,35 @@
       gap: 6px;
     }
     .chat-row:hover, .chat-row.active { background: var(--surface); color: #fff; }
-    .chat-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .chat-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; display: inline-flex; align-items: center; gap: 7px; }
     .chat-del { opacity: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; }
     .chat-row:hover .chat-del { opacity: 1; }
-    .sb-footer { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+    .sb-footer { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; width: 100%; }
+    aside#sidebar.rail .sb-footer { border-top: 0; align-items: center; padding-top: 4px; gap: 6px; }
     .upgrade-pill {
       width: 100%;
       background: transparent;
       border: 1px solid var(--border);
       color: var(--text);
-      border-radius: 999px;
-      padding: 8px 12px;
+      border-radius: 10px;
+      padding: 7px 10px;
       font-size: 12.5px;
       font-weight: 500;
       cursor: pointer;
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 9px;
     }
     .upgrade-pill:hover { background: var(--surface); }
     .acct-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 4px 6px;
+      padding: 2px 4px;
       border-radius: 10px;
+      gap: 4px;
     }
+    aside#sidebar.rail .acct-bar { flex-direction: column-reverse; padding: 0; gap: 6px; }
     .acct-btn {
       display: flex;
       align-items: center;
@@ -186,17 +227,18 @@
       text-align: left;
       min-width: 0;
     }
+    aside#sidebar.rail .acct-btn { padding: 3px; flex: 0; }
     .acct-btn:hover { background: var(--surface); }
     .avatar {
       width: 28px;
       height: 28px;
       border-radius: 50%;
-      background: #2f2f36;
+      background: #2b2b32;
       border: 1px solid var(--border);
       display: grid;
       place-items: center;
-      font-size: 12px;
-      font-weight: 700;
+      font-size: 11.5px;
+      font-weight: 600;
       color: #fff;
       flex-shrink: 0;
     }
@@ -238,20 +280,20 @@
       padding: 20px;
       gap: 22px;
     }
-    .hero-empty h1 { font-size: 32px; font-weight: 600; margin: 0; letter-spacing: -0.02em; text-align: center; }
-    .composer-shell { width: 100%; max-width: 720px; }
-    .composer-dock { padding: 12px 24px 20px; display: none; justify-content: center; }
+    .hero-empty h1 { font-size: 28px; font-weight: 500; margin: 0; letter-spacing: -0.02em; text-align: center; color: #f4f4f5; }
+    .composer-shell { width: 100%; max-width: 680px; }
+    .composer-dock { padding: 10px 24px 12px; display: none; justify-content: center; }
     .pill-box {
       width: 100%;
-      max-width: 760px;
+      max-width: 720px;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 28px;
-      padding: 8px 10px 8px 14px;
+      border-radius: 26px;
+      padding: 7px 9px 7px 11px;
       display: flex;
       align-items: center;
-      gap: 10px;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+      gap: 6px;
+      box-shadow: 0 6px 26px rgba(0,0,0,0.28);
     }
     .pill-box:focus-within { border-color: #4b4b54; }
     .pill-box input {
@@ -276,34 +318,33 @@
     }
     .pill-box select option { background: #1e1e22; color: #fff; }
     .send-wave {
-      width: 34px;
-      height: 34px;
+      width: 32px;
+      height: 32px;
       border-radius: 50%;
       border: 0;
-      background: #2b3548;
-      color: #60a5fa;
+      background: #f4f4f5;
+      color: #09090b;
       cursor: pointer;
       display: grid;
       place-items: center;
-      font-size: 15px;
       flex-shrink: 0;
+      transition: transform 0.14s ease, background 0.14s ease;
     }
-    .send-wave:hover { background: #3b4b68; color: #fff; }
+    .send-wave:hover { background: #ffffff; transform: scale(1.04); }
     .voice-orb-btn {
-      width: 34px;
-      height: 34px;
+      width: 32px;
+      height: 32px;
       border-radius: 50%;
       border: 0;
-      background: #2563eb;
-      color: #fff;
+      background: #2b2b32;
+      color: #f4f4f5;
       cursor: pointer;
       display: grid;
       place-items: center;
       flex-shrink: 0;
-      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.45);
-      transition: transform 0.15s ease, background 0.15s ease;
+      transition: transform 0.14s ease, background 0.14s ease, color 0.14s ease;
     }
-    .voice-orb-btn:hover { background: #3b82f6; transform: scale(1.05); }
+    .voice-orb-btn:hover { background: #3a3a44; color: #fff; transform: scale(1.04); }
     .live-voice-wrap {
       display: none;
       flex-direction: column;
@@ -335,19 +376,22 @@
       0%, 100% { transform: scale(1); }
       50% { transform: scale(1.16); }
     }
-    .suggestions { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 700px; padding-left: 12px; }
+    .suggestions { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; max-width: 680px; }
     .sug-item {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
-      color: var(--muted);
-      font-size: 13.5px;
+      gap: 7px;
+      color: #a1a1aa;
+      background: transparent;
+      border: 1px solid var(--border);
+      font-size: 12.5px;
       cursor: pointer;
-      padding: 5px 8px;
-      border-radius: 8px;
+      padding: 6px 13px;
+      border-radius: 999px;
       width: fit-content;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
     }
-    .sug-item:hover { background: var(--surface); color: var(--text); }
+    .sug-item:hover { background: var(--surface); border-color: #3f3f46; color: var(--text); }
 
     /* Messages */
     .chat-scroll {
@@ -590,14 +634,14 @@
     .code-wrap pre.code-block { margin: 0; border: 0; border-radius: 0; }
     .legal-foot {
       text-align: center;
-      font-size: 11.5px;
-      color: var(--muted);
-      padding: 6px 14px 10px;
-      line-height: 1.5;
+      font-size: 10.5px;
+      color: #6b7280;
+      padding: 3px 14px 8px;
+      line-height: 1.4;
       flex-shrink: 0;
     }
-    .legal-foot a { color: #d4d4d8; text-decoration: none; font-weight: 500; }
-    .legal-foot a:hover { text-decoration: underline; }
+    .legal-foot a { color: #9ca3af; text-decoration: none; font-weight: 400; }
+    .legal-foot a:hover { text-decoration: underline; color: #e5e7eb; }
     .brand-ico {
       display: inline-flex;
       align-items: center;
@@ -799,31 +843,65 @@
   </style>
 </head>
 <body>
-  <aside id="sidebar">
+  <aside id="sidebar" class="rail">
     <div class="sb-top">
-      <div style="display:flex;align-items:center;gap:8px;">
-        <img src="/assets/favicon.svg" alt="H.I.N.A" style="width:22px;height:22px;border-radius:6px;" />
+      <div class="sb-brand">
+        <img src="/assets/favicon.svg" alt="H.I.N.A" style="width:20px;height:20px;border-radius:6px;" />
         <span style="font-size:13px;font-weight:700;letter-spacing:0.03em;">H.I.N.A</span>
       </div>
-      <div style="display:flex;gap:4px;">
-        <button class="icon-btn" title="Search Chats" onclick="filterChatsPrompt()">🔍</button>
-        <button class="icon-btn" title="Toggle Sidebar" onclick="toggleSidebar()">◧</button>
+      <div style="display:flex;gap:2px;align-items:center;">
+        <button class="icon-btn sb-exp-only" title="Search chats" onclick="filterChatsPrompt()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.5" y2="16.5"/></svg>
+        </button>
+        <button class="icon-btn" title="Toggle sidebar" onclick="toggleSidebar()">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+        </button>
       </div>
     </div>
 
-    <button class="pill-new" onclick="startNewChat()">＋ &nbsp;New chat</button>
-    <button class="sb-nav" id="navLibrary" onclick="openView('library')">📚 &nbsp;Library</button>
-    <button class="sb-nav" id="navAgents" onclick="openView('agents')">🤖 &nbsp;Agents Hub</button>
-    <button class="sb-nav" id="navCustomise" onclick="openView('customise')">🧩 &nbsp;Customise</button>
-    <button class="sb-nav" id="avatarToggleBtn" onclick="toggleHinaAvatar()">💃 &nbsp;3D H.I.N.A</button>
-    <button class="sb-nav" id="voiceModeBtn" onclick="toggleHinaVoice()" title="Toggle spoken anime voice mode">🔇 &nbsp;Voice: Off</button>
+    <button class="pill-new" title="New chat" onclick="startNewChat()">
+      <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
+      <span class="sb-lbl">New chat</span>
+    </button>
+    <button class="sb-nav" title="Search chats" onclick="filterChatsPrompt()">
+      <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.5" y2="16.5"/></svg></span>
+      <span class="sb-lbl">Search</span>
+    </button>
+    <button class="sb-nav" id="navLibrary" title="Library" onclick="openView('library')">
+      <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></span>
+      <span class="sb-lbl">Library</span>
+    </button>
+    <button class="sb-nav" id="navAgents" title="Agents Hub" onclick="openView('agents')">
+      <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" rx="3"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><path d="M12 2v4"/><path d="M8 18v2"/><path d="M16 18v2"/></svg></span>
+      <span class="sb-lbl">Agents</span>
+    </button>
+    <button class="sb-nav" id="navCustomise" title="Customise" onclick="openView('customise')">
+      <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
+      <span class="sb-lbl">Customise</span>
+    </button>
+    <button class="sb-nav" id="avatarToggleBtn" title="3D H.I.N.A" onclick="toggleHinaAvatar()">
+      <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 6.5v11L12 22l8-4.5v-11Z"/><path d="M12 12 4 6.5"/><path d="M12 12l8-5.5"/><path d="M12 12v10"/></svg></span>
+      <span class="sb-lbl">3D Avatar</span>
+    </button>
+    <button class="sb-nav" id="voiceModeBtn" title="Voice mode" onclick="toggleHinaVoice()">
+      <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></span>
+      <span class="sb-lbl">Voice: Off</span>
+    </button>
 
-    <div class="sb-section"><span>H.I.N.A Bots</span></div>
-    <button class="sb-nav" onclick="createBotPrompt()">＋ &nbsp;Create a bot</button>
+    <div class="sb-spacer"></div>
+
+    <div class="sb-section"><span>Bots</span></div>
+    <button class="sb-nav" onclick="createBotPrompt()">
+      <span class="sb-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
+      <span class="sb-lbl">New bot</span>
+    </button>
     <div id="botsList"></div>
 
     <div class="sb-section"><span>Projects</span></div>
-    <button class="sb-nav" onclick="createProjectPrompt()">＋ &nbsp;New Project</button>
+    <button class="sb-nav" onclick="createProjectPrompt()">
+      <span class="sb-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
+      <span class="sb-lbl">New project</span>
+    </button>
     <div id="projectsList"></div>
 
     <div class="sb-section"><span>Chats</span></div>
@@ -834,18 +912,23 @@
         <span id="sbPlanTag">FREE</span>
         <span id="sbQuotaCount">0 / 25</span>
       </div>
-      <button class="upgrade-pill" onclick="openView('upgrade')">🚀 &nbsp;Upgrade to Pro &amp; API Keys</button>
+      <button class="upgrade-pill sb-exp-only" title="Upgrade &amp; API Keys" onclick="openView('upgrade')">
+        <span class="sb-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg></span>
+        <span class="sb-lbl">Upgrade &amp; Keys</span>
+      </button>
       <div class="acct-bar">
-        <button class="acct-btn" onclick="openAccountOrAuth()">
+        <button class="acct-btn" title="Account" onclick="openAccountOrAuth()">
           <div class="avatar" id="sbAvatar">G</div>
-          <div style="min-width:0;">
-            <div id="sbUserName" style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Sign in / Gmail</div>
-            <div id="sbUserSub" style="font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Guest session</div>
+          <div class="acct-meta" style="min-width:0;">
+            <div id="sbUserName" style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Sign in</div>
+            <div id="sbUserSub" style="font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Guest</div>
           </div>
         </button>
-        <button class="icon-btn" title="Settings" onclick="openSettings('account')">⚙️</button>
+        <button class="icon-btn" title="Settings" onclick="openSettings('account')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        </button>
       </div>
-      <div style="display:flex;gap:10px;justify-content:center;font-size:10.5px;color:var(--muted);padding-top:4px;">
+      <div class="sb-legal" style="display:flex;gap:10px;justify-content:center;font-size:10.5px;color:var(--muted);padding-top:2px;">
         <a href="/terms" target="_blank" style="color:var(--muted);text-decoration:none;">Terms</a>
         <span>·</span>
         <a href="/privacy" target="_blank" style="color:var(--muted);text-decoration:none;">Privacy</a>
@@ -856,19 +939,26 @@
   <main>
     <div class="topbar">
       <div class="top-left">
-        <button class="icon-btn" id="reopenSbBtn" style="display:none;" onclick="toggleSidebar()">◧</button>
-        <div id="desktopTopBar" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;">
-          <button class="top-pill" onclick="openDesktopFolder()" title="Pick project folder">📁 Open Folder</button>
-          <button class="top-pill" onclick="openDesktopVsCode()" title="Open folder in VS Code">💻 VS Code</button>
-          <button class="top-pill" id="deskIdeBtn" onclick="toggleDesktopIdeDrawer()">>_ Workspace &amp; Terminal</button>
+        <button class="icon-btn" id="reopenSbBtn" style="display:none;" title="Open sidebar" onclick="toggleSidebar()">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+        </button>
+        <span style="font-size:14px;font-weight:600;color:#e4e4e7;letter-spacing:-0.01em;">H.I.N.A</span>
+        <div id="desktopTopBar" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;margin-left:6px;">
+          <button class="icon-btn" onclick="openDesktopFolder()" title="Open folder"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></button>
+          <button class="icon-btn" onclick="openDesktopVsCode()" title="Open in VS Code"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></button>
+          <button class="icon-btn" id="deskIdeBtn" onclick="toggleDesktopIdeDrawer()" title="Workspace &amp; Terminal"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></button>
           <label class="desk-chk"><input id="deskShellChk" type="checkbox" checked /> Shell</label>
-          <label class="desk-chk"><input id="deskPcChk" type="checkbox" checked /> PC GUI</label>
+          <label class="desk-chk"><input id="deskPcChk" type="checkbox" checked /> PC</label>
         </div>
         <span id="activeContextBadge" style="font-size:12px;color:var(--muted);"></span>
       </div>
       <div class="top-right">
-        <button class="top-pill" id="shareBtn" style="display:none;" onclick="shareActiveChat()">🔗 Share</button>
-        <button class="top-pill" id="privateBtn" onclick="togglePrivate()">🕶️ Private</button>
+        <button class="icon-btn" id="shareBtn" style="display:none;" title="Share chat" onclick="shareActiveChat()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+        </button>
+        <button class="icon-btn" id="privateBtn" title="Temporary / Private chat" onclick="togglePrivate()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" stroke-dasharray="3 2.5"/></svg>
+        </button>
       </div>
     </div>
 
@@ -878,35 +968,49 @@
         <h1>What's on the agenda today?</h1>
         <div class="composer-shell">
           <div class="pill-box">
-            <button class="icon-btn" title="Attach file" onclick="triggerAttach()">📎</button>
             <div class="plus-wrap">
-              <button type="button" class="icon-btn" title="Tools &amp; Canvas" onclick="togglePlusMenu('hero', event)">＋</button>
+              <button type="button" class="icon-btn" title="Attach or Tools" onclick="togglePlusMenu('hero', event)">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              </button>
               <div id="plusPopHero" class="plus-pop"></div>
             </div>
-            <input id="promptHero" placeholder="Ask, attach a file, /doc pdf, /github, /weather..." autocomplete="off" onkeydown="handleKey(event, 'hero')" />
+            <input id="promptHero" placeholder="Ask anything" autocomplete="off" onkeydown="handleKey(event, 'hero')" />
             <div class="mode-wrap">
-              <button type="button" class="mode-btn" onclick="toggleModeMenu('hero')"><span id="modeLabelHero">Auto</span> ▾</button>
+              <button type="button" class="mode-btn" onclick="toggleModeMenu('hero')"><span id="modeLabelHero">Auto</span> <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
               <div id="modePopHero" class="mode-pop">
                 <div id="modeListHero"></div>
                 <div class="mode-foot">
-                  <button type="button" class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="closeModeMenus();openSettings('models')">🔑 API Keys</button>
+                  <button type="button" class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="closeModeMenus();openSettings('models')">API Keys</button>
                   <button type="button" class="btn-white" style="padding:4px 10px;font-size:11px;" onclick="closeModeMenus();openView('upgrade')">Upgrade</button>
                 </div>
               </div>
             </div>
-            <button class="icon-btn" onclick="toggleMic('hero')" title="Voice Dictation">🎙️</button>
-            <button class="send-wave" onclick="submitPrompt('hero')" title="Send">✦</button>
-            <button type="button" class="voice-orb-btn" id="startVoiceHero" onclick="startLiveVoiceMode()" title="Start Voice">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="9" width="2.5" height="6" rx="1.2"/><rect x="7.5" y="5" width="2.5" height="14" rx="1.2"/><rect x="12" y="3" width="2.5" height="18" rx="1.2"/><rect x="16.5" y="6" width="2.5" height="12" rx="1.2"/><rect x="20.5" y="10" width="2" height="4" rx="1"/></svg>
+            <button class="icon-btn" onclick="toggleMic('hero')" title="Voice Dictation">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            </button>
+            <button class="send-wave" onclick="submitPrompt('hero')" title="Send">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+            </button>
+            <button type="button" class="voice-orb-btn" id="startVoiceHero" onclick="startLiveVoiceMode()" title="Voice mode">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="9" width="2.4" height="6" rx="1.2"/><rect x="7.5" y="5" width="2.4" height="14" rx="1.2"/><rect x="12" y="3" width="2.4" height="18" rx="1.2"/><rect x="16.5" y="6" width="2.4" height="12" rx="1.2"/><rect x="20.5" y="10" width="2" height="4" rx="1"/></svg>
             </button>
           </div>
           <div id="attachChipHero" style="display:none;margin-top:8px;font-size:12px;color:#93c5fd;text-align:center;"></div>
         </div>
         <input type="file" id="attachFileInp" style="display:none;" accept=".txt,.md,.py,.js,.ts,.json,.csv,.pdf,.docx,.pptx,.xlsx,.png,.jpg,.jpeg,.webp" onchange="handleAttachUpload(this)" />
         <div id="suggestionsBox" class="suggestions">
-          <div class="sug-item" onclick="quickPrompt('/imagine futuristic neon cyberpunk studio, clean 4k digital art')">🖼️ &nbsp;Create an image</div>
-          <div class="sug-item" onclick="quickPrompt('Write a clean, thread-safe Python LRU cache class with unit tests.')">💻 &nbsp;Build complex code</div>
-          <div class="sug-item" onclick="quickPrompt('search online for DynamicalStudios AI transformers')">🌐 &nbsp;Search the web</div>
+          <div class="sug-item" onclick="quickPrompt('/imagine futuristic neon cyberpunk studio, clean 4k digital art')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+            <span>Image</span>
+          </div>
+          <div class="sug-item" onclick="quickPrompt('Write a clean, thread-safe Python LRU cache class with unit tests.')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            <span>Code</span>
+          </div>
+          <div class="sug-item" onclick="quickPrompt('search online for DynamicalStudios AI transformers')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <span>Search</span>
+          </div>
         </div>
       </div>
 
@@ -916,41 +1020,51 @@
         <div id="voiceStateLabel" style="font-size:11.5px;color:var(--muted);">Listening...</div>
       </div>
       <div id="composerDock" class="composer-dock">
-        <div id="attachChipDock" style="display:none;max-width:740px;margin:0 auto 6px;font-size:12px;color:#93c5fd;"></div>
+        <div id="attachChipDock" style="display:none;max-width:720px;margin:0 auto 6px;font-size:12px;color:#93c5fd;"></div>
         <div class="pill-box">
-          <button class="icon-btn" title="Attach file" onclick="triggerAttach()">📎</button>
           <div class="plus-wrap">
-            <button type="button" class="icon-btn" title="Tools &amp; Canvas" onclick="togglePlusMenu('dock', event)">＋</button>
+            <button type="button" class="icon-btn" title="Attach or Tools" onclick="togglePlusMenu('dock', event)">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
             <div id="plusPopDock" class="plus-pop up"></div>
           </div>
-          <input id="promptDock" placeholder="Ask, attach a file, /doc pdf, /github, /weather..." autocomplete="off" onkeydown="handleKey(event, 'dock')" oninput="updateVoiceTypedBtn()" />
+          <input id="promptDock" placeholder="Ask anything" autocomplete="off" onkeydown="handleKey(event, 'dock')" oninput="updateVoiceTypedBtn()" />
           <div class="mode-wrap" id="dockModeWrap">
-            <button type="button" class="mode-btn" onclick="toggleModeMenu('dock')"><span id="modeLabelDock">Auto</span> ▾</button>
+            <button type="button" class="mode-btn" onclick="toggleModeMenu('dock')"><span id="modeLabelDock">Auto</span> <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
             <div id="modePopDock" class="mode-pop up">
               <div id="modeListDock"></div>
               <div class="mode-foot">
-                <button type="button" class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="closeModeMenus();openSettings('models')">🔑 API Keys</button>
+                <button type="button" class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="closeModeMenus();openSettings('models')">API Keys</button>
                 <button type="button" class="btn-white" style="padding:4px 10px;font-size:11px;" onclick="closeModeMenus();openView('upgrade')">Upgrade</button>
               </div>
             </div>
           </div>
-          <span id="dockNormalCtrl" style="display:inline-flex;align-items:center;gap:6px;">
-            <button class="icon-btn" onclick="toggleMic('dock')" title="Voice Dictation">🎙️</button>
-            <button class="send-wave" onclick="submitPrompt('dock')" title="Send">➤</button>
-            <button type="button" class="voice-orb-btn" id="startVoiceDock" onclick="startLiveVoiceMode()" title="Start Voice">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="9" width="2.5" height="6" rx="1.2"/><rect x="7.5" y="5" width="2.5" height="14" rx="1.2"/><rect x="12" y="3" width="2.5" height="18" rx="1.2"/><rect x="16.5" y="6" width="2.5" height="12" rx="1.2"/><rect x="20.5" y="10" width="2" height="4" rx="1"/></svg>
+          <span id="dockNormalCtrl" style="display:inline-flex;align-items:center;gap:4px;">
+            <button class="icon-btn" onclick="toggleMic('dock')" title="Voice Dictation">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            </button>
+            <button class="send-wave" onclick="submitPrompt('dock')" title="Send">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+            </button>
+            <button type="button" class="voice-orb-btn" id="startVoiceDock" onclick="startLiveVoiceMode()" title="Voice mode">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="9" width="2.4" height="6" rx="1.2"/><rect x="7.5" y="5" width="2.4" height="14" rx="1.2"/><rect x="12" y="3" width="2.4" height="18" rx="1.2"/><rect x="16.5" y="6" width="2.4" height="12" rx="1.2"/><rect x="20.5" y="10" width="2" height="4" rx="1"/></svg>
             </button>
           </span>
-          <span id="dockVoiceCtrl" style="display:none;align-items:center;gap:6px;">
-            <button type="button" class="icon-btn" id="voiceMuteBtn" onclick="toggleLiveVoiceMic()" title="Mute or unmute mic">🎙️</button>
-            <button type="button" class="send-wave" id="voiceTypedSendBtn" style="display:none;" onclick="submitPrompt('dock')" title="Send">➤</button>
-            <button type="button" class="voice-orb-btn" id="voiceCloseBtn" onclick="stopLiveVoiceMode()" title="Exit Voice Mode">✕</button>
+          <span id="dockVoiceCtrl" style="display:none;align-items:center;gap:4px;">
+            <button type="button" class="icon-btn" id="voiceMuteBtn" onclick="toggleLiveVoiceMic()" title="Mute or unmute mic">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            </button>
+            <button type="button" class="send-wave" id="voiceTypedSendBtn" style="display:none;" onclick="submitPrompt('dock')" title="Send">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+            </button>
+            <button type="button" class="voice-orb-btn" id="voiceCloseBtn" onclick="stopLiveVoiceMode()" title="Exit Voice Mode">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
           </span>
         </div>
       </div>
       <div class="legal-foot">
-        By messaging H.I.N.A, you agree to our <a href="/terms" target="_blank">Terms</a> and <a href="/privacy" target="_blank">Privacy Policy</a>.<br />
-        <a href="#" onclick="openCookieModal(event)" style="color:var(--muted);font-weight:400;">Your privacy choices</a>
+        H.I.N.A can make mistakes. <a href="/terms" target="_blank">Terms</a> · <a href="/privacy" target="_blank">Privacy</a> · <a href="#" onclick="openCookieModal(event)">Cookies</a>
       </div>
     </div>
 
@@ -1529,17 +1643,17 @@
       closeModeMenus();
       if (wasOpen) return;
       pop.innerHTML = `
-        <button type="button" class="plus-item" onclick="closePlusMenus();triggerAttach()"><span>📎 &nbsp;Upload files</span></button>
+        <button type="button" class="plus-item" onclick="closePlusMenus();triggerAttach()"><span style="display:inline-flex;align-items:center;gap:9px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg><span>Upload files</span></span></button>
         <div class="plus-sep"></div>
-        <button type="button" class="plus-item" onclick="closePlusMenus();prefillComposer('${where}','search online for ')"><span>🔍 &nbsp;Search the web</span></button>
-        <button type="button" class="plus-item" onclick="closePlusMenus();prefillComposer('${where}','/imagine ')"><span>🖼️ &nbsp;Create image</span></button>
-        <button type="button" class="plus-item" onclick="closePlusMenus();openCanvasSample()"><span>📐 &nbsp;Canvas</span></button>
-        <button type="button" class="plus-item" onclick="closePlusMenus();prefillComposer('${where}','/doc pdf Report | ')"><span>📄 &nbsp;Create document</span></button>
-        <button type="button" class="plus-item" onclick="closePlusMenus();prefillComposer('${where}','/agent ')"><span>🤖 &nbsp;Delegate Team</span></button>
-        <button type="button" class="plus-item" onclick="closePlusMenus();openSettings('automations')"><span>⏰ &nbsp;Scheduled Task</span></button>
+        <button type="button" class="plus-item" onclick="closePlusMenus();prefillComposer('${where}','search online for ')"><span style="display:inline-flex;align-items:center;gap:9px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span>Search web</span></span></button>
+        <button type="button" class="plus-item" onclick="closePlusMenus();prefillComposer('${where}','/imagine ')"><span style="display:inline-flex;align-items:center;gap:9px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><span>Create image</span></span></button>
+        <button type="button" class="plus-item" onclick="closePlusMenus();openCanvasSample()"><span style="display:inline-flex;align-items:center;gap:9px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg><span>Canvas</span></span></button>
+        <button type="button" class="plus-item" onclick="closePlusMenus();prefillComposer('${where}','/doc pdf Report | ')"><span style="display:inline-flex;align-items:center;gap:9px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Create document</span></span></button>
+        <button type="button" class="plus-item" onclick="closePlusMenus();prefillComposer('${where}','/agent ')"><span style="display:inline-flex;align-items:center;gap:9px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" rx="3"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/></svg><span>Delegate team</span></span></button>
+        <button type="button" class="plus-item" onclick="closePlusMenus();openSettings('automations')"><span style="display:inline-flex;align-items:center;gap:9px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span>Scheduled task</span></span></button>
         <div class="plus-sep"></div>
         <div class="plus-item" onclick="event.stopPropagation()">
-          <span>🧠 &nbsp;Personal Memory</span>
+          <span style="display:inline-flex;align-items:center;gap:9px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a5 5 0 0 0-5 5v3a5 5 0 0 0 10 0V7a5 5 0 0 0-5-5Z"/><path d="M7 10H5a2 2 0 0 0-2 2v1a4 4 0 0 0 4 4"/><path d="M17 10h2a2 2 0 0 1 2 2v1a4 4 0 0 1-4 4"/></svg><span>Personal memory</span></span>
           <label class="switch" style="transform:scale(0.85);"><input type="checkbox" ${STATE.personalMemory ? 'checked' : ''} onchange="STATE.personalMemory=this.checked;localStorage.setItem('hina_personal_memory', this.checked ? '1' : '0');" /><span class="slider"></span></label>
         </div>`;
       pop.classList.add('open');
@@ -1551,9 +1665,8 @@
     }
     function openCanvas(title, lang, code) {
       const sb = document.getElementById('sidebar');
-      if (window.innerWidth < 1280 && sb && !sb.classList.contains('collapsed')) {
-        sb.classList.add('collapsed');
-        document.getElementById('reopenSbBtn').style.display = 'inline-flex';
+      if (window.innerWidth < 1280 && sb && !sb.classList.contains('rail')) {
+        sb.classList.add('rail');
         window._canvasAutoCollapsedSb = true;
       }
       document.getElementById('canvasDrawer').classList.add('open');
@@ -1579,7 +1692,7 @@
       document.getElementById('canvasDrawer')?.classList.remove('open');
       document.body.classList.remove('canvas-open');
       if (window._canvasAutoCollapsedSb) {
-        document.getElementById('sidebar')?.classList.remove('collapsed');
+        document.getElementById('sidebar')?.classList.remove('rail');
         document.getElementById('reopenSbBtn').style.display = 'none';
         window._canvasAutoCollapsedSb = false;
       }
@@ -1600,8 +1713,15 @@
 
     function toggleSidebar() {
       const sb = document.getElementById('sidebar');
-      sb.classList.toggle('collapsed');
-      document.getElementById('reopenSbBtn').style.display = sb.classList.contains('collapsed') ? 'inline-flex' : 'none';
+      if (window.innerWidth <= 780) {
+        sb.classList.remove('rail');
+        sb.classList.toggle('collapsed');
+        document.getElementById('reopenSbBtn').style.display = sb.classList.contains('collapsed') ? 'inline-flex' : 'none';
+      } else {
+        sb.classList.remove('collapsed');
+        sb.classList.toggle('rail');
+        document.getElementById('reopenSbBtn').style.display = 'none';
+      }
     }
 
     function syncModels(val) {
@@ -1691,10 +1811,8 @@
     }
 
     function initCookieBanner() {
-      if (window.__HINA_DESKTOP_MODE__) return;
-      const saved = localStorage.getItem('hina_cookie_consent');
-      const b = document.getElementById('cookieBanner');
-      if (b) b.classList.toggle('open', !saved);
+      // Keep initial studio view clutter-free (privacy choices remain accessible via footer link)
+      document.getElementById('cookieBanner')?.classList.remove('open');
     }
     function saveCookieChoice(mode) {
       localStorage.setItem('hina_cookie_consent', mode);
@@ -1712,8 +1830,8 @@
     }
     function initGoogleOneTap() {
       const card = document.getElementById('googleOneTapCard');
-      if (STATE.user || window.__HINA_DESKTOP_MODE__) { card?.classList.remove('open'); return; }
-      if (!sessionStorage.getItem('hina_onetap_closed')) card?.classList.add('open');
+      card?.classList.remove('open');
+      if (STATE.user || window.__HINA_DESKTOP_MODE__) return;
       if (!STATE.googleClientId || window._gsiLoaded) return;
       window._gsiLoaded = true;
       const s = document.createElement('script');
@@ -1777,10 +1895,10 @@
     function renderSidebarLists(filterTxt = '') {
       const f = filterTxt.toLowerCase();
       document.getElementById('botsList').innerHTML = STATE.bots.map(b =>
-        `<div class="chat-row ${STATE.activeBotId===b.id?'active':''}" onclick="selectBot('${b.id}')"><span>🤖 ${b.name}</span><button class="chat-del" onclick="event.stopPropagation();delCollection('bots','${b.id}')">✕</button></div>`
+        `<div class="chat-row ${STATE.activeBotId===b.id?'active':''}" onclick="selectBot('${b.id}')"><span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="6" width="16" height="12" rx="3"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/></svg>${b.name}</span><button class="chat-del" onclick="event.stopPropagation();delCollection('bots','${b.id}')">✕</button></div>`
       ).join('');
       document.getElementById('projectsList').innerHTML = STATE.projects.map(p =>
-        `<div class="chat-row ${STATE.activeProjectId===p.id?'active':''}" onclick="selectProject('${p.id}')"><span>📁 ${p.name}</span><button class="chat-del" onclick="event.stopPropagation();delCollection('projects','${p.id}')">✕</button></div>`
+        `<div class="chat-row ${STATE.activeProjectId===p.id?'active':''}" onclick="selectProject('${p.id}')"><span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>${p.name}</span><button class="chat-del" onclick="event.stopPropagation();delCollection('projects','${p.id}')">✕</button></div>`
       ).join('');
       document.getElementById('chatsList').innerHTML = STATE.chats
         .filter(c => !f || c.title.toLowerCase().includes(f))
@@ -1817,6 +1935,7 @@
     async function filterChatsPrompt() {
       const q = prompt('Search chats & past sessions (FTS5 recall):');
       if (q === null) return;
+      if (q.trim()) document.getElementById('sidebar')?.classList.remove('rail');
       renderSidebarLists(q);
       if (q.trim() && STATE.user) {
         const res = await fetch('/api/hermes/recall?q=' + encodeURIComponent(q.trim()));
@@ -1991,22 +2110,24 @@
         const m = document.createElement('div');
         m.className = 'msg-meta';
         if (meta.backend) m.title = meta.backend;
+        const icCopy = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+        const icOk = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
         const bCopy = document.createElement('button');
-        bCopy.className = 'icon-act'; bCopy.textContent = '📋'; bCopy.title = 'Copy reply';
-        bCopy.onclick = () => { navigator.clipboard?.writeText(text || ''); bCopy.textContent = '✓'; setTimeout(() => bCopy.textContent = '📋', 1200); };
+        bCopy.className = 'icon-act'; bCopy.innerHTML = icCopy; bCopy.title = 'Copy reply';
+        bCopy.onclick = () => { navigator.clipboard?.writeText(text || ''); bCopy.innerHTML = icOk; setTimeout(() => bCopy.innerHTML = icCopy, 1200); };
         const bSpk = document.createElement('button');
-        bSpk.className = 'icon-act'; bSpk.textContent = '🔊'; bSpk.title = 'Speak reply';
+        bSpk.className = 'icon-act'; bSpk.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>'; bSpk.title = 'Speak reply';
         bSpk.onclick = () => { speakIfEnabled(text, true); };
         const bGood = document.createElement('button');
-        bGood.className = 'icon-act'; bGood.textContent = '👍'; bGood.title = 'Good reply';
-        bGood.onclick = () => { sendFeedback('positive'); bGood.textContent = '💛'; };
+        bGood.className = 'icon-act'; bGood.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg>'; bGood.title = 'Good reply';
+        bGood.onclick = () => { sendFeedback('positive'); bGood.style.color = '#60a5fa'; };
         const bFix = document.createElement('button');
-        bFix.className = 'icon-act'; bFix.textContent = '✏️'; bFix.title = 'Teach rule';
+        bFix.className = 'icon-act'; bFix.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>'; bFix.title = 'Teach rule';
         bFix.onclick = () => { const r = prompt('Teach H.I.N.A a rule:'); if (r) sendFeedback('correction', r); };
         m.appendChild(bCopy); m.appendChild(bSpk);
         if (promptRef) {
           const bRetry = document.createElement('button');
-          bRetry.className = 'icon-act'; bRetry.textContent = '↻'; bRetry.title = 'Retry';
+          bRetry.className = 'icon-act'; bRetry.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>'; bRetry.title = 'Retry';
           bRetry.onclick = () => { document.getElementById('promptDock').value = promptRef; submitPrompt('dock'); };
           m.appendChild(bRetry);
         }
@@ -2260,7 +2381,8 @@
       if (vb) vb.textContent = on ? '🔊 Voice' : '🔇 Voice';
       const tb = document.getElementById('voiceModeBtn');
       if (tb) {
-        tb.textContent = STATE.voiceModeActive ? '🎙️ \u00a0Voice Mode: On' : (on ? '🔊 \u00a0Voice: On' : '🔇 \u00a0Voice: Off');
+        const lbl = tb.querySelector('.sb-lbl');
+        if (lbl) lbl.textContent = STATE.voiceModeActive ? 'Voice: On' : (on ? 'Voice: Ready' : 'Voice: Off');
         tb.classList.toggle('on', on);
       }
       document.getElementById('liveVoiceOrbWrap')?.classList.toggle('open', !!STATE.voiceModeActive);
@@ -2269,7 +2391,7 @@
       if (norm) norm.style.display = STATE.voiceModeActive ? 'none' : 'inline-flex';
       if (vctrl) vctrl.style.display = STATE.voiceModeActive ? 'inline-flex' : 'none';
       const pd = document.getElementById('promptDock');
-      if (pd) pd.placeholder = STATE.voiceModeActive ? 'Type or speak to H.I.N.A...' : 'Ask, attach a file, /doc pdf, /github, /weather...';
+      if (pd) pd.placeholder = STATE.voiceModeActive ? 'Speak or type...' : 'Ask anything';
     }
 
     function updateVoiceTypedBtn() {
@@ -2320,7 +2442,7 @@
       STATE.speakOut = true;
       syncVoiceUi();
       const mb = document.getElementById('voiceMuteBtn');
-      if (mb) mb.textContent = '🎙️';
+      if (mb) mb.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
       listenLiveVoiceTurn();
     }
 
@@ -2342,7 +2464,12 @@
       const mb = document.getElementById('voiceMuteBtn');
       const orb = document.getElementById('voiceSkyOrb');
       const lbl = document.getElementById('voiceStateLabel');
-      if (mb) mb.textContent = STATE.voiceMicMuted ? '🔇' : '🎙️';
+      if (mb) {
+        mb.innerHTML = STATE.voiceMicMuted
+          ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" y1="19" x2="12" y2="22"/></svg>'
+          : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
+        mb.classList.toggle('on', STATE.voiceMicMuted);
+      }
       orb?.classList.toggle('muted', STATE.voiceMicMuted);
       if (STATE.voiceMicMuted) {
         try { window._liveVoiceRec?.abort?.(); } catch {}

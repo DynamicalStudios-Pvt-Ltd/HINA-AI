@@ -1375,9 +1375,10 @@ class HinaProEngine:
                 return {"trained_samples": 0, "loss": 0.0, "lora_dir": self.lora_dir}
 
             dev = next(model.parameters()).device
-            opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=min(lr, 8e-5))
+            opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=min(lr, 8e-5), weight_decay=0.01)
             last_loss = 0.0
             for _ep in range(max(1, epochs)):
+                ep_total = 0.0
                 for ids, pref_len in formatted:
                     inp = ids.unsqueeze(0).to(dev)
                     lbl = inp.clone()
@@ -1388,7 +1389,8 @@ class HinaProEngine:
                     loss.backward()
                     torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                     opt.step()
-                    last_loss = float(loss.detach().cpu().item())
+                    ep_total += float(loss.detach().cpu().item())
+                last_loss = ep_total / max(1, len(formatted))
 
             os.makedirs(self.lora_dir, exist_ok=True)
             model.save_pretrained(self.lora_dir)

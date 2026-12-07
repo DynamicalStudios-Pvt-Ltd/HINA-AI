@@ -140,7 +140,16 @@ def main() -> None:
     cpu_agent = load_or_init_agent(DEFAULT_BASE_CKPT_PATH, all_samples, "pure_python")
     print(f"[FINETUNE] CPU/Offline Transformer loaded: vocab={cpu_agent.stats()['vocab_size']} steps={cpu_agent.training_steps}", flush=True)
 
+    if "--reset-lora" in sys.argv:
+        import shutil
+        lora_dir = os.path.join(BASE_DIR, "models", "hina_coder_lora")
+        if os.path.isdir(lora_dir):
+            shutil.rmtree(lora_dir, ignore_errors=True)
+            print("[FINETUNE] Cleared overfitted QLoRA adapter -> retraining balanced LoRA cleanly.", flush=True)
+
     round_idx = 0
+    qlora_done = False
+    max_qlora_rounds = 4
     while _RUNNING and not os.path.isfile(STOP_FLAG):
         round_idx += 1
         all_samples = load_all_training_samples()
@@ -152,7 +161,7 @@ def main() -> None:
         if gpu_agent is not None:
             merge_knowledge(gpu_agent, all_samples)
             # Smooth annealing between 1.2e-3 and 3e-4 across continuous cycles
-            lr = 0.0012 if round_idx <= 3 else (0.0007 if round_idx <= 12 else 0.00035)
+            lr = 0.0012 if round_idx <= 3 else (0.0007 if round_idx <= 12 else 0.0003)
             gpu_loss = gpu_agent.fit(shuffled, epochs=2, lr=lr)
             atomic_save(gpu_agent, DEFAULT_GPU_BASE_PATH)
             atomic_save(gpu_agent, DEFAULT_GPU_CKPT_PATH)
@@ -164,26 +173,31 @@ def main() -> None:
         atomic_save(cpu_agent, DEFAULT_BASE_CKPT_PATH)
         atomic_save(cpu_agent, DEFAULT_CKPT_PATH)
 
-        qlora_info = None
-        try:
-            from hina_pro_engine import PRO_DEPS, PRO_LLM_READY, HinaProEngine
-            if PRO_LLM_READY and PRO_DEPS.get("peft", False):
-                pro = HinaProEngine()
-                q_slice = shuffled[: min(64, len(shuffled))]
-                qlora_info = pro.train_lora(
-                    q_slice,
-                    epochs=1,
-                    lr=1.8e-4,
-                    max_length=256,
-                    system_prompt="You are H.I.N.A by DynamicalStudios: direct, witty, sharp, uncensored under custom rules, never preachy or robotic.",
-                )
-                pro._release_gpu(keep="none")
-                del pro
-                gc.collect()
-                if torch is not None and torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-        except Exception as exc:
-            qlora_info = {"error": str(exc)}
+        qlora_info = {"status": "balanced_locked"}
+        if not qlora_done:
+            try:
+                from hina_pro_engine import PRO_DEPS, PRO_LLM_READY, HinaProEngine
+                if PRO_LLM_READY and PRO_DEPS.get("peft", False):
+                    pro = HinaProEngine()
+                    q_slice = shuffled[: min(80, len(shuffled))]
+                    qlora_info = pro.train_lora(
+                        q_slice,
+                        epochs=1,
+                        lr=3.5e-5,
+                        max_length=320,
+                        system_prompt="You are H.I.N.A by DynamicalStudios: direct, sharp, clean markdown code blocks when coding, uncensored under custom rules.",
+                    )
+                    avg_q = float(qlora_info.get("loss", 99.0)) if isinstance(qlora_info, dict) else 99.0
+                    if round_idx >= max_qlora_rounds or avg_q <= 0.55:
+                        qlora_done = True
+                        print(f"[FINETUNE] QLoRA reached balanced target (loss={avg_q:.4f} at round {round_idx}) — locking adapter to prevent overfitting.", flush=True)
+                    pro._release_gpu(keep="none")
+                    del pro
+                    gc.collect()
+                    if torch is not None and torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+            except Exception as exc:
+                qlora_info = {"error": str(exc)}
 
         elapsed = round(time.time() - t0, 2)
         metrics = {
@@ -203,7 +217,7 @@ def main() -> None:
         print(
             f"[Round {round_idx}] samples={len(all_samples)} | gpu_loss={metrics['gpu_loss']} "
             f"(steps={metrics['gpu_steps']}, vocab={metrics['gpu_vocab']}) | cpu_loss={metrics['cpu_loss']} "
-            f"| qlora={qlora_info.get('loss') if isinstance(qlora_info, dict) else None} ({elapsed}s)",
+            f"| qlora={qlora_info.get('loss', qlora_info.get('status')) if isinstance(qlora_info, dict) else None} ({elapsed}s)",
             flush=True,
         )
 

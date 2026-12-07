@@ -291,20 +291,74 @@
       border-radius: 26px;
       padding: 7px 9px 7px 11px;
       display: flex;
-      align-items: center;
+      align-items: flex-end;
       gap: 6px;
       box-shadow: 0 6px 26px rgba(0,0,0,0.28);
+      position: relative;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
     .pill-box:focus-within { border-color: #4b4b54; }
-    .pill-box input {
+    .pill-box.drag-over { border-color: #60a5fa; box-shadow: 0 0 0 2px rgba(96,165,250,0.25); }
+    .pill-box input,
+    .pill-box textarea {
       flex: 1;
       background: transparent;
       border: 0;
       color: var(--text);
       font-size: 14.5px;
+      font-family: inherit;
+      line-height: 1.42;
+      padding: 6px 2px;
+      resize: none;
+      max-height: 160px;
+      overflow-y: auto;
       outline: none;
       min-width: 0;
     }
+    .slash-pop {
+      position: absolute;
+      left: 10px;
+      top: calc(100% + 8px);
+      width: min(320px, calc(100% - 20px));
+      background: #1b1b1f;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 5px;
+      box-shadow: 0 16px 40px rgba(0,0,0,0.7);
+      display: none;
+      z-index: 64;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+    .slash-pop.up { top: auto; bottom: calc(100% + 8px); }
+    .slash-pop.open { display: block; }
+    .slash-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      background: transparent;
+      border: 0;
+      color: #e4e4e7;
+      font-size: 12.5px;
+      padding: 7px 10px;
+      border-radius: 9px;
+      cursor: pointer;
+      text-align: left;
+    }
+    .slash-item:hover, .slash-item.sel { background: #2a2a31; color: #fff; }
+    .slash-cmd { font-family: Consolas, monospace; color: #93c5fd; font-weight: 600; }
+    .thinking-dots { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+    .thinking-dots i { width: 7px; height: 7px; border-radius: 50%; background: #e4e4e7; display: inline-block; animation: pulseDot 1.1s ease-in-out infinite; }
+    @keyframes pulseDot { 0%, 100% { opacity: 0.28; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.1); } }
+    .md-h { margin: 10px 0 4px; font-weight: 600; color: #fff; line-height: 1.3; }
+    .md-quote { border-left: 2.5px solid #4b5563; padding: 2px 10px; margin: 6px 0; color: #a1a1aa; }
+    .md-list { margin: 6px 0; padding-left: 20px; }
+    .md-list li { margin: 2px 0; }
+    .md-tbl { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12.5px; background: #141417; border-radius: 8px; overflow: hidden; }
+    .md-tbl th, .md-tbl td { border: 1px solid var(--border); padding: 6px 9px; text-align: left; }
+    .md-tbl th { background: #1c1c21; color: #f4f4f5; font-weight: 600; }
     .pill-box select {
       background: transparent;
       color: var(--text);
@@ -974,7 +1028,8 @@
               </button>
               <div id="plusPopHero" class="plus-pop"></div>
             </div>
-            <input id="promptHero" placeholder="Ask anything" autocomplete="off" onkeydown="handleKey(event, 'hero')" />
+            <textarea id="promptHero" rows="1" placeholder="Ask anything" autocomplete="off" onkeydown="handleKey(event, 'hero')" oninput="autoGrowPrompt(this);handleSlashSuggest(this, 'hero')"></textarea>
+            <div id="slashPopHero" class="slash-pop"></div>
             <div class="mode-wrap">
               <button type="button" class="mode-btn" onclick="toggleModeMenu('hero')"><span id="modeLabelHero">Auto</span> <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
               <div id="modePopHero" class="mode-pop">
@@ -988,7 +1043,7 @@
             <button class="icon-btn" onclick="toggleMic('hero')" title="Voice Dictation">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
             </button>
-            <button class="send-wave" onclick="submitPrompt('hero')" title="Send">
+            <button id="sendHeroBtn" class="send-wave" onclick="handleSendOrStop('hero')" title="Send">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
             </button>
             <button type="button" class="voice-orb-btn" id="startVoiceHero" onclick="startLiveVoiceMode()" title="Voice mode">
@@ -1028,7 +1083,8 @@
             </button>
             <div id="plusPopDock" class="plus-pop up"></div>
           </div>
-          <input id="promptDock" placeholder="Ask anything" autocomplete="off" onkeydown="handleKey(event, 'dock')" oninput="updateVoiceTypedBtn()" />
+          <textarea id="promptDock" rows="1" placeholder="Ask anything" autocomplete="off" onkeydown="handleKey(event, 'dock')" oninput="autoGrowPrompt(this);handleSlashSuggest(this, 'dock');updateVoiceTypedBtn()"></textarea>
+          <div id="slashPopDock" class="slash-pop up"></div>
           <div class="mode-wrap" id="dockModeWrap">
             <button type="button" class="mode-btn" onclick="toggleModeMenu('dock')"><span id="modeLabelDock">Auto</span> <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
             <div id="modePopDock" class="mode-pop up">
@@ -1043,7 +1099,7 @@
             <button class="icon-btn" onclick="toggleMic('dock')" title="Voice Dictation">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
             </button>
-            <button class="send-wave" onclick="submitPrompt('dock')" title="Send">
+            <button id="sendDockBtn" class="send-wave" onclick="handleSendOrStop('dock')" title="Send">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
             </button>
             <button type="button" class="voice-orb-btn" id="startVoiceDock" onclick="startLiveVoiceMode()" title="Voice mode">
@@ -1643,7 +1699,7 @@
       renderModelMenus();
       closeModeMenus();
     }
-    document.addEventListener('click', (e) => { if (!e.target.closest('.mode-wrap')) closeModeMenus(); if (!e.target.closest('.plus-wrap')) closePlusMenus(); });
+    document.addEventListener('click', (e) => { if (!e.target.closest('.mode-wrap')) closeModeMenus(); if (!e.target.closest('.plus-wrap')) closePlusMenus(); if (!e.target.closest('.pill-box')) closeSlashMenus(); });
     function closePlusMenus() {
       document.getElementById('plusPopHero')?.classList.remove('open');
       document.getElementById('plusPopDock')?.classList.remove('open');
@@ -2036,16 +2092,81 @@
       openCanvas('H.I.N.A Code Preview', 'html', window._CODE_CACHE[idx] || '');
     }
 
+    function renderInlineMd(rawEsc) {
+      return rawEsc
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener" style="color:#93c5fd;text-decoration:underline;">$1</a>')
+        .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
+        .replace(/`([^`\n]+)`/g, '<code style="background:rgba(255,255,255,0.08);padding:2px 5px;border-radius:4px;">$1</code>');
+    }
+
+    function formatMarkdownBlock(rawBlock) {
+      const esc = (s) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      const lines = rawBlock.split('\n');
+      let out = '';
+      let listTag = '';
+      const closeList = () => { if (listTag) { out += `</${listTag}>`; listTag = ''; } };
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const trim = line.trim();
+        // Markdown table detection
+        if (trim.startsWith('|') && trim.endsWith('|') && i + 1 < lines.length && /^\|[\s:|-]+\|$/.test(lines[i + 1].trim())) {
+          closeList();
+          const hdrCells = trim.slice(1, -1).split('|').map(c => `<th>${renderInlineMd(esc(c.trim()))}</th>`).join('');
+          i += 2;
+          let rowsHtml = '';
+          while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
+            const cells = lines[i].trim().slice(1, -1).split('|').map(c => `<td>${renderInlineMd(esc(c.trim()))}</td>`).join('');
+            rowsHtml += `<tr>${cells}</tr>`;
+            i++;
+          }
+          i--;
+          out += `<table class="md-tbl"><thead><tr>${hdrCells}</tr></thead><tbody>${rowsHtml}</tbody></table>`;
+          continue;
+        }
+        const mH = trim.match(/^(#{1,3})\s+(.+)$/);
+        if (mH) {
+          closeList();
+          const sz = mH[1].length === 1 ? '17px' : (mH[1].length === 2 ? '15.5px' : '14px');
+          out += `<div class="md-h" style="font-size:${sz};">${renderInlineMd(esc(mH[2]))}</div>`;
+          continue;
+        }
+        if (trim.startsWith('&gt; ') || trim.startsWith('> ')) {
+          closeList();
+          out += `<div class="md-quote">${renderInlineMd(esc(trim.replace(/^>\s*/, '')))}</div>`;
+          continue;
+        }
+        const mUl = trim.match(/^[-*]\s+(.+)$/);
+        if (mUl) {
+          if (listTag !== 'ul') { closeList(); listTag = 'ul'; out += '<ul class="md-list">'; }
+          out += `<li>${renderInlineMd(esc(mUl[1]))}</li>`;
+          continue;
+        }
+        const mOl = trim.match(/^\d+\.\s+(.+)$/);
+        if (mOl) {
+          if (listTag !== 'ol') { closeList(); listTag = 'ol'; out += '<ol class="md-list">'; }
+          out += `<li>${renderInlineMd(esc(mOl[1]))}</li>`;
+          continue;
+        }
+        closeList();
+        if (!trim) {
+          if (out && !out.endsWith('<br>')) out += '<br>';
+        } else {
+          out += renderInlineMd(esc(line)) + '<br>';
+        }
+      }
+      closeList();
+      return out.replace(/(<br>)+$/, '');
+    }
+
     function formatReplyHtml(text) {
       const esc = (s) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-      const parts = String(text || '').split(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g);
+      const normalized = String(text || '').replace(/'''([a-zA-Z0-9_-]*)\n([\s\S]*?)'''/g, '```$1\n$2```');
+      const parts = normalized.split(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g);
       let html = '';
       for (let i = 0; i < parts.length; i += 3) {
         if (parts[i]) {
-          html += esc(parts[i])
-            .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-            .replace(/`([^`\n]+)`/g, '<code style="background:rgba(255,255,255,0.08);padding:2px 5px;border-radius:4px;">$1</code>')
-            .replace(/\n/g, '<br>');
+          html += formatMarkdownBlock(parts[i]);
         }
         if (i + 2 < parts.length) {
           const lang = (parts[i + 1] || 'code').toLowerCase();
@@ -2053,8 +2174,8 @@
           const cIdx = window._CODE_CACHE.push(codeTxt) - 1;
           const canPrev = (lang === 'html' || lang === 'svg' || codeTxt.startsWith('<!DOCTYPE') || codeTxt.startsWith('<html') || codeTxt.startsWith('<svg'));
           html += `<div class="code-wrap"><div class="code-hdr"><span>${esc(lang)}</span><div style="display:flex;gap:6px;">` +
-            (canPrev ? `<button class="mini-act" onclick="previewCodeCanvas(${cIdx})">🎨 Preview</button>` : '') +
-            `<button class="mini-act" onclick="copyCodeBlock(${cIdx},this)">📋 Copy</button></div></div>` +
+            (canPrev ? `<button class="mini-act" onclick="previewCodeCanvas(${cIdx})">Preview</button>` : '') +
+            `<button class="mini-act" onclick="copyCodeBlock(${cIdx},this)">Copy</button></div></div>` +
             `<pre class="code-block">${esc(codeTxt)}</pre></div>`;
         }
       }
@@ -2076,6 +2197,7 @@
       }
       const bodySpan = document.createElement('div');
       if (role === 'user') bodySpan.textContent = text;
+      else if (meta && meta.thinking) bodySpan.innerHTML = '<span class="thinking-dots"><i></i><span>Thinking...</span></span>';
       else bodySpan.innerHTML = formatReplyHtml(text);
       b.appendChild(bodySpan);
 
@@ -2100,11 +2222,23 @@
 
       if (meta && Array.isArray(meta.images) && meta.images.length) {
         meta.images.forEach(im => {
+          const box = document.createElement('div');
+          box.style.cssText = 'position:relative;display:inline-block;max-width:380px;width:100%;margin-top:10px;';
           const img = document.createElement('img');
           img.src = im.url;
           img.alt = im.prompt || 'Generated Image';
-          img.style.cssText = 'display:block;max-width:380px;width:100%;border-radius:12px;margin-top:10px;border:1px solid var(--border);';
-          b.appendChild(img);
+          img.style.cssText = 'display:block;width:100%;border-radius:12px;border:1px solid var(--border);cursor:zoom-in;';
+          img.onclick = () => window.open(im.url, '_blank');
+          const dl = document.createElement('a');
+          dl.href = im.url;
+          dl.download = im.filename || 'hina_image.png';
+          dl.title = 'Download image';
+          dl.className = 'icon-btn';
+          dl.style.cssText = 'position:absolute;right:8px;bottom:8px;width:30px;height:30px;background:rgba(15,15,18,0.82);border:1px solid var(--border);color:#f4f4f5;';
+          dl.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+          box.appendChild(img);
+          box.appendChild(dl);
+          b.appendChild(box);
         });
       }
       if (meta && Array.isArray(meta.docs) && meta.docs.length) {
@@ -2120,7 +2254,7 @@
       }
       wrap.appendChild(b);
 
-      if (role === 'hina' && meta && text !== 'Thinking...') {
+      if (role === 'hina' && meta && !meta.thinking && text !== 'Thinking...') {
         const m = document.createElement('div');
         m.className = 'msg-meta';
         if (meta.backend) m.title = meta.backend;
@@ -2153,16 +2287,93 @@
       return wrap;
     }
 
+    const SLASH_COMMANDS = [
+      { cmd: '/imagine ', desc: 'Generate an image on GPU' },
+      { cmd: '/agent ', desc: 'Run multi-agent team task' },
+      { cmd: '/doc pdf ', desc: 'Create downloadable PDF report' },
+      { cmd: '/doc docx ', desc: 'Create Word document' },
+      { cmd: '/recall ', desc: 'Search past session memory' },
+      { cmd: '/model ', desc: 'Switch active AI model' },
+      { cmd: '/skills', desc: 'List saved autonomous skills' },
+      { cmd: '/stats', desc: 'Show live GPU & model metrics' },
+    ];
+    let _slashIdx = 0;
+
+    function autoGrowPrompt(el) {
+      if (!el) return;
+      el.style.height = 'auto';
+      el.style.height = Math.min(160, Math.max(24, el.scrollHeight)) + 'px';
+    }
+
+    function closeSlashMenus() {
+      document.getElementById('slashPopHero')?.classList.remove('open');
+      document.getElementById('slashPopDock')?.classList.remove('open');
+    }
+
+    function pickSlashCmd(where, cmd) {
+      const inp = document.getElementById(where === 'hero' ? 'promptHero' : 'promptDock');
+      if (inp) {
+        inp.value = cmd;
+        autoGrowPrompt(inp);
+        inp.focus();
+      }
+      closeSlashMenus();
+    }
+
+    function handleSlashSuggest(el, where) {
+      const pop = document.getElementById(where === 'hero' ? 'slashPopHero' : 'slashPopDock');
+      if (!pop || !el) return;
+      const val = (el.value || '').trimStart();
+      if (!val.startsWith('/') || val.includes('\n') || val.includes(' ')) {
+        pop.classList.remove('open');
+        return;
+      }
+      const matches = SLASH_COMMANDS.filter(c => c.cmd.toLowerCase().startsWith(val.toLowerCase()));
+      if (!matches.length) {
+        pop.classList.remove('open');
+        return;
+      }
+      _slashIdx = Math.min(_slashIdx, matches.length - 1);
+      pop.innerHTML = matches.map((c, idx) =>
+        `<button type="button" class="slash-item ${idx===_slashIdx?'sel':''}" onclick="pickSlashCmd('${where}','${c.cmd}')"><span class="slash-cmd">${c.cmd.trim()}</span><span style="color:var(--muted);font-size:11.5px;">${c.desc}</span></button>`
+      ).join('');
+      pop.classList.add('open');
+    }
+
     function handleKey(e, where) {
+      const pop = document.getElementById(where === 'hero' ? 'slashPopHero' : 'slashPopDock');
+      if (pop && pop.classList.contains('open')) {
+        const items = pop.querySelectorAll('.slash-item');
+        if (e.key === 'Escape') { e.preventDefault(); closeSlashMenus(); return; }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          _slashIdx = (e.key === 'ArrowDown') ? ((_slashIdx + 1) % items.length) : ((_slashIdx - 1 + items.length) % items.length);
+          items.forEach((el, idx) => el.classList.toggle('sel', idx === _slashIdx));
+          return;
+        }
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          items[_slashIdx]?.click();
+          return;
+        }
+      }
       const needCtrl = STATE.settings?.behavior?.ctrl_enter_submit;
-      if (e.key === 'Enter' && (!needCtrl || e.ctrlKey || e.metaKey)) {
+      if (e.key === 'Enter' && !e.shiftKey && (!needCtrl || e.ctrlKey || e.metaKey)) {
         e.preventDefault();
+        closeSlashMenus();
         submitPrompt(where);
       }
     }
 
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); startNewChat(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar(); }
+    });
+
     function quickPrompt(txt) {
-      document.getElementById('promptHero').value = txt;
+      const el = document.getElementById('promptHero');
+      el.value = txt;
+      autoGrowPrompt(el);
       submitPrompt('hero');
     }
 
@@ -2170,7 +2381,7 @@
     function clearAttachment() { STATE.attachment = null; renderAttachmentChips(); }
     function renderAttachmentChips() {
       const html = STATE.attachment
-        ? `📎 Attached: <strong>${STATE.attachment.filename}</strong> (${STATE.attachment.chars} chars) <a href="#" style="color:#f87171;margin-left:6px;" onclick="clearAttachment();return false;">✕ Remove</a>`
+        ? `Attached: <strong>${STATE.attachment.filename}</strong> (${STATE.attachment.chars} chars) <a href="#" style="color:#f87171;margin-left:6px;" onclick="clearAttachment();return false;">✕</a>`
         : '';
       ['attachChipHero', 'attachChipDock'].forEach(id => {
         const el = document.getElementById(id);
@@ -2179,9 +2390,7 @@
         el.style.display = STATE.attachment ? 'block' : 'none';
       });
     }
-    async function handleAttachUpload(inp) {
-      const f = inp.files && inp.files[0];
-      inp.value = '';
+    async function uploadAttachFile(f) {
       if (!f) return;
       if (f.size > 2_500_000) { alert('File must be 2.5 MB or smaller.'); return; }
       const buf = await f.arrayBuffer();
@@ -2190,55 +2399,118 @@
       for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
       const res = await fetch('/api/docs/upload', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filename: f.name, content_b64: btoa(bin) })
+        body: JSON.stringify({ filename: f.name || 'pasted.txt', content_b64: btoa(bin) })
       });
       const d = await res.json();
       if (!res.ok) { alert(d.error || 'Upload failed'); return; }
       STATE.attachment = d;
       renderAttachmentChips();
     }
+    async function handleAttachUpload(inp) {
+      const f = inp.files && inp.files[0];
+      inp.value = '';
+      await uploadAttachFile(f);
+    }
+    document.addEventListener('dragover', (e) => {
+      if (e.dataTransfer?.types?.includes('Files')) {
+        e.preventDefault();
+        document.querySelectorAll('.pill-box').forEach(p => p.classList.add('drag-over'));
+      }
+    });
+    document.addEventListener('dragleave', (e) => {
+      if (!e.relatedTarget) document.querySelectorAll('.pill-box').forEach(p => p.classList.remove('drag-over'));
+    });
+    document.addEventListener('drop', async (e) => {
+      document.querySelectorAll('.pill-box').forEach(p => p.classList.remove('drag-over'));
+      const f = e.dataTransfer?.files?.[0];
+      if (f) { e.preventDefault(); await uploadAttachFile(f); }
+    });
+    document.addEventListener('paste', async (e) => {
+      const f = Array.from(e.clipboardData?.files || [])[0];
+      if (f) { e.preventDefault(); await uploadAttachFile(f); }
+    });
+
+    const _IC_SEND = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>';
+    const _IC_STOP = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>';
+    function setGeneratingUi(busy) {
+      STATE.isGenerating = !!busy;
+      ['sendHeroBtn', 'sendDockBtn'].forEach(id => {
+        const b = document.getElementById(id);
+        if (!b) return;
+        b.innerHTML = busy ? _IC_STOP : _IC_SEND;
+        b.title = busy ? 'Stop generating' : 'Send';
+      });
+    }
+    function stopGeneration() {
+      try { STATE.abortCtrl?.abort(); } catch {}
+      STATE.abortCtrl = null;
+      setGeneratingUi(false);
+    }
+    function handleSendOrStop(where) {
+      if (STATE.isGenerating) { stopGeneration(); return; }
+      submitPrompt(where);
+    }
 
     async function submitPrompt(where, overrideText = null) {
+      if (STATE.isGenerating) stopGeneration();
       const inp = document.getElementById(where === 'hero' ? 'promptHero' : 'promptDock');
       const text = (overrideText !== null ? String(overrideText) : inp.value).trim();
       if (!text) return;
       const att = STATE.attachment;
       inp.value = '';
+      autoGrowPrompt(inp);
+      closeSlashMenus();
       updateVoiceTypedBtn();
       clearAttachment();
       showActiveThread();
-      appendMessage('user', att ? `${text}\n[📎 ${att.filename}]` : text);
+      appendMessage('user', att ? `${text}\n[${att.filename}]` : text);
 
       if (STATE.voiceModeActive) {
         const lbl = document.getElementById('voiceStateLabel');
         if (lbl) lbl.textContent = 'Thinking...';
         try { window._liveVoiceRec?.abort?.(); } catch {}
       }
-      const thinkingEl = appendMessage('hina', 'Thinking...', { backend: STATE.model });
+      const thinkingEl = appendMessage('hina', '', { backend: STATE.model, thinking: true });
       const curCat = (STATE.models || DEFAULT_MODEL_LIST).find(m => m.id === STATE.model);
       const guestKeys = getGuestProviderKeys();
       const explicitProvKey = (curCat && curCat.provider) ? (guestKeys[curCat.provider] || '') : '';
       const tabHistory = (!STATE.user || STATE.privateMode) ? STATE.guestHistory.slice(-8) : undefined;
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: text,
-          model: STATE.model,
-          provider_key: explicitProvKey,
-          private: STATE.privateMode,
-          chat_id: STATE.activeChatId,
-          bot_id: STATE.activeBotId,
-          project_id: STATE.activeProjectId,
-          attachment_name: att ? att.filename : '',
-          attachment_text: att ? att.text : '',
-          history: tabHistory,
-          personal_memory: STATE.personalMemory,
-          allow_shell: window.__HINA_DESKTOP_MODE__ ? !!document.getElementById('deskShellChk')?.checked : false,
-          allow_pc_control: window.__HINA_DESKTOP_MODE__ ? !!document.getElementById('deskPcChk')?.checked : false,
-        })
-      });
-      const data = await res.json();
+      STATE.abortCtrl = new AbortController();
+      setGeneratingUi(true);
+      let res, data;
+      try {
+        res = await fetch('/api/chat', {
+          method: 'POST',
+          signal: STATE.abortCtrl.signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt: text,
+            model: STATE.model,
+            provider_key: explicitProvKey,
+            private: STATE.privateMode,
+            chat_id: STATE.activeChatId,
+            bot_id: STATE.activeBotId,
+            project_id: STATE.activeProjectId,
+            attachment_name: att ? att.filename : '',
+            attachment_text: att ? att.text : '',
+            history: tabHistory,
+            personal_memory: STATE.personalMemory,
+            allow_shell: window.__HINA_DESKTOP_MODE__ ? !!document.getElementById('deskShellChk')?.checked : false,
+            allow_pc_control: window.__HINA_DESKTOP_MODE__ ? !!document.getElementById('deskPcChk')?.checked : false,
+          })
+        });
+        data = await res.json();
+      } catch (err) {
+        thinkingEl.remove();
+        setGeneratingUi(false);
+        if (err && err.name === 'AbortError') {
+          appendMessage('hina', 'Stopped.');
+          return;
+        }
+        appendMessage('hina', 'Connection failed — please try again.');
+        return;
+      }
+      setGeneratingUi(false);
       thinkingEl.remove();
       if (data.chat_id) STATE.activeChatId = data.chat_id;
       if (data.switched_model) { STATE.model = data.switched_model; renderModelMenus(); }

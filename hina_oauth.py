@@ -13,19 +13,19 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from ctypes import wintypes
 from typing import Any, Dict, Optional, Tuple
 
 _ENTROPY = b"HINA-AI-Studio-OAuth-DPAPI-v1"
 
+if sys.platform == "win32":
+    from ctypes import wintypes
 
-class _DATA_BLOB(ctypes.Structure):
-    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_ubyte))]
+    class _DATA_BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_ubyte))]
 
-
-def _make_blob(raw: bytes) -> Tuple[_DATA_BLOB, ctypes.Array]:
-    buf = (ctypes.c_ubyte * max(1, len(raw))).from_buffer_copy(raw if raw else b"\x00")
-    return _DATA_BLOB(len(raw), buf), buf
+    def _make_blob(raw: bytes) -> Tuple[_DATA_BLOB, ctypes.Array]:
+        buf = (ctypes.c_ubyte * max(1, len(raw))).from_buffer_copy(raw if raw else b"\x00")
+        return _DATA_BLOB(len(raw), buf), buf
 
 
 def _portable_keys() -> Tuple[bytes, bytes]:

@@ -1,3 +1,4 @@
-# H.I.N.A v3.1 core runtime uses Python stdlib only (zero required external packages).
+# H.I.N.A v3.1+ core runtime
+lxml>=4.9.0
 # Optional desktop voice output (Windows/Linux):
 # pyttsx3>=2.90

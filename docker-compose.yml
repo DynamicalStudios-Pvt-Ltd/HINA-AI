@@ -1,0 +1,74 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hina
+      POSTGRES_USER: hina
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme_hina_db}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hina"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+
+  hina-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      HINA_DATA_DIR: /app/data
+      DATABASE_URL: postgresql://hina:${POSTGRES_PASSWORD:-changeme_hina_db}@postgres:5432/hina
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - hina_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    command: ["python", "-u", "hina_server.py", "--host", "0.0.0.0", "--port", "8787"]
+
+  hina-web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        HINA_API_ORIGIN: http://hina-api:8787
+    restart: unless-stopped
+    environment:
+      HINA_API_ORIGIN: http://hina-api:8787
+    depends_on:
+      - hina-api
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - hina-web
+      - hina-api
+
+volumes:
+  pg_data:
+  redis_data:
+  hina_data:
+  caddy_data:
+  caddy_config:

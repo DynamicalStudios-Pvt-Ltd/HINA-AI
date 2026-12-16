@@ -429,8 +429,8 @@ class TestHinaDesktopAndTools(unittest.TestCase):
                 use_base_ckpt=True,
                 enable_pro=False,
             )
-            r_mod = j.handle("/model gemini-2.5-flash", speak=False, user_record={"id": "u1"})
-            self.assertEqual(r_mod.get("switched_model"), "gemini-2.5-flash")
+            r_mod = j.handle("/model openrouter/free", speak=False, user_record={"id": "u1"})
+            self.assertEqual(r_mod.get("switched_model"), "openrouter/free")
             r_rec = j.handle("/recall Docker", speak=False, session_fts=fts, user_record={"id": "u1"})
             self.assertIn("Docker", r_rec["reply"])
             r_cur = j.handle("/curate", speak=False, skill_store=skills, user_record={"id": "u1"})

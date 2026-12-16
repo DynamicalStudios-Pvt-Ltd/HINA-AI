@@ -1,0 +1,12 @@
+{$HINA_DOMAIN:localhost} {
+	encode gzip
+
+	@backend path /api/* /generated/* /assets/* /terms /privacy /manifest.webmanifest
+	handle @backend {
+		reverse_proxy hina-api:8787
+	}
+
+	handle {
+		reverse_proxy hina-web:3000
+	}
+}

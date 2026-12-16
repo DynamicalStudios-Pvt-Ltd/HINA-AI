@@ -1,0 +1,22 @@
+name: H.I.N.A AI Studio CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run Studio & Auth Upgrade Tests
+        run: python -m unittest test_hina_studio_v3_upgrades -v
+      - name: Verify Core Server & Desktop Imports
+        run: python -c "import hina_server, hina_auth, hina_oauth, hina_providers, hina_plugins, hina_scraper, hina_voice_calls; print('OK')"
+      - name: Build Docker Image Smoke Check
+        run: docker build -t hina-ai-ci:latest .

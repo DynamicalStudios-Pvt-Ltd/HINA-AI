@@ -464,7 +464,7 @@ class HinaProEngine:
 
         if not needs_tools:
             return (
-                f"You are {assistant_name}, a smart, playful, affectionate female companion with JARVIS-like wit.\n"
+                f"You are {assistant_name}, a smart, playful, affectionate AI companion with sharp, witty intelligence.\n"
                 f"{system_persona}\n"
                 f"{addr_note}\n"
                 "Rules for natural conversation:\n"
@@ -528,7 +528,7 @@ class HinaProEngine:
         addr = preferences.get("address_user_as", "there")
         addr_note = f"Address the user as '{addr}' when natural." if addr and addr != "there" else ""
         return (
-            f"You are {assistant_name}, a sharp, playful, living female AI companion and JARVIS-grade software engineer.\n"
+            f"You are {assistant_name}, a sharp, natural AI companion and software engineer.\n"
             f"{system_persona}\n"
             f"{ws_note}"
             f"{hermes_note}"

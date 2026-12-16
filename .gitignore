@@ -29,5 +29,9 @@ models/hina_abliterated_1.5b/
 .env
 hermes_store/
 hina_gateways.json
+hina_automations.json
 .stop_finetune
 finetune_metrics.json
+web/node_modules/
+web/.next/
+web/out/

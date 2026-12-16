@@ -248,6 +248,80 @@ PLUGIN_CATALOG: List[Dict[str, Any]] = [
     },
 ]
 
+_EXTRA_PLATFORM_SPECS = [
+    # Google & Productivity
+    ("gdrive", "Google Drive", "Google", "Search & list files in Drive", "Google OAuth token", "https://www.googleapis.com/drive/v3", "/files", "Authorization", "Bearer "),
+    ("gdocs", "Google Docs", "Google", "Read & create structured Docs", "Google OAuth token", "https://docs.googleapis.com/v1", "/documents", "Authorization", "Bearer "),
+    ("gsheets", "Google Sheets", "Google", "Read & append spreadsheet rows", "Google OAuth token", "https://sheets.googleapis.com/v4", "/spreadsheets", "Authorization", "Bearer "),
+    ("gcalendar", "Google Calendar", "Google", "List schedule & create events", "Google OAuth token", "https://www.googleapis.com/calendar/v3", "/calendars/primary/events", "Authorization", "Bearer "),
+    ("airtable", "Airtable Base", "Productivity", "Query & insert Airtable rows", "Airtable PAT (pat...)", "https://api.airtable.com/v0", "/meta/bases", "Authorization", "Bearer "),
+    ("todoist", "Todoist Tasks", "Productivity", "Create & prioritize tasks", "Todoist API Token", "https://api.todoist.com/rest/v2", "/tasks", "Authorization", "Bearer "),
+    # Communication & Voice
+    ("slack", "Slack Workspace", "Communication", "Post messages & list channels", "Slack Bot Token (xoxb-...)", "https://slack.com/api", "/conversations.list", "Authorization", "Bearer "),
+    ("discord", "Discord Bot", "Communication", "Manage Discord server channels", "Discord Bot Token", "https://discord.com/api/v10", "/users/@me", "Authorization", "Bot "),
+    ("msteams", "Microsoft Teams", "Communication", "Teams messages via Microsoft Graph", "Microsoft OAuth Token", "https://graph.microsoft.com/v1.0", "/me/joinedTeams", "Authorization", "Bearer "),
+    ("whatsapp", "WhatsApp Cloud", "Communication", "Send WhatsApp Cloud messages", "Meta WhatsApp Token", "https://graph.facebook.com/v20.0", "/me", "Authorization", "Bearer "),
+    ("twilio_voice", "Twilio Voice & SMS", "Communication", "Place/answer calls & send SMS", 'JSON {"account_sid","auth_token","from_number"}', "https://api.twilio.com/2010-04-01", "/Accounts.json", "Authorization", "Basic "),
+    ("sendgrid", "SendGrid Email", "Communication", "Transactional email delivery", "SendGrid API Key (SG....)", "https://api.sendgrid.com/v3", "/user/profile", "Authorization", "Bearer "),
+    ("resend", "Resend Email", "Communication", "Developer email API", "Resend API Key (re_...)", "https://api.resend.com", "/domains", "Authorization", "Bearer "),
+    # Developer Tools & Cloud
+    ("jira", "Atlassian Jira", "Developer", "Search sprints & triage bugs", "Atlassian OAuth Token", "https://api.atlassian.com", "/oauth/token/accessible-resources", "Authorization", "Bearer "),
+    ("linear", "Linear Issues", "Developer", "Create & triage Linear issues", "Linear API Key (lin_api_...)", "https://api.linear.app", "/graphql", "Authorization", ""),
+    ("asana", "Asana Projects", "Developer", "Track Asana tasks & sprints", "Asana PAT", "https://app.asana.com/api/1.0", "/users/me", "Authorization", "Bearer "),
+    ("trello", "Trello Boards", "Developer", "Manage Trello boards & cards", "Trello API Token", "https://api.trello.com/1", "/members/me/boards", "Authorization", "Bearer "),
+    ("clickup", "ClickUp Spaces", "Developer", "Automate ClickUp lists & tasks", "ClickUp Token (pk_...)", "https://api.clickup.com/api/v2", "/team", "Authorization", ""),
+    ("gitlab", "GitLab DevOps", "Developer", "Pipelines, merge requests & repos", "GitLab PAT", "https://gitlab.com/api/v4", "/projects", "PRIVATE-TOKEN", ""),
+    ("bitbucket", "Bitbucket Cloud", "Developer", "Query repos & pull requests", "Bitbucket Token", "https://api.bitbucket.org/2.0", "/user", "Authorization", "Bearer "),
+    ("vercel", "Vercel Deployments", "Developer", "Inspect builds & live domains", "Vercel Token", "https://api.vercel.com", "/v9/projects", "Authorization", "Bearer "),
+    ("cloudflare", "Cloudflare Workers", "Developer", "DNS zones, Workers & KV", "Cloudflare API Token", "https://api.cloudflare.com/client/v4", "/zones", "Authorization", "Bearer "),
+    ("netlify", "Netlify Sites", "Developer", "Monitor deploys & builds", "Netlify PAT", "https://api.netlify.com/api/v1", "/sites", "Authorization", "Bearer "),
+    ("sentry", "Sentry Errors", "Developer", "Fetch unresolved stacktraces", "Sentry Auth Token", "https://sentry.io/api/0", "/projects/", "Authorization", "Bearer "),
+    ("render", "Render Cloud", "Developer", "Manage Render web services", "Render API Key (rnd_...)", "https://api.render.com/v1", "/services", "Authorization", "Bearer "),
+    ("railway", "Railway Deploy", "Developer", "Inspect Railway deployments", "Railway API Token", "https://backboard.railway.app/graphql/v2", "", "Authorization", "Bearer "),
+    ("dockerhub", "Docker Hub", "Developer", "Inspect container repositories", "Docker Hub PAT", "https://hub.docker.com/v2", "/user/", "Authorization", "Bearer "),
+    # E-Commerce & Billing
+    ("stripe", "Stripe Billing", "Business", "Customers, invoices & balance", "Stripe Secret Key (sk_...)", "https://api.stripe.com/v1", "/balance", "Authorization", "Bearer "),
+    ("razorpay", "Razorpay Payments", "Business", "Payment links, orders & settlements", "Base64 key_id:key_secret", "https://api.razorpay.com/v1", "/orders", "Authorization", "Basic "),
+    ("lemonsqueezy", "Lemon Squeezy", "Business", "SaaS checkout & license keys", "Lemon Squeezy API Key", "https://api.lemonsqueezy.com/v1", "/users/me", "Authorization", "Bearer "),
+    ("woocommerce", "WooCommerce", "Business", "WordPress catalog & stock", "WooCommerce Key", "https://example.com/wp-json/wc/v3", "/products", "Authorization", "Basic "),
+    ("paypal", "PayPal Commerce", "Business", "Transactions & merchant balances", "PayPal OAuth Token", "https://api-m.paypal.com/v1", "/reporting/balances", "Authorization", "Bearer "),
+    ("gumroad", "Gumroad Store", "Business", "Digital sales & license checks", "Gumroad Access Token", "https://api.gumroad.com/v2", "/products", "Authorization", "Bearer "),
+    ("square", "Square POS", "Business", "Catalog items & locations", "Square Access Token", "https://connect.squareup.com/v2", "/locations", "Authorization", "Bearer "),
+    ("etsy", "Etsy Marketplace", "Business", "Shop listings & receipts", "Etsy OpenAPI Key", "https://openapi.etsy.com/v3", "/application/openapi-ping", "x-api-key", ""),
+    # CRM, Support & Design/Social/Data
+    ("hubspot", "HubSpot CRM", "Business", "Contacts, deals & tickets", "HubSpot Private App Token", "https://api.hubapi.com", "/crm/v3/objects/contacts", "Authorization", "Bearer "),
+    ("salesforce", "Salesforce CRM", "Business", "Accounts, leads & SOQL queries", "Salesforce OAuth Token", "https://login.salesforce.com/services/data/v60.0", "/sobjects", "Authorization", "Bearer "),
+    ("pipedrive", "Pipedrive Deals", "Business", "Sales pipelines & activities", "Pipedrive API Token", "https://api.pipedrive.com/v1", "/deals", "x-api-token", ""),
+    ("zendesk", "Zendesk Support", "Business", "Fetch support tickets & replies", "Zendesk API Token", "https://api.zendesk.com/api/v2", "/tickets.json", "Authorization", "Bearer "),
+    ("intercom", "Intercom Inbox", "Business", "Customer chats & lead tags", "Intercom Access Token", "https://api.intercom.io", "/conversations", "Authorization", "Bearer "),
+    ("calendly", "Calendly Booking", "Productivity", "Scheduled meetings & invitees", "Calendly PAT", "https://api.calendly.com", "/users/me", "Authorization", "Bearer "),
+    ("spotify", "Spotify Playback", "Apps", "Playlists, playback & tracks", "Spotify OAuth Token", "https://api.spotify.com/v1", "/me/player", "Authorization", "Bearer "),
+    ("twitter_x", "X / Twitter API", "Apps", "Publish posts & read mentions", "X OAuth 2.0 Bearer", "https://api.x.com/2", "/users/me", "Authorization", "Bearer "),
+    ("reddit", "Reddit Data", "Research", "Monitor subreddits & threads", "Reddit OAuth Token", "https://oauth.reddit.com", "/api/v1/me", "Authorization", "Bearer "),
+    ("linkedin", "LinkedIn Profile", "Business", "Profile & company updates", "LinkedIn OAuth Token", "https://api.linkedin.com/v2", "/userinfo", "Authorization", "Bearer "),
+    ("figma", "Figma Design", "Productivity", "Design tokens & components", "Figma PAT", "https://api.figma.com/v1", "/me", "X-Figma-Token", ""),
+    ("wordpress", "WordPress REST", "Productivity", "Draft & publish blog posts", "WordPress App Token", "https://public-api.wordpress.com/wp/v2", "/posts", "Authorization", "Bearer "),
+    ("supabase", "Supabase Postgres", "Developer", "Manage Postgres projects & APIs", "Supabase Token", "https://api.supabase.com/v1", "/projects", "Authorization", "Bearer "),
+    ("zapier", "Zapier Webhooks", "Developer", "Trigger 7,000+ cloud Zaps", "Zapier Catch URL / Key", "https://hooks.zapier.com", "/hooks/catch", "X-Webhook-Key", ""),
+    ("n8n", "n8n Self-Hosted", "Developer", "Trigger & monitor n8n flows", "n8n API Key", "http://127.0.0.1:5678/api/v1", "/workflows", "X-N8N-API-KEY", ""),
+]
+
+_UNIVERSAL_REST_MAP: Dict[str, Tuple[str, str, str, str]] = {}
+for _aid, _aname, _acat, _adesc, _aph, _abase, _aep, _ahdr, _apfx in _EXTRA_PLATFORM_SPECS:
+    PLUGIN_CATALOG.append({
+        "id": _aid,
+        "name": _aname,
+        "cat": _acat,
+        "section": "recommended" if _acat in ("Google", "Business") else "everyday",
+        "desc": _adesc,
+        "requires_secret": True,
+        "builtin_active": False,
+        "placeholder": _aph,
+        "sample_cmd": f"/plugin {_aid} status",
+    })
+    _UNIVERSAL_REST_MAP[_aid] = (_abase, _aep, _ahdr, _apfx)
+
+
 
 class _VisibleTextExtractor(HTMLParser):
     """Strip scripts/styles and collect readable text from HTML."""
@@ -289,8 +363,8 @@ def _is_safe_public_url(url: str) -> Tuple[bool, str]:
     return True, parsed.geturl()
 
 
-def fetch_webpage_text(url: str, max_chars: int = 2400) -> str:
-    """Fetch a public webpage and extract concise readable text."""
+def fetch_webpage_text(url: str, max_chars: int = 12000) -> str:
+    """Fetch a public webpage or raw source file and extract readable text."""
     ok, clean_or_err = _is_safe_public_url(url)
     if not ok:
         raise ValueError(clean_or_err)
@@ -306,7 +380,7 @@ def fetch_webpage_text(url: str, max_chars: int = 2400) -> str:
         parser.feed(raw)
         txt = " ".join(parser.parts)
     else:
-        txt = " ".join(raw.split())
+        txt = "\n".join(line.rstrip() for line in raw.splitlines()).strip()
     return txt[:max_chars] + ("..." if len(txt) > max_chars else "")
 
 
@@ -452,6 +526,82 @@ def run_plugin_action(
                 return True, f"Webhook delivered (HTTP {r.status}): {msg_txt}"
         except Exception as exc:
             return False, f"Webhook delivery failed: {exc}"
+
+    if pid == "gmail":
+        tok = (secret or "").strip()
+        if tok.startswith("{"):
+            try:
+                tok = str(json.loads(tok).get("access_token") or "").strip()
+            except Exception:
+                tok = ""
+        if not tok:
+            return False, "Connect Gmail using Google OAuth PKCE Login or paste an OAuth access token in Connect Apps."
+        try:
+            url = "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=8"
+            if q and action != "test":
+                url += "&q=" + urllib.parse.quote(q)
+            req = urllib.request.Request(url, headers={"Authorization": f"Bearer {tok}"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                msgs = json.loads(r.read().decode("utf-8")).get("messages") or []
+            return True, f"Gmail connected ({len(msgs)} messages fetched): " + ", ".join(m.get("id", "") for m in msgs[:5])
+        except Exception as exc:
+            return False, f"Gmail plugin error: {exc}"
+
+    if pid == "shopify":
+        raw_s = (secret or "").strip()
+        shop, tok = "", raw_s
+        if raw_s.startswith("{"):
+            try:
+                parsed_s = json.loads(raw_s)
+                shop = str(parsed_s.get("shop") or "").replace("https://", "").replace("http://", "").strip("/")
+                tok = str(parsed_s.get("token") or parsed_s.get("access_token") or "").strip()
+            except Exception:
+                pass
+        elif "|" in raw_s:
+            shop, tok = [x.strip() for x in raw_s.split("|", 1)]
+        if not shop or not tok:
+            return False, 'Connect Shopify using JSON `{"shop":"store.myshopify.com","token":"shpat_..."}` in Connect Apps.'
+        try:
+            base = f"https://{shop}/admin/api/2024-10"
+            if q.lower().startswith("create "):
+                title = q[7:].strip() or "New Studio Item"
+                body = json.dumps({"product": {"title": title, "status": "draft"}}).encode("utf-8")
+                req = urllib.request.Request(
+                    f"{base}/products.json",
+                    data=body,
+                    headers={"X-Shopify-Access-Token": tok, "Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=12) as r:
+                    p = json.loads(r.read().decode("utf-8")).get("product") or {}
+                return True, f"Created Shopify draft product `{p.get('title', title)}` (ID {p.get('id', '?')})."
+            req = urllib.request.Request(f"{base}/products.json?limit=5", headers={"X-Shopify-Access-Token": tok})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                prods = json.loads(r.read().decode("utf-8")).get("products") or []
+            return True, "Shopify products:\n" + ("\n".join(f"- {p.get('title')} ({p.get('status')})" for p in prods) or "No products found.")
+        except Exception as exc:
+            return False, f"Shopify plugin error: {exc}"
+
+    if pid in _UNIVERSAL_REST_MAP:
+        base_u, def_ep, hdr_name, hdr_pfx = _UNIVERSAL_REST_MAP[pid]
+        tok = (secret or "").strip()
+        if not tok:
+            return False, f"Connect {pid} credentials in Settings -> Connect Apps first."
+        target_ep = q if q.startswith("/") else def_ep
+        full_url = f"{base_u.rstrip('/')}{target_ep}"
+        ok_u, clean_u_or_err = _is_safe_public_url(full_url)
+        if not ok_u and not full_url.startswith("http://127.0.0.1"):
+            return False, clean_u_or_err
+        try:
+            req = urllib.request.Request(
+                full_url,
+                headers={hdr_name: f"{hdr_pfx}{tok}", "Accept": "application/json", "User-Agent": "HINA-Studio/3.7"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as r:
+                body_txt = r.read(4000).decode("utf-8", errors="replace")
+            return True, f"{pid} OK (HTTP {r.status}): {body_txt[:800]}"
+        except Exception as exc:
+            return False, f"{pid} plugin error: {exc}"
 
     return False, f"Unknown plugin '{plugin_id}'."
 

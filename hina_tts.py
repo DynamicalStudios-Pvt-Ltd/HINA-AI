@@ -31,7 +31,7 @@ _KOKORO_INST: Optional[Any] = None
 VOICE_PRESETS: Dict[str, Dict[str, Any]] = {
     "Anime Soft (H.I.N.A)": {"blend": [("af_nicole", 0.55), ("af_bella", 0.45)], "speed": 0.95},
     "Anime Bright": {"blend": [("af_heart", 0.7), ("af_bella", 0.3)], "speed": 1.02},
-    "Velvet JARVIS": {"blend": [("af_sky", 0.65), ("af_nicole", 0.35)], "speed": 0.98},
+    "Velvet H.I.N.A": {"blend": [("af_sky", 0.65), ("af_nicole", 0.35)], "speed": 0.98},
 }
 
 

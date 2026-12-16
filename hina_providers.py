@@ -75,104 +75,99 @@ MODEL_CATALOG: List[Dict[str, Any]] = [
         "description": "Lightweight self-evolving H.I.N.A Transformer core",
     },
     {
-        "id": "hina-uncensored",
-        "name": "Uncensored · Custom Rules",
-        "group": "local",
-        "provider": "local_uncensored",
-        "badge": "Unfiltered",
-        "description": "Follows DynamicalStudios custom rules with zero third-party refusal wrappers",
-    },
-    {
-        "id": "hina-agents",
-        "name": "Agent Team",
-        "group": "local",
-        "provider": "agents",
-        "badge": "Multi-Agent",
-        "description": "Planner -> Researcher -> Coder -> Reviewer orchestration",
-    },
-    {
-        "id": "gemini-3.5-flash-lite",
-        "name": "Gemini 3.5 Flash Lite",
-        "group": "cloud",
-        "provider": "gemini",
-        "badge": "Gemini API",
-        "description": "Latest fast multimodal Gemini via Google AI API key",
-    },
-    {
-        "id": "gemini-2.5-flash",
-        "name": "Gemini 2.5 Flash",
-        "group": "cloud",
-        "provider": "gemini",
-        "badge": "Gemini API",
-        "description": "Fast multimodal Gemini via Google AI API key",
-    },
-    {
-        "id": "gemini-2.5-pro",
-        "name": "Gemini 2.5 Pro",
-        "group": "cloud",
-        "provider": "gemini",
-        "badge": "Gemini API",
-        "description": "Deep reasoning Gemini Pro via Google AI API key",
-    },
-    {
-        "id": "claude-sonnet-4-20250514",
-        "name": "Claude Sonnet 4",
-        "group": "cloud",
-        "provider": "anthropic",
-        "badge": "Anthropic Key",
-        "description": "Anthropic Claude Sonnet via ANTHROPIC_API_KEY",
-    },
-    {
-        "id": "claude-opus-4-20250514",
-        "name": "Claude Opus 4",
-        "group": "cloud",
-        "provider": "anthropic",
-        "badge": "Anthropic Key",
-        "description": "Anthropic Claude Opus via ANTHROPIC_API_KEY",
-    },
-    {
-        "id": "gpt-4o-mini",
-        "name": "ChatGPT (GPT-4o Mini)",
-        "group": "cloud",
-        "provider": "openai",
-        "badge": "OpenAI Key",
-        "description": "Fast ChatGPT model via OPENAI_API_KEY",
-    },
-    {
-        "id": "gpt-4.1",
-        "name": "ChatGPT (GPT-4.1)",
-        "group": "cloud",
-        "provider": "openai",
-        "badge": "OpenAI Key",
-        "description": "Flagship coding & reasoning ChatGPT via OPENAI_API_KEY",
-    },
-    {
-        "id": "grok-3-mini",
-        "name": "Grok 3 Mini",
-        "group": "cloud",
-        "provider": "grok",
-        "badge": "xAI Key",
-        "description": "Fast Grok model via XAI_API_KEY",
-    },
-    {
-        "id": "grok-3",
-        "name": "Grok 3",
-        "group": "cloud",
-        "provider": "grok",
-        "badge": "xAI Key",
-        "description": "Full xAI Grok 3 model via XAI_API_KEY",
-    },
-    {
-        "id": "openrouter/auto",
-        "name": "OpenRouter Auto",
+        "id": "openrouter/free",
+        "name": "OpenRouter Free Router ($0)",
         "group": "cloud",
         "provider": "openrouter",
-        "badge": "Multi-Model",
-        "description": "Routes across Llama, DeepSeek, Claude & GPT via OpenRouter key",
+        "badge": "Free Tier",
+        "description": "Automatically picks live $0/M free models via OpenRouter key",
+    },
+    {
+        "id": "google/gemma-4-31b-it:free",
+        "name": "Google Gemma 4 31B (Free)",
+        "group": "cloud",
+        "provider": "openrouter",
+        "badge": "Free Tier",
+        "description": "Google open-weight Gemma 4 31B Instruct ($0/M via OpenRouter)",
+    },
+    {
+        "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "name": "NVIDIA Nemotron 3 Ultra (Free)",
+        "group": "cloud",
+        "provider": "openrouter",
+        "badge": "Free Tier",
+        "description": "NVIDIA 550B MoE frontier reasoning model (1M context, $0/M via OpenRouter)",
+    },
+    {
+        "id": "recursive/flint-v1.1:free",
+        "name": "Recursive Flint 1.1 (Free)",
+        "group": "cloud",
+        "provider": "openrouter",
+        "badge": "Free Tier",
+        "description": "Open-weight MoE built for coding agents (262K context, $0/M via OpenRouter)",
     },
 ]
 
 _CATALOG_BY_ID: Dict[str, Dict[str, Any]] = {m["id"].lower(): m for m in MODEL_CATALOG}
+
+_DATA_DIR = os.environ.get("HINA_DATA_DIR", "").strip() or os.path.dirname(os.path.abspath(__file__))
+CUSTOM_MODELS_PATH = os.path.join(_DATA_DIR, "custom_models.json")
+
+
+def load_custom_models(path: str = CUSTOM_MODELS_PATH) -> List[Dict[str, Any]]:
+    if not os.path.isfile(path):
+        return []
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        return [m for m in raw if isinstance(m, dict) and m.get("id")] if isinstance(raw, list) else []
+    except Exception:
+        return []
+
+
+def register_custom_model(
+    model_id: str,
+    name: str = "",
+    provider: str = "openrouter",
+    badge: str = "SaaS Model",
+    description: str = "",
+    base_url: str = "",
+    min_plan: str = "free",
+    path: str = CUSTOM_MODELS_PATH,
+) -> Dict[str, Any]:
+    cid = str(model_id or "").strip()
+    if not cid:
+        raise ValueError("model_id is required")
+    prov = str(provider or "openrouter").strip().lower()
+    entry: Dict[str, Any] = {
+        "id": cid,
+        "name": (name or cid).strip(),
+        "group": "cloud",
+        "provider": prov,
+        "badge": (badge or "SaaS Model").strip(),
+        "description": (description or f"Custom SaaS model via {prov}").strip(),
+        "min_plan": (min_plan or "free").strip().lower(),
+        "custom": True,
+    }
+    if base_url and base_url.strip().startswith(("https://", "http://")):
+        entry["base_url"] = base_url.strip().rstrip("/")
+    items = [m for m in load_custom_models(path) if m.get("id", "").lower() != cid.lower()]
+    items.append(entry)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(items, f, indent=2, ensure_ascii=False)
+    return entry
+
+
+def remove_custom_model(model_id: str, path: str = CUSTOM_MODELS_PATH) -> bool:
+    cid = str(model_id or "").strip().lower()
+    items = load_custom_models(path)
+    kept = [m for m in items if m.get("id", "").lower() != cid]
+    if len(kept) == len(items):
+        return False
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(kept, f, indent=2, ensure_ascii=False)
+    return True
 
 
 def mask_secret(val: str) -> str:
@@ -188,7 +183,13 @@ def mask_secret(val: str) -> str:
 def get_catalog_entry(model_id: Optional[str]) -> Optional[Dict[str, Any]]:
     if not model_id:
         return None
-    return _CATALOG_BY_ID.get(model_id.strip().lower())
+    low = model_id.strip().lower()
+    if low in _CATALOG_BY_ID:
+        return _CATALOG_BY_ID[low]
+    for cm in load_custom_models():
+        if str(cm.get("id", "")).lower() == low:
+            return cm
+    return None
 
 
 def resolve_provider_key(
@@ -218,7 +219,7 @@ def list_models_for_client(
 ) -> List[Dict[str, Any]]:
     """Build client-safe model catalog with readiness & key source flags."""
     out: List[Dict[str, Any]] = []
-    for item in MODEL_CATALOG:
+    for item in MODEL_CATALOG + load_custom_models():
         row = dict(item)
         prov = item["provider"]
         if item["group"] == "local":
@@ -357,21 +358,48 @@ def call_provider_messages(
         "grok": "https://api.x.ai/v1/chat/completions",
         "openrouter": "https://openrouter.ai/api/v1/chat/completions",
     }
-    url = endpoint_map.get(prov)
+    url = entry.get("base_url") or endpoint_map.get(prov)
+    if entry.get("base_url") and not str(url).endswith("/chat/completions"):
+        url = str(url).rstrip("/") + "/chat/completions"
     if not url:
         raise ValueError(f"Unsupported cloud provider: {prov}")
     msgs: List[Dict[str, str]] = []
     if system_prompt:
         msgs.append({"role": "system", "content": system_prompt})
     msgs.extend(turns or [{"role": "user", "content": "Hello"}])
-    data = _http_post_json(
-        url,
-        {"Authorization": f"Bearer {api_key}"},
-        {"model": entry["id"], "messages": msgs, "temperature": temperature, "max_tokens": max_tokens},
-        timeout=60,
-    )
-    reply = ((data.get("choices") or [{}])[0].get("message") or {}).get("content", "").strip()
-    return f"{prov}:{entry['id']}", (reply or f"No response text returned from {prov}.")
+    payload: Dict[str, Any] = {
+        "model": entry["id"],
+        "messages": msgs,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    if prov == "openrouter":
+        payload["reasoning"] = {"exclude": True}
+    used_model = entry["id"]
+    try:
+        data = _http_post_json(
+            url,
+            {"Authorization": f"Bearer {api_key}"},
+            payload,
+            timeout=60,
+        )
+    except RuntimeError as exc:
+        err_s = str(exc)
+        if prov == "openrouter" and used_model != "openrouter/free" and (":free" in used_model or used_model == "openrouter/auto") and any(c in err_s for c in ("HTTP 429", "HTTP 502", "HTTP 503")):
+            used_model = "openrouter/free"
+            payload["model"] = used_model
+            data = _http_post_json(
+                url,
+                {"Authorization": f"Bearer {api_key}"},
+                payload,
+                timeout=60,
+            )
+        else:
+            raise
+    msg_obj = (data.get("choices") or [{}])[0].get("message") or {}
+    reply = str(msg_obj.get("content") or msg_obj.get("reasoning") or msg_obj.get("reasoning_content") or "").strip()
+    reply = re.sub(r"<think>.*?</think>", "", reply, flags=re.DOTALL).strip()
+    return f"{prov}:{used_model}", (reply or f"No response text returned from {prov}.")
 
 
 def call_provider_chat(
@@ -380,7 +408,7 @@ def call_provider_chat(
     history: Optional[List[Dict[str, str]]] = None,
     system_prompt: str = "",
     api_key: str = "",
-    max_tokens: int = 1024,
+    max_tokens: int = 4096,
 ) -> Tuple[str, str]:
     """Call Gemini, Anthropic Claude, OpenAI, xAI Grok, or OpenRouter cleanly."""
     msgs: List[Dict[str, str]] = []

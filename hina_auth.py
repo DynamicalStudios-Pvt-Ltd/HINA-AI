@@ -10,6 +10,7 @@ skills, automations, library items, and 9-section Settings persistence).
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -18,8 +19,10 @@ import re
 import secrets
 import smtplib
 import ssl
+import struct
 import threading
 import time
+import urllib.parse
 import uuid
 from datetime import datetime
 from email.message import EmailMessage
@@ -100,6 +103,29 @@ def _hash_password(password: str, salt_hex: Optional[str] = None) -> Tuple[str, 
 def _verify_password(password: str, salt_hex: str, expected_hex: str) -> bool:
     _, actual = _hash_password(password, salt_hex=salt_hex)
     return hmac.compare_digest(actual, expected_hex)
+
+
+def _totp_code(secret_b32: str, counter: Optional[int] = None) -> str:
+    """Compute a 6-digit RFC 6238 TOTP code using pure Python stdlib."""
+    pad = "=" * ((8 - len(secret_b32) % 8) % 8)
+    key = base64.b32decode(secret_b32.upper() + pad, casefold=True)
+    step = int(time.time() // 30) if counter is None else int(counter)
+    msg = struct.pack(">Q", step)
+    digest = hmac.new(key, msg, hashlib.sha1).digest()
+    off = digest[-1] & 0x0F
+    code_int = (struct.unpack(">I", digest[off:off + 4])[0] & 0x7FFFFFFF) % 1_000_000
+    return f"{code_int:06d}"
+
+
+def verify_totp_code(secret_b32: str, code: str, window: int = 1) -> bool:
+    clean = re.sub(r"\s+", "", str(code or ""))
+    if not re.fullmatch(r"\d{6}", clean) or not secret_b32:
+        return False
+    now_step = int(time.time() // 30)
+    for delta in range(-window, window + 1):
+        if hmac.compare_digest(clean, _totp_code(secret_b32, counter=now_step + delta)):
+            return True
+    return False
 
 
 class HinaAccountManager:
@@ -183,6 +209,9 @@ class HinaAccountManager:
             "id": u["id"],
             "name": u["name"],
             "email": u["email"],
+            "email_verified": bool(u.get("email_verified", u.get("provider", "email") != "email")),
+            "totp_enabled": bool(u.get("totp_enabled", False)),
+            "role": u.get("role", "member"),
             "provider": u.get("provider", "email"),
             "plan": u.get("plan", "free"),
             "tenant_id": u["tenant_id"],
@@ -230,6 +259,8 @@ class HinaAccountManager:
                 "id": uid,
                 "name": disp_name,
                 "email": clean_email,
+                "email_verified": (provider != "email"),
+                "role": ("owner" if not self.users else "member"),
                 "provider": provider,
                 "plan": (api_key_info or {}).get("plan", "free"),
                 "tenant_id": tid,
@@ -259,12 +290,14 @@ class HinaAccountManager:
                 out["api_key"] = api_key_info["api_key"]
             return True, out
 
-    def login(self, email: str, password: str) -> Tuple[bool, Dict[str, Any]]:
+    def login(self, email: str, password: str, totp_code: str = "") -> Tuple[bool, Dict[str, Any]]:
         clean_email = (email or "").strip().lower()
         with self._lock:
             u = self._find_by_email_unlocked(clean_email)
             if not u or not _verify_password(password or "", u.get("salt", ""), u.get("pw_hash", "")):
                 return False, {"error": "Invalid email or password."}
+            if u.get("totp_enabled") and not verify_totp_code(str(u.get("totp_secret", "")), totp_code):
+                return False, {"error": "2FA authenticator code required.", "totp_required": True}
             tok = self._new_session_unlocked(u["id"])
             self._save_unlocked()
             out = self._public_user(u)
@@ -430,6 +463,12 @@ class HinaAccountManager:
         if not ok:
             return False, {"error": msg_or_email}
         uinfo = self.upsert_oauth_user(msg_or_email, msg_or_email.split("@", 1)[0], provider="email_otp", key_factory=key_factory)
+        with self._lock:
+            u_rec = self.users.get(uinfo["id"])
+            if u_rec is not None and not u_rec.get("email_verified"):
+                u_rec["email_verified"] = True
+                self._save_unlocked()
+                uinfo["email_verified"] = True
         return True, uinfo
 
     def request_password_reset(self, email: str, send_fn: Optional[Any] = None) -> Tuple[bool, str]:
@@ -745,6 +784,88 @@ class HinaAccountManager:
             u["pw_hash"] = h
             self._save_unlocked()
             return True, "Password updated."
+
+    def setup_totp(self, user_id: str) -> Tuple[bool, Dict[str, Any]]:
+        with self._lock:
+            u = self.users.get(user_id)
+            if not u:
+                return False, {"error": "Account not found."}
+            secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+            u["totp_pending_secret"] = secret
+            self._save_unlocked()
+            label = urllib.parse.quote(f"H.I.N.A:{u['email']}")
+            uri = f"otpauth://totp/{label}?secret={secret}&issuer=DynamicalStudios-HINA"
+            return True, {"secret": secret, "otpauth_uri": uri}
+
+    def enable_totp(self, user_id: str, code: str) -> Tuple[bool, str]:
+        with self._lock:
+            u = self.users.get(user_id)
+            if not u:
+                return False, "Account not found."
+            secret = str(u.get("totp_pending_secret") or u.get("totp_secret") or "").strip()
+            if not secret:
+                return False, "Initialize 2FA setup first."
+            if not verify_totp_code(secret, code):
+                return False, "Invalid 6-digit authenticator code."
+            u["totp_secret"] = secret
+            u["totp_enabled"] = True
+            u.pop("totp_pending_secret", None)
+            self._save_unlocked()
+            return True, "Two-factor authentication enabled."
+
+    def disable_totp(self, user_id: str, code: str) -> Tuple[bool, str]:
+        with self._lock:
+            u = self.users.get(user_id)
+            if not u or not u.get("totp_enabled"):
+                return False, "2FA is not enabled."
+            if not verify_totp_code(str(u.get("totp_secret", "")), code):
+                return False, "Invalid 6-digit authenticator code."
+            u["totp_enabled"] = False
+            u.pop("totp_secret", None)
+            self._save_unlocked()
+            return True, "Two-factor authentication disabled."
+
+    VALID_ROLES = ("viewer", "member", "admin", "owner")
+
+    def set_user_role(self, user_id: str, role: str) -> Tuple[bool, Any]:
+        clean = (role or "").strip().lower()
+        if clean not in self.VALID_ROLES:
+            return False, f"Invalid role '{role}'. Choose from: {', '.join(self.VALID_ROLES)}"
+        with self._lock:
+            u = self.users.get(user_id)
+            if not u:
+                return False, "User not found."
+            u["role"] = clean
+            self._save_unlocked()
+            return True, self._public_user(u)
+
+    def has_role(self, user_id: str, min_role: str = "member") -> bool:
+        rank = {r: idx for idx, r in enumerate(self.VALID_ROLES)}
+        with self._lock:
+            u = self.users.get(user_id)
+            if not u:
+                return False
+            cur = str(u.get("role", "member")).lower()
+            return rank.get(cur, 1) >= rank.get(min_role.lower(), 1)
+
+    def record_audit(self, action: str, actor: str = "", target_id: str = "", detail: Optional[Dict[str, Any]] = None) -> None:
+        with self._lock:
+            log = self.audit_events if hasattr(self, "audit_events") else []
+            if not hasattr(self, "audit_events"):
+                self.audit_events = log
+            log.insert(0, {
+                "ts": datetime.now().isoformat(timespec="seconds"),
+                "action": action,
+                "actor": actor,
+                "target_id": target_id,
+                "detail": detail or {},
+            })
+            if len(log) > 200:
+                del log[200:]
+
+    def list_audit_events(self, limit: int = 50) -> List[Dict[str, Any]]:
+        with self._lock:
+            return list(getattr(self, "audit_events", [])[:limit])
 
     def manage_collection(
         self,

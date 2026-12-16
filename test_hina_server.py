@@ -555,37 +555,29 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 self.assertIn("Sam", thought_res["thought"])
                 self.assertIn(thought_res["emotion"], ("happy", "teasing", "pout", "surprised", "focused", "relaxed"))
 
-                # Multi-provider model catalog, masked BYOK key persistence, cloud routing & uncensored mode
+                # Multi-provider model catalog, masked BYOK key persistence & cloud routing
                 st_mods, mods_res = _http_json(base + "/api/models", headers=sess_hdr)
                 self.assertEqual(st_mods, 200)
                 mod_ids = {m["id"] for m in mods_res["models"]}
-                self.assertTrue({"hina-pro", "hina-v3", "hina-uncensored", "gemini-2.5-flash", "claude-sonnet-4-20250514", "gpt-4o-mini", "grok-3"}.issubset(mod_ids))
+                self.assertTrue({"hina-pro", "hina-v3", "openrouter/free", "nvidia/nemotron-3-ultra-550b-a55b:free"}.issubset(mod_ids))
 
-                st_setk, setk_res = _http_json(base + "/api/settings", method="POST", headers=sess_hdr, body={"provider_keys": {"gemini": "AIzaTESTKEY9876"}})
+                st_setk, setk_res = _http_json(base + "/api/settings", method="POST", headers=sess_hdr, body={"provider_keys": {"openrouter": "sk-or-TESTKEY9876"}})
                 self.assertEqual(st_setk, 200)
-                self.assertEqual(setk_res["settings"]["provider_keys"]["gemini"], "AIza...9876")
-                self.assertTrue(setk_res["settings"]["provider_keys_set"]["gemini"])
-                gem_entry = next(m for m in setk_res["models"] if m["id"] == "gemini-2.5-flash")
-                self.assertTrue(gem_entry["configured"])
-
-                st_nocl, nocl_res = _http_json(base + "/api/chat", method="POST", headers=sess_hdr, body={"prompt": "hi claude", "model": "claude-sonnet-4-20250514"})
-                self.assertEqual(st_nocl, 200)
-                self.assertEqual(nocl_res.get("key_required"), "anthropic")
+                self.assertEqual(setk_res["settings"]["provider_keys"]["openrouter"], "sk-o...9876")
+                self.assertTrue(setk_res["settings"]["provider_keys_set"]["openrouter"])
+                or_entry = next(m for m in setk_res["models"] if m["id"] == "openrouter/free")
+                self.assertTrue(or_entry["configured"])
 
                 from unittest.mock import patch
-                with patch("hina_jarvis.call_provider_chat", return_value=("gemini:gemini-2.5-flash", "Mocked Gemini reply")):
-                    st_gem, gem_res = _http_json(base + "/api/chat", method="POST", headers=sess_hdr, body={"prompt": "hi gemini", "model": "gemini-2.5-flash"})
-                self.assertEqual(st_gem, 200)
-                self.assertEqual(gem_res["backend"], "gemini:gemini-2.5-flash")
-                self.assertIn("Mocked Gemini reply", gem_res["reply"])
-
-                st_unc, unc_res = _http_json(base + "/api/chat", method="POST", headers=sess_hdr, body={"prompt": "hi uncensored", "model": "hina-uncensored"})
-                self.assertEqual(st_unc, 200)
-                self.assertIn("hina_uncensored", unc_res["backend"])
+                with patch("hina_jarvis.call_provider_chat", return_value=("openrouter:openrouter/free", "Mocked OpenRouter reply")):
+                    st_or, or_res = _http_json(base + "/api/chat", method="POST", headers=sess_hdr, body={"prompt": "hi openrouter", "model": "openrouter/free"})
+                self.assertEqual(st_or, 200)
+                self.assertEqual(or_res["backend"], "openrouter:openrouter/free")
+                self.assertIn("Mocked OpenRouter reply", or_res["reply"])
 
                 st_me, me = _http_json(base + "/api/auth/me", headers=sess_hdr)
                 self.assertEqual(st_me, 200)
-                self.assertEqual(me["user"]["settings"]["provider_keys"]["gemini"], "AIza...9876")
+                self.assertEqual(me["user"]["settings"]["provider_keys"]["openrouter"], "sk-o...9876")
                 self.assertGreaterEqual(me["usage"]["requests"], 1)
 
                 # Neural anime TTS endpoint + export & clear-all Data Controls
@@ -833,9 +825,9 @@ class TestHinaServerAndKeys(unittest.TestCase):
                 self.assertTrue(del_sk["deleted"])
 
                 # Chat /model switch + FTS5 auto-indexing recall + batch endpoint
-                st_mod, mod_res = _http_json(base + "/api/chat", method="POST", headers=p_hdr, body={"prompt": "/model gemini-2.5-flash"})
+                st_mod, mod_res = _http_json(base + "/api/chat", method="POST", headers=p_hdr, body={"prompt": "/model openrouter/free"})
                 self.assertEqual(st_mod, 200)
-                self.assertEqual(mod_res.get("switched_model"), "gemini-2.5-flash")
+                self.assertEqual(mod_res.get("switched_model"), "openrouter/free")
                 _http_json(base + "/api/chat", method="POST", headers=p_hdr, body={"prompt": "Remember Artemis launch telemetry check", "personal_memory": True})
                 st_rec, rec_res = _http_json(base + "/api/hermes/recall?q=Artemis", headers=p_hdr)
                 self.assertEqual(st_rec, 200)

@@ -14,12 +14,16 @@ Supports:
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
+import shlex
+import subprocess
 import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -134,12 +138,57 @@ def call_external_agent(
         return False, f"External agent '{agent_cfg.get('name', 'agent')}' failed: {exc}"
 
 
+_CATALOG_BLUEPRINT_DEFAULT: List[Dict[str, Any]] = [
+    {"id": "planner", "step_id": "step_plan", "name": "Planner", "enabled": False, "model": "", "title": "Break goal into specialist tasks"},
+    {"id": "researcher", "step_id": "step_research", "name": "Researcher", "enabled": True, "model": "", "title": "Gather live web, GitHub & knowledge sources"},
+    {"id": "coder", "step_id": "step_build", "name": "Coder", "enabled": True, "model": "", "title": "Synthesize solution & technical output"},
+    {"id": "docs", "step_id": "step_docs", "name": "DocBuilder", "enabled": True, "model": "", "title": "Generate downloadable document deliverable"},
+    {"id": "reviewer", "step_id": "step_review", "name": "Reviewer", "enabled": False, "model": "", "title": "Verify quality, sources & format output"},
+]
+
+
 class HinaAgentOrchestrator:
     """Thread-safe multi-agent team runner supporting built-in, custom, and external agents."""
 
-    def __init__(self) -> None:
+    def __init__(self, blueprint_path: Optional[str] = None) -> None:
         self._lock = threading.RLock()
         self.runs: Dict[str, Dict[str, Any]] = {}
+        data_dir = os.environ.get("HINA_DATA_DIR", "").strip() or os.path.dirname(os.path.abspath(__file__))
+        self._blueprint_path = blueprint_path or os.path.join(data_dir, "agent_blueprint.json")
+
+    def get_blueprint(self) -> List[Dict[str, Any]]:
+        if os.path.isfile(self._blueprint_path):
+            try:
+                with open(self._blueprint_path, "r", encoding="utf-8") as bf:
+                    raw = json.load(bf)
+                if isinstance(raw, list) and raw:
+                    return [dict(n) for n in raw if isinstance(n, dict) and n.get("id")]
+            except Exception:
+                pass
+        return [dict(n) for n in _CATALOG_BLUEPRINT_DEFAULT]
+
+    def save_blueprint(self, nodes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        by_id = {n["id"]: n for n in _CATALOG_BLUEPRINT_DEFAULT}
+        cleaned: List[Dict[str, Any]] = []
+        seen = set()
+        for item in nodes or []:
+            if not isinstance(item, dict):
+                continue
+            nid = str(item.get("id", "")).strip().lower()
+            if nid not in by_id or nid in seen:
+                continue
+            seen.add(nid)
+            base = dict(by_id[nid])
+            base["enabled"] = bool(item.get("enabled", True))
+            base["model"] = str(item.get("model", "") or "").strip()
+            cleaned.append(base)
+        for nid, base in by_id.items():
+            if nid not in seen:
+                cleaned.append({**base, "enabled": False})
+        os.makedirs(os.path.dirname(self._blueprint_path), exist_ok=True)
+        with open(self._blueprint_path, "w", encoding="utf-8") as bf:
+            json.dump(cleaned, bf, indent=2)
+        return cleaned
 
     def get_run(self, run_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
         with self._lock:
@@ -169,8 +218,8 @@ class HinaAgentOrchestrator:
                 rec["steps"][step_idx]["summary"] = summary[:320]
             rec["updated_at"] = datetime.now().isoformat(timespec="seconds")
 
-    @staticmethod
     def _build_plan(
+        self,
         goal: str,
         target_agent_id: Optional[str],
         custom_agents: List[Dict[str, Any]],
@@ -184,49 +233,35 @@ class HinaAgentOrchestrator:
                 None,
             )
 
-        steps: List[Dict[str, Any]] = [
-            {"id": "step_plan", "agent": "Planner", "title": "Break goal into specialist tasks", "status": "pending", "summary": ""}
-        ]
+        steps: List[Dict[str, Any]] = []
+        bp = self.get_blueprint()
+        needs_research = any(k in low for k in ("search", "research", "latest", "news", "github", "wiki", "weather", "http://", "https://", "compare", "find"))
+        needs_docs = any(k in low for k in ("pdf", "docx", "word doc", "pptx", "slide", "xlsx", "excel", "report", "document"))
+
         if chosen_custom:
+            steps.append({"id": "step_plan", "agent": "Planner", "title": "Break goal into specialist tasks", "status": "pending", "summary": "", "model": ""})
+            steps.append({"id": "step_custom", "agent": chosen_custom["name"], "title": f"Execute custom agent ({chosen_custom.get('role') or chosen_custom.get('type', 'agent')})", "status": "pending", "summary": "", "model": ""})
+            steps.append({"id": "step_review", "agent": "Reviewer", "title": "Verify quality, sources & format output", "status": "pending", "summary": "", "model": ""})
+            return steps, chosen_custom
+
+        for node in bp:
+            if not node.get("enabled", True):
+                continue
+            nid = node["id"]
+            if nid == "researcher" and not (needs_research or target_agent_id in ("researcher", "team", None)):
+                continue
+            if nid == "docs" and not needs_docs:
+                continue
             steps.append({
-                "id": "step_custom",
-                "agent": chosen_custom["name"],
-                "title": f"Execute custom agent ({chosen_custom.get('role') or chosen_custom.get('type', 'agent')})",
+                "id": node["step_id"],
+                "agent": node["name"],
+                "title": node["title"],
                 "status": "pending",
                 "summary": "",
+                "model": str(node.get("model", "") or "").strip(),
             })
-        else:
-            needs_research = any(k in low for k in ("search", "research", "latest", "news", "github", "wiki", "weather", "http://", "https://", "compare", "find"))
-            if needs_research or target_agent_id in ("researcher", "team", None):
-                steps.append({
-                    "id": "step_research",
-                    "agent": "Researcher",
-                    "title": "Gather live web, GitHub & knowledge sources",
-                    "status": "pending",
-                    "summary": "",
-                })
-            steps.append({
-                "id": "step_build",
-                "agent": "Coder",
-                "title": "Synthesize solution & technical output",
-                "status": "pending",
-                "summary": "",
-            })
-            if any(k in low for k in ("pdf", "docx", "word doc", "pptx", "slide", "xlsx", "excel", "report", "document")):
-                steps.append({
-                    "id": "step_docs",
-                    "agent": "DocBuilder",
-                    "title": "Generate downloadable document deliverable",
-                    "status": "pending",
-                    "summary": "",
-                })
-        steps.append({
-            "id": "step_review",
-            "agent": "Reviewer",
-            "title": "Verify quality, sources & format output",
-            "status": "pending",
-            "summary": "",
-        })
+        if not steps:
+            steps.append({"id": "step_build", "agent": "Coder", "title": "Synthesize solution & technical output", "status": "pending", "summary": "", "model": ""})
         return steps, chosen_custom
 
     def start_mission(
@@ -241,6 +276,10 @@ class HinaAgentOrchestrator:
         web_lookup_fn: Optional[Callable[[str], Optional[str]]] = None,
         requested_model: Optional[str] = None,
         async_run: bool = False,
+        hermes_mem: Any = None,
+        skill_store: Any = None,
+        mcp_registry: Any = None,
+        browser_ctrl: Any = None,
     ) -> Dict[str, Any]:
         clean_goal = (goal or "").strip()
         c_agents = custom_agents or []
@@ -280,17 +319,15 @@ class HinaAgentOrchestrator:
             primary_output = ""
 
             try:
-                # Step 0: Planner
-                self._update_step(run_id, 0, "running")
                 agent_names = " -> ".join(s["agent"] for s in steps)
-                self._update_step(run_id, 0, "done", f"Pipeline: {agent_names}")
-
-                for idx in range(1, len(steps) - 1):
-                    st = steps[idx]
+                for idx, st in enumerate(steps):
                     self._update_step(run_id, idx, "running")
                     sid = st["id"]
 
-                    if sid == "step_custom" and chosen_custom is not None:
+                    if sid == "step_plan":
+                        self._update_step(run_id, idx, "done", f"Pipeline: {agent_names}")
+
+                    elif sid == "step_custom" and chosen_custom is not None:
                         ctype = str(chosen_custom.get("type", "internal")).lower()
                         if ctype in ("external_openai", "webhook"):
                             ok_ext, ext_out = call_external_agent(
@@ -338,7 +375,7 @@ class HinaAgentOrchestrator:
                         if m_url:
                             ok_u, u_out = run_plugin_action("fetch_url", query=m_url.group(0))
                             if ok_u:
-                                research_notes.append(u_out[:1200])
+                                research_notes.append(u_out[:12000])
                         if m_gh:
                             ok_g, g_out = run_plugin_action("github", query=m_gh.group(1), secret=p_sec.get("github", ""))
                             if ok_g:
@@ -364,16 +401,59 @@ class HinaAgentOrchestrator:
                             synth_prompt = (
                                 "Verified Research Notes:\n"
                                 + "\n---\n".join(research_notes)
-                                + f"\n\nSynthesize a complete, clear response for: {clean_goal}"
+                                + "\n\nReply directly to the user in clear, concise Markdown (headings + bullets). "
+                                + "Do NOT print internal thinking steps, scratchpad reasoning, or <tool_call> tags. "
+                                + f"Task: {clean_goal}"
                             )
+                        if hermes_mem is not None:
+                            try:
+                                h_ctx = hermes_mem.build_system_context()
+                                if h_ctx:
+                                    synth_prompt = f"{h_ctx}\n\n{synth_prompt}"
+                            except Exception:
+                                pass
                         r_res = runner.handle(
                             synth_prompt,
                             speak=False,
                             allow_shell=False,
-                            requested_model=requested_model,
+                            requested_model=(st.get("model") or requested_model),
                             plugin_secrets=p_sec,
+                            mcp_registry=mcp_registry,
+                            browser_ctrl=browser_ctrl,
+                            hermes_mem=hermes_mem,
+                            skill_store=skill_store,
+                            enable_hermes_memory=bool(hermes_mem),
                         )
                         primary_output = r_res.get("reply", "")
+                        # Iterative Plan -> Act -> Observe -> Refine tool loop (up to 2 tool rounds)
+                        for _round in range(2):
+                            tc_m = re.search(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", primary_output, flags=re.DOTALL)
+                            if not tc_m:
+                                break
+                            try:
+                                tc = json.loads(tc_m.group(1))
+                                tname = str(tc.get("tool", "")).strip().lower()
+                                targs = tc.get("args") if isinstance(tc.get("args"), dict) else {}
+                                obs = ""
+                                if tname in ("fetch_url", "github", "wiki", "weather"):
+                                    _, obs = run_plugin_action(tname, query=str(targs.get("query") or targs.get("url") or ""), secret=p_sec.get(tname, ""))
+                                elif tname == "browser_goto" and browser_ctrl is not None:
+                                    obs, _ = browser_ctrl.run_action("goto", url=str(targs.get("url", "")))
+                                elif tname == "mcp_call" and mcp_registry is not None:
+                                    obs = str(mcp_registry.call_tool(str(targs.get("server", "")), str(targs.get("tool", "")), targs.get("arguments") or {}))
+                                else:
+                                    break
+                                refine_p = f"Observation from {tname}:\n{str(obs)[:2500]}\n\nRefine your answer cleanly for: {clean_goal}"
+                                r_res = runner.handle(
+                                    refine_p,
+                                    speak=False,
+                                    allow_shell=False,
+                                    requested_model=(st.get("model") or requested_model),
+                                    plugin_secrets=p_sec,
+                                )
+                                primary_output = r_res.get("reply", "") or primary_output
+                            except Exception:
+                                break
                         images_out.extend(r_res.get("images", []))
                         docs_out.extend(r_res.get("docs", []))
                         self._update_step(run_id, idx, "done", primary_output[:180] or "Generated response.")
@@ -394,9 +474,7 @@ class HinaAgentOrchestrator:
                         except Exception as exc:
                             self._update_step(run_id, idx, "error", f"Doc build failed: {exc}")
 
-                # Final Step: Reviewer
-                rev_idx = len(steps) - 1
-                self._update_step(run_id, rev_idx, "running")
+                # Final synthesis & optional Reviewer step
                 sections: List[str] = []
                 if primary_output:
                     sections.append(primary_output)
@@ -405,7 +483,27 @@ class HinaAgentOrchestrator:
                 if docs_out:
                     sections.append("**Deliverables Ready:** " + ", ".join(d["filename"] for d in docs_out))
                 final_reply = "\n\n".join(sections).strip() or "Agent mission completed."
-                self._update_step(run_id, rev_idx, "done", f"Verified {len(steps)} steps cleanly.")
+                if steps and steps[-1]["id"] == "step_review":
+                    self._update_step(run_id, len(steps) - 1, "running")
+                    self._update_step(run_id, len(steps) - 1, "done", f"Verified {len(steps)} steps cleanly.")
+
+                # Auto-skill distillation & Hermes memory sync
+                if skill_store is not None and len(primary_output) > 40:
+                    try:
+                        slug = re.sub(r"[^a-z0-9]+", "-", clean_goal.lower()).strip("-")[:36] or run_id
+                        skill_store.save_skill(
+                            f"auto-{slug}",
+                            f"# Auto-Learned Workflow: {clean_goal[:80]}\n\n{primary_output[:600]}",
+                            description=clean_goal[:120],
+                            tags=["auto-learned"],
+                        )
+                    except Exception:
+                        pass
+                if hermes_mem is not None and primary_output:
+                    try:
+                        hermes_mem.append_memory(f"Completed '{clean_goal[:60]}': {primary_output[:140]}")
+                    except Exception:
+                        pass
 
                 with self._lock:
                     rec = self.runs[run_id]
@@ -430,3 +528,137 @@ class HinaAgentOrchestrator:
             t.start()
             return self.get_run(run_id) or record
         return _execute()
+
+    def run_parallel_swarm(
+        self,
+        goals: List[str],
+        runner: Any,
+        user_id: Optional[str] = None,
+        requested_model: Optional[str] = None,
+        hermes_mem: Any = None,
+        skill_store: Any = None,
+        mcp_registry: Any = None,
+        browser_ctrl: Any = None,
+        max_workers: int = 4,
+    ) -> Dict[str, Any]:
+        """Fan out independent goals across parallel worker runs and merge findings."""
+        clean_goals = [str(g).strip() for g in (goals or []) if str(g).strip()][:8]
+        if not clean_goals:
+            return {"status": "failed", "error": "Provide at least one goal for parallel swarm.", "results": []}
+        t0 = time.perf_counter()
+        results: List[Dict[str, Any]] = []
+        with ThreadPoolExecutor(max_workers=min(max_workers, len(clean_goals))) as pool:
+            futs = {
+                pool.submit(
+                    self.start_mission,
+                    g,
+                    runner,
+                    user_id=user_id,
+                    requested_model=requested_model,
+                    hermes_mem=hermes_mem,
+                    skill_store=skill_store,
+                    mcp_registry=mcp_registry,
+                    browser_ctrl=browser_ctrl,
+                ): g
+                for g in clean_goals
+            }
+            for fut in as_completed(futs):
+                g = futs[fut]
+                try:
+                    res = fut.result()
+                    results.append({"goal": g, "status": res.get("status"), "reply": res.get("final_reply", "")})
+                except Exception as exc:
+                    results.append({"goal": g, "status": "failed", "reply": str(exc)})
+        merged = "\n\n---\n\n".join(f"### {r['goal']}\n{r['reply']}" for r in results)
+        return {
+            "status": "completed",
+            "workers": len(clean_goals),
+            "elapsed_sec": round(time.perf_counter() - t0, 2),
+            "results": results,
+            "merged_reply": merged,
+        }
+
+    def run_self_healing_loop(
+        self,
+        goal: str,
+        runner: Any,
+        test_cmd: Optional[str] = None,
+        verify_fn: Optional[Callable[[], Tuple[bool, str]]] = None,
+        max_retries: int = 3,
+        cwd: Optional[str] = None,
+        user_id: Optional[str] = None,
+        requested_model: Optional[str] = None,
+        hermes_mem: Any = None,
+        skill_store: Any = None,
+        mcp_registry: Any = None,
+        browser_ctrl: Any = None,
+    ) -> Dict[str, Any]:
+        """Execute a coding goal and iteratively verify & repair until tests pass."""
+        t0 = time.perf_counter()
+        attempts = max(1, min(int(max_retries or 3), 5))
+        history: List[Dict[str, Any]] = []
+        current_goal = str(goal or "").strip()
+        if not current_goal:
+            return {"status": "failed", "error": "Missing goal.", "attempts": 0, "history": []}
+
+        def _run_verify() -> Tuple[bool, str]:
+            if verify_fn is not None:
+                return verify_fn()
+            if not test_cmd:
+                return True, "No test_cmd configured; mission completed."
+            try:
+                args = shlex.split(test_cmd, posix=(os.name != "nt"))
+                proc = subprocess.run(
+                    args,
+                    cwd=cwd or os.getcwd(),
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    shell=False,
+                )
+                out = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+                return proc.returncode == 0, out[-2000:]
+            except Exception as exc:
+                return False, str(exc)
+
+        final_reply = ""
+        passed = False
+        for idx in range(1, attempts + 1):
+            res = self.start_mission(
+                goal=current_goal,
+                runner=runner,
+                user_id=user_id,
+                requested_model=requested_model,
+                hermes_mem=hermes_mem,
+                skill_store=skill_store,
+                mcp_registry=mcp_registry,
+                browser_ctrl=browser_ctrl,
+            )
+            final_reply = str(res.get("final_reply") or "")
+            ok_v, v_out = _run_verify()
+            history.append({"attempt": idx, "verified": ok_v, "output": v_out, "reply_preview": final_reply[:300]})
+            if ok_v:
+                passed = True
+                break
+            current_goal = (
+                f"Previous attempt failed verification.\nVerification output:\n{v_out[:1200]}\n\n"
+                f"Fix the root cause for original goal: {goal}"
+            )
+
+        if passed and skill_store is not None:
+            try:
+                skill_store.save_skill(
+                    name=f"verified-{re.sub(r'[^a-z0-9]+', '-', goal.lower())[:36].strip('-') or 'task'}",
+                    content="\n".join(h["reply_preview"] for h in history) or final_reply[:500],
+                    description=f"Self-healed & verified workflow for: {goal[:100]}",
+                )
+            except Exception:
+                pass
+
+        return {
+            "status": "passed" if passed else "failed",
+            "attempts": len(history),
+            "elapsed_sec": round(time.perf_counter() - t0, 2),
+            "history": history,
+            "final_reply": final_reply,
+        }

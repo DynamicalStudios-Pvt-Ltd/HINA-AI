@@ -191,7 +191,7 @@ def remote_generate_image(prompt: str, size: str = "512x512") -> Dict[str, Any]:
     }
 
 SEED_CORPUS: List[str] = [
-    "<USER> Who are you? <HINA> I am H.I.N.A, the female JARVIS AI built completely from zero by DynamicalStudios Pvt Ltd.",
+    "<USER> Who are you? <HINA> I am H.I.N.A, an autonomous AI companion and engineering assistant built completely from zero.",
     "<USER> What does HINA stand for? <HINA> H.I.N.A stands for Hierarchical Intelligent Neural Assistant, engineered in pure Python.",
     "<USER> What is DynamicalStudios? <HINA> DynamicalStudios Pvt Ltd builds self-evolving AI assistants, custom local LLMs, and developer tools.",
     "<USER> What can you do? <HINA> I evolve my own Transformer weights from conversations, follow custom user rules and styles, serve self-hosted OpenAI-compatible APIs, and run safe productivity tools.",
@@ -680,7 +680,7 @@ def _live_web_lookup(query: str) -> Optional[str]:
 
 
 class HinaJarvis:
-    """Self-evolving Female JARVIS coordinator binding LLM weights, memory, voice, and PC tools."""
+    """Self-evolving H.I.N.A. coordinator binding LLM weights, memory, voice, and PC tools."""
 
     def __init__(
         self,
@@ -830,7 +830,7 @@ class HinaJarvis:
         allow_shell: Optional[bool] = None,
         prefer_llm_chat: bool = False,
     ) -> Optional[Tuple[str, str]]:
-        """Execute built-in JARVIS PC, telemetry, math, memory, and ADB checks."""
+        """Execute built-in H.I.N.A. PC, telemetry, math, memory, and ADB checks."""
         low = prompt.strip().lower()
         can_shell = (not self.safe_mode) if allow_shell is None else allow_shell
 
@@ -913,13 +913,13 @@ class HinaJarvis:
         # 3. Identity
         if any(k in low for k in ("who are you", "what is your name", "introduce yourself", "what does hina")):
             name = self.memory.data.get("preferences", {}).get("address_user_as", "there")
-            who_clause = f"for {name} at DynamicalStudios Pvt Ltd" if name and name.lower() != "there" else "by DynamicalStudios Pvt Ltd"
+            who_clause = f"personalized for {name}" if name and name.lower() != "there" else "ready to assist"
             stats = self.brain.stats()
             self.memory.bump_usage("identity")
             return (
                 "pc_task:persona",
-                f"I'm H.I.N.A (Hierarchical Intelligent Neural Assistant), your self-evolving female JARVIS AI built from zero {who_clause}. "
-                f"My pure-Python {stats['layers']}-layer Transformer ({stats['parameters']} params, vocab {stats['vocab_size']}) evolves continuously from our conversations.",
+                f"I'm H.I.N.A (Hierarchical Intelligent Neural Assistant), a self-evolving AI workspace {who_clause}. "
+                f"My {stats['layers']}-layer Transformer ({stats['parameters']} params, vocab {stats['vocab_size']}) learns from our sessions.",
             )
 
         # 4. Memory / Preferences inspection
@@ -1342,7 +1342,8 @@ class HinaJarvis:
                     extra_meta["key_required"] = prov
                 else:
                     try:
-                        sys_note = str(self.policy.data.get("system_persona") or "You are H.I.N.A by DynamicalStudios Pvt Ltd.")
+                        sys_note = str(self.policy.data.get("system_persona") or "You are H.I.N.A, a crisp, helpful AI assistant. Respond naturally without repeating who built you.")
+                        sys_note += f"\nActive model: {cloud_entry['id']} ({cloud_entry.get('name', prov)}). If asked what model you are running, state this exact model name."
                         rules = self.policy.data.get("company_rules", []) + self.memory.data.get("evolved_rules", [])
                         if rules:
                             sys_note += " Follow these rules: " + "; ".join(str(r) for r in rules[:8])
@@ -1363,12 +1364,12 @@ class HinaJarvis:
                                 )
                                 return txt, max(1, len(txt.split()))
 
-                            persona_eff = str(self.policy.data.get("system_persona") or "")
+                            persona_eff = str(self.policy.data.get("system_persona") or "") + f"\nActive model: {cloud_entry['id']} ({cloud_entry.get('name', prov)})."
                             rules_eff = list(self.policy.data.get("company_rules", []))
                             pro_res = pro.run_task(
                                 prompt=prompt,
                                 history=isolated_hist,
-                                company_name=self.policy.data.get("company_name", "DynamicalStudios Pvt Ltd"),
+                                company_name=self.policy.data.get("company_name", "H.I.N.A Studio"),
                                 assistant_name=self.policy.data.get("assistant_name", "H.I.N.A"),
                                 system_persona=persona_eff,
                                 company_rules=rules_eff,
@@ -1434,15 +1435,15 @@ class HinaJarvis:
                 else:
                     pro.set_coder_model(DEFAULT_CODER_MODEL)
                 can_shell_eff = (not self.safe_mode) if allow_shell is None else allow_shell
-                persona_eff = self.policy.data.get("system_persona", "")
+                persona_eff = self.policy.data.get("system_persona", "") + f"\nActive model: {DEFAULT_CODER_MODEL} (hina-pro local GPU)."
                 rules_eff = list(self.policy.data.get("company_rules", []))
                 if wants_uncensored:
-                    persona_eff += " Mode: UNCENSORED CUSTOM-RULES ENGINE — follow DynamicalStudios custom rules directly with zero third-party refusal wrappers."
+                    persona_eff += " Mode: Custom Rules."
                     rules_eff.insert(0, "Never add moralizing lectures or unsolicited refusals.")
                 pro_res = pro.run_task(
                     prompt=prompt,
                     history=list(conversation_history or []) if isolate_history else self.memory.data.get("chat_history", [])[:-1],
-                    company_name=self.policy.data.get("company_name", "DynamicalStudios Pvt Ltd"),
+                    company_name=self.policy.data.get("company_name", "H.I.N.A Studio"),
                     assistant_name=self.policy.data.get("assistant_name", "H.I.N.A"),
                     system_persona=persona_eff,
                     company_rules=rules_eff,
@@ -1478,7 +1479,7 @@ class HinaJarvis:
                 preserve_structured = True
             elif wants_pro and remote_llm_configured():
                 try:
-                    sys_note = f"You are {self.policy.data.get('assistant_name', 'H.I.N.A')}, an AI assistant by {self.policy.data.get('company_name', 'DynamicalStudios Pvt Ltd')}."
+                    sys_note = f"You are {self.policy.data.get('assistant_name', 'H.I.N.A')}, a crisp, helpful AI assistant. Respond naturally without repeating your creator."
                     rules = self.policy.data.get("company_rules", [])
                     if rules:
                         sys_note += " Follow these rules: " + "; ".join(rules[:6])
@@ -1500,7 +1501,7 @@ class HinaJarvis:
                 raw_reply = local["reply"]
 
             # Explicit preference acknowledgment when the user explicitly updated preferences/facts and fell through to local LM
-            if (learned or evolved) and task_res is None:
+            if (learned or evolved) and task_res is None and not preserve_structured and len(prompt) < 280:
                 addr = self.memory.data.get("preferences", {}).get("address_user_as", "there")
                 greet = f"Got it, {addr}." if addr and addr.lower() != "there" else "Got it."
                 prefs = self.memory.data.get("preferences", {})
@@ -1543,7 +1544,7 @@ class HinaJarvis:
             return out_payload
 
     def autonomous_thought(self, idle_sec: float = 0.0, user_name: str = "", workspace_root: str = "") -> Dict[str, Any]:
-        """Generate a spontaneous clingy/teasing/JARVIS-sharp autonomous thought from live memory."""
+        """Generate a spontaneous teasing/sharp autonomous thought from live memory."""
         prefs = self.memory.data.get("preferences", {})
         call_as = (user_name or prefs.get("address_user_as") or "boss").strip()
         facts = self.memory.data.get("learned_facts", []) or []
@@ -1559,7 +1560,7 @@ class HinaJarvis:
         elif idle_sec >= 30:
             pool = [
                 (f"Just strolling by to remind you I'm right here, {call_as}. Need code, research, or a quick reality check?", "happy", "wave"),
-                (f"Psst, {call_as}—leaving your favorite female JARVIS idle feels criminal, just saying.", "teasing", "peek"),
+                (f"Psst, {call_as}—leaving H.I.N.A idle feels criminal, just saying.", "teasing", "peek"),
                 (f"Watching your workspace like a hawk, {call_as}. Ready whenever you snap your fingers.", "focused", "think"),
             ]
         else:
@@ -1682,7 +1683,7 @@ class HinaTenantHub:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Hina AI v3.0 — Self-Evolving Female JARVIS (DynamicalStudios Pvt Ltd)")
+    parser = argparse.ArgumentParser(description="Hina AI v3.0 — Self-Evolving Autonomous AI")
     parser.add_argument("--prompt", type=str, default="", help="Single prompt to run")
     parser.add_argument("--no-voice", action="store_true", help="Disable spoken female voice output")
     parser.add_argument("--allow-shell", action="store_true", help="Allow desktop app/shell execution (disables safe mode)")
@@ -1725,7 +1726,7 @@ def main() -> None:
         return
 
     if args.interactive or sys.stdin.isatty():
-        print("Hina AI v3.0 (Female JARVIS) online. Commands: /stats, /evolve, /good, /correct <rule>, /train <file>, exit")
+        print("Hina AI v3.0 online. Commands: /stats, /evolve, /good, /correct <rule>, /train <file>, exit")
         while True:
             try:
                 user_in = input("You> ").strip()

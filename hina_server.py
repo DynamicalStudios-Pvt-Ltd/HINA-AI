@@ -33,7 +33,7 @@ from hina_agents import BUILTIN_AGENTS, HinaAgentOrchestrator
 from hina_auth import DEFAULT_USERS_PATH, HinaAccountManager, default_user_settings
 from hina_browser import HinaBrowserController
 from hina_docs import DOCS_DIR, create_document, read_document
-from hina_gateways import DEFAULT_GATEWAYS_PATH, HinaGatewayRegistry
+from hina_gateways import DEFAULT_GATEWAYS_PATH, HinaAutomationScheduler, HinaGatewayRegistry
 from hina_hermes import DEFAULT_HERMES_DIR, HinaHermesMemory, HinaSessionFTS, HinaSkillStore, HinaTodoBoard
 from hina_jarvis import (
     HinaJarvis,
@@ -48,11 +48,29 @@ from hina_jarvis import (
 )
 from hina_keys import DEFAULT_KEYS_PATH, HinaKeyManager, PLAN_PRESETS
 from hina_mcp import DEFAULT_MCP_PATH, HinaMcpRegistry
-from hina_plugins import resolve_personal_skill_prompt, run_plugin_action
+from hina_oauth import (
+    build_github_pkce_url,
+    build_google_pkce_url,
+    build_microsoft_pkce_url,
+    exchange_oauth_code,
+    generate_pkce_pair,
+    load_dpapi_oauth_token,
+    save_dpapi_oauth_token,
+)
+from hina_plugins import PLUGIN_CATALOG, resolve_personal_skill_prompt, run_plugin_action
 from hina_policy import HinaPolicyEngine
-from hina_providers import PROVIDER_META, list_models_for_client
+from hina_providers import (
+    PROVIDER_META,
+    list_models_for_client,
+    load_custom_models,
+    register_custom_model,
+    remove_custom_model,
+)
 from hina_scheduler import DEFAULT_CRON_PATH, HinaCronScheduler
+from hina_scraper import HinaScraperStore
 from hina_tts import is_neural_tts_ready, synthesize_anime_wav, warm_neural_tts
+from hina_voice_calls import HinaVoiceCallStore
+from hina_enterprise import TenantMeteringService
 
 try:
     from hina_pro_engine import GENERATED_DIR
@@ -60,14 +78,36 @@ except Exception:  # pragma: no cover
     GENERATED_DIR = os.path.join(os.environ.get("HINA_DATA_DIR", "").strip() or os.path.dirname(os.path.abspath(__file__)), "generated_images")
 
 PUBLIC_PLANS = [
-    {"id": "free", "name": "Free Studio", "price": "$0 / mo", "amount_cents": 0, "rpm_limit": 20, "quota_requests": 50, "features": ["50 Daily Chats (Auto-Refreshes)", "H.I.N.A Pro + Core + Uncensored", "Isolated Memory + API Key"]},
-    {"id": "starter", "name": "Starter", "price": "$19 / mo", "amount_cents": 1900, "rpm_limit": 60, "quota_requests": 5000, "features": ["hina-pro + hina-v3", "Streaming SSE", "Custom System Rules"]},
-    {"id": "pro", "name": "Pro Studio", "price": "$49 / mo", "amount_cents": 4900, "rpm_limit": 240, "quota_requests": 50000, "features": ["Priority GPU Queue", "HD Image Generation", "Multi-Step Tools"]},
-    {"id": "enterprise", "name": "Enterprise Dedicated", "price": "Custom", "amount_cents": 19900, "rpm_limit": 1000, "quota_requests": 0, "features": ["Unlimited Quota", "Custom QLoRA Weights", "Private Deployment"]},
+    {"id": "free", "name": "Free Studio", "price": "$0 / mo", "amount_cents": 0, "rpm_limit": 20, "quota_requests": 50, "features": ["Local GPU + Free Router", "BYOK (Your Own API Key)", "Isolated Memory"]},
+    {"id": "starter", "name": "Plus", "price": "$20 / mo", "amount_cents": 2000, "rpm_limit": 60, "quota_requests": 5000, "features": ["Browser + Coder Workspace", "Agent Blueprints", "Pay-As-You-Go Credits or BYOK"]},
+    {"id": "pro", "name": "Pro", "price": "$100 / mo", "amount_cents": 10000, "rpm_limit": 240, "quota_requests": 50000, "features": ["Priority GPU + Neural Voice", "Multi-Agent + Cron + Gateways", "Pay-As-You-Go Credits ($10+ Top-Ups)"]},
+    {"id": "enterprise", "name": "Ultra / Enterprise", "price": "$200 / mo", "amount_cents": 20000, "rpm_limit": 1000, "quota_requests": 0, "features": ["Postgres + Redis Isolation", "Custom QLoRA Weights", "Dedicated SLA & Private Deployment"]},
 ]
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_local_dotenv() -> None:
+    env_path = os.path.join(BASE_DIR, ".env")
+    if not os.path.isfile(env_path):
+        return
+    try:
+        with open(env_path, "r", encoding="utf-8") as ef:
+            for raw_line in ef:
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').strip("'")
+                if k and v and not os.environ.get(k, "").strip():
+                    os.environ[k] = v
+    except Exception:
+        pass
+
+
+_load_local_dotenv()
 STUDIO_HTML_PATH = os.path.join(BASE_DIR, "hina_studio.html")
 ASSETS_DIR = os.path.join(BASE_DIR, "assets")
 
@@ -101,6 +141,8 @@ class HinaServerContext:
         self.skill_store = HinaSkillStore(os.path.join(self.hermes_root, "skills"), seed_starters=True)
         self.todo_board = HinaTodoBoard()
         self.gateways = HinaGatewayRegistry(DEFAULT_GATEWAYS_PATH)
+        self.automations = HinaAutomationScheduler(os.path.join(self.hermes_root, "hina_automations.json"))
+        self.automations.start(lambda job: str(self.jarvis.handle(job["prompt"], speak=False, allow_shell=False).get("reply") or ""))
         env_sec = os.environ.get("HINA_ADMIN_SECRET", "").strip()
         self.admin_secret = admin_secret if admin_secret is not None else env_sec
         self.bind_host = bind_host
@@ -116,7 +158,11 @@ class HinaServerContext:
         self._guest_lock = threading.Lock()
         self._guest_ips: Dict[str, List[float]] = {}
         self.guest_daily_limit = int(os.environ.get("HINA_GUEST_DAILY_LIMIT", "25") or "25")
-        self._oauth_states: Dict[str, float] = {}
+        self._oauth_states: Dict[str, Any] = {}
+        self.oauth_vault_dir = os.path.join(self.hermes_root, "oauth_vault")
+        self.scraper_store = HinaScraperStore(os.path.join(self.hermes_root, "hina_scraper.db"))
+        self.enterprise = TenantMeteringService(os.path.join(self.hermes_root, "hina_enterprise.db"))
+        self.voice_calls = HinaVoiceCallStore(os.path.join(self.hermes_root, "hina_voice_calls.db"))
         self.studio_html = self._load_studio_html()
 
     def get_hermes_mem(self, owner_id: str = "local") -> HinaHermesMemory:
@@ -327,14 +373,17 @@ def make_handler(ctx: HinaServerContext):
         def _integrations_status(self, origin: str = "") -> Dict[str, Any]:
             base = origin or self._base_origin()
             return {
-                "google_oauth": bool(os.environ.get("GOOGLE_CLIENT_ID", "").strip() and os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()),
+                "google_oauth": bool(os.environ.get("GOOGLE_CLIENT_ID", "").strip()),
                 "github_oauth": bool(os.environ.get("GITHUB_CLIENT_ID", "").strip() and os.environ.get("GITHUB_CLIENT_SECRET", "").strip()),
+                "microsoft_oauth": bool(os.environ.get("MICROSOFT_CLIENT_ID", "").strip()),
+                "oauth_pkce": True,
                 "smtp_otp": HinaAccountManager.smtp_configured(),
                 "stripe": bool(os.environ.get("STRIPE_SECRET_KEY", "").strip()),
                 "payment_link": os.environ.get("HINA_PAYMENT_LINK", "").strip(),
                 "public_url": os.environ.get("HINA_PUBLIC_URL", "").strip() or base,
                 "google_redirect_uri": f"{base}/api/auth/google/callback",
                 "github_redirect_uri": f"{base}/api/auth/github/callback",
+                "microsoft_redirect_uri": f"{base}/api/auth/microsoft/callback",
             }
 
         def _enforce_web_quota(self, u: Optional[Dict[str, Any]]) -> Tuple[bool, Optional[int]]:
@@ -672,8 +721,132 @@ def make_handler(ctx: HinaServerContext):
                 pkm = ctx.accounts.get_raw_provider_keys(u["id"]) if u else None
                 self._send_json(200, {
                     "models": list_models_for_client(provider_keys_map=pkm),
+                    "custom_models": load_custom_models(),
                     "providers": PROVIDER_META,
                 })
+                return
+
+            if path == "/api/models/custom":
+                self._send_json(200, {"models": load_custom_models()})
+                return
+
+            if path == "/api/enterprise/status":
+                u = self._current_user()
+                tid = (u.get("tenant_id") or u.get("id")) if u else f"guest:{self._client_ip()}"
+                plan = (u.get("plan") or "free") if u else "free"
+                usage_summary = ctx.enterprise.get_tenant_usage(tid, default_plan=plan)
+                usage_summary["neural_tts_ready"] = is_neural_tts_ready()
+                self._send_json(200, usage_summary)
+                return
+
+            if path == "/api/system/diagnostics":
+                u = self._current_user()
+                tid = (u.get("tenant_id") or u.get("id")) if u else f"guest:{self._client_ip()}"
+                plan = (u.get("plan") or "free") if u else "free"
+                usage_summary = ctx.enterprise.get_tenant_usage(tid, default_plan=plan)
+                self._send_json(200, {
+                    "ok": True,
+                    "neural_tts_ready": is_neural_tts_ready(),
+                    "db_backend": usage_summary.get("db_backend", "sqlite"),
+                    "cache_backend": usage_summary.get("cache_backend", "memory"),
+                    "active_runs": len(ctx.agents.list_runs(u["id"] if u else None)),
+                    "telegram_daemons": ctx.gateways.get_daemon_status(),
+                    "automations_count": len(ctx.automations.list_jobs(u["id"] if u else None)),
+                    "skills_count": len(ctx.skill_store.list_skills()),
+                    "plans_count": len(PUBLIC_PLANS),
+                })
+                return
+
+            if path == "/api/welcome":
+                u = self._current_user()
+                qs = parse_qs(parsed.query)
+                display_name = str((qs.get("name") or [""])[0] or (u.get("name") if u else "") or "Dynamical Studios").strip()[:48]
+                recent = getattr(ctx, "_recent_welcomes", [])
+                avoid = "; ".join(recent[-8:])
+                prompt = (
+                    f"Write ONE fresh, crisp, professional 5-9 word studio welcome headline addressed to {display_name}. "
+                    f"Include '{display_name}' naturally. No quotes, no emojis, no subtitle. "
+                    + (f"Do NOT repeat any of these: {avoid}." if avoid else "")
+                )
+                greeting = ""
+                try:
+                    res = ctx.jarvis.handle(prompt, speak=False, allow_shell=False, requested_model="openrouter/free", user_record=u)
+                    cand = str(res.get("reply") or "").strip().strip('"\'').splitlines()[0].strip()
+                    if cand and len(cand) <= 100 and cand not in recent:
+                        greeting = cand
+                except Exception:
+                    greeting = ""
+                if not greeting:
+                    pool = [
+                        f"Welcome back, {display_name}. What are we building?",
+                        f"Systems online, {display_name}. Ready when you are.",
+                        f"What is on the agenda today, {display_name}?",
+                        f"Good to see you, {display_name}. Let's get started.",
+                        f"Studio primed for {display_name}.",
+                        f"Where should we focus next, {display_name}?",
+                    ]
+                    greeting = next((p for p in pool if p not in recent), pool[int(time.time()) % len(pool)])
+                recent.append(greeting)
+                if len(recent) > 20:
+                    del recent[:-20]
+                ctx._recent_welcomes = recent
+                self._send_json(200, {"greeting": greeting, "name": display_name})
+                return
+
+            if path == "/api/automations":
+                u = self._current_user()
+                self._send_json(200, {"jobs": ctx.automations.list_jobs(u["id"] if u else "local")})
+                return
+
+            if path == "/api/memory/sync":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                hm = ctx.get_hermes_mem(u["id"] if u else "local")
+                self._send_json(200, {
+                    "memory_md": hm.read_file("MEMORY.md"),
+                    "user_md": hm.read_file("USER.md"),
+                    "soul_md": hm.read_file("SOUL.md"),
+                    "skills": ctx.skill_store.list_skills(),
+                })
+                return
+
+            if path == "/api/workspace/files":
+                u = self._current_user()
+                ws_root = BASE_DIR if (self.headers.get("Host", "").startswith(("127.0.0.1", "localhost")) or (u and u.get("role") in ("admin", "owner"))) else (
+                    ctx.accounts.user_workspace(u["id"]) if u else os.path.join(self.hermes_root, "guest_workspace")
+                )
+                os.makedirs(ws_root, exist_ok=True)
+                files: List[Dict[str, Any]] = []
+                for root_dir, dirs, fnames in os.walk(ws_root):
+                    dirs[:] = [d for d in dirs if d not in (".git", "__pycache__", "node_modules", ".venv", "hf_cache", "generated_images")]
+                    for fn in sorted(fnames):
+                        if fn.endswith((".pyc", ".onnx", ".bin", ".safetensors", ".pt")):
+                            continue
+                        full = os.path.join(root_dir, fn)
+                        rel = os.path.relpath(full, ws_root).replace("\\", "/")
+                        files.append({"path": rel, "size": os.path.getsize(full)})
+                        if len(files) >= 120:
+                            break
+                    if len(files) >= 120:
+                        break
+                self._send_json(200, {"root": os.path.basename(ws_root), "files": files})
+                return
+
+            if path == "/api/workspace/read":
+                u = self._current_user()
+                ws_root = BASE_DIR if (self.headers.get("Host", "").startswith(("127.0.0.1", "localhost")) or (u and u.get("role") in ("admin", "owner"))) else (
+                    ctx.accounts.user_workspace(u["id"]) if u else os.path.join(self.hermes_root, "guest_workspace")
+                )
+                rel = (qs.get("path", [""])[0] or "").strip().lstrip("/\\")
+                target = os.path.abspath(os.path.join(ws_root, rel))
+                if not rel or not target.startswith(os.path.abspath(ws_root)) or not os.path.isfile(target):
+                    self._send_json(404, {"error": "Workspace file not found"})
+                    return
+                with open(target, "r", encoding="utf-8", errors="replace") as wf:
+                    content = wf.read(120_000)
+                self._send_json(200, {"path": rel, "content": content})
                 return
 
             if path == "/api/auth/me":
@@ -691,6 +864,8 @@ def make_handler(ctx: HinaServerContext):
                     "google_oauth_enabled": integ["google_oauth"],
                     "google_client_id": os.environ.get("GOOGLE_CLIENT_ID", "").strip() if integ["google_oauth"] else "",
                     "github_oauth_enabled": integ["github_oauth"],
+                    "microsoft_oauth_enabled": integ["microsoft_oauth"],
+                    "oauth_pkce": True,
                     "smtp_otp_enabled": integ["smtp_otp"],
                     "stripe_enabled": integ["stripe"],
                     "payment_link": integ["payment_link"],
@@ -701,22 +876,20 @@ def make_handler(ctx: HinaServerContext):
 
             if path == "/api/auth/google/start":
                 cid = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
-                csec = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
-                if not cid or not csec:
+                if not cid:
                     self._send_json(501, {
-                        "error": "Google 1-Click OAuth is not configured yet (set GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in .env). Use Gmail/Email Sign-Up right in the login modal!"
+                        "error": "Google OAuth PKCE requires GOOGLE_CLIENT_ID in .env. Use Email Sign-Up or set GOOGLE_CLIENT_ID!"
                     })
                     return
                 now_t = time.time()
-                for st_k in [k for k, ts in list(ctx._oauth_states.items()) if now_t - ts > 600]:
+                for st_k in [k for k, v in list(ctx._oauth_states.items()) if now_t - (v["ts"] if isinstance(v, dict) else v) > 600]:
                     ctx._oauth_states.pop(st_k, None)
                 state = secrets.token_urlsafe(16)
-                ctx._oauth_states[state] = now_t
+                verifier, challenge = generate_pkce_pair()
+                ctx._oauth_states[state] = {"ts": now_t, "verifier": verifier}
                 redir = f"{self._base_origin()}/api/auth/google/callback"
-                g_url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
-                    "client_id": cid, "redirect_uri": redir, "response_type": "code",
-                    "scope": "openid email profile", "state": state, "prompt": "select_account",
-                })
+                extra_g = os.environ.get("GOOGLE_EXTRA_SCOPES", "").strip() == "1"
+                g_url = build_google_pkce_url(cid, redir, state, challenge, extra_scopes=extra_g)
                 self.send_response(302)
                 self.send_header("Location", g_url)
                 self.end_headers()
@@ -726,7 +899,9 @@ def make_handler(ctx: HinaServerContext):
                 qs = parse_qs(parsed.query)
                 code = (qs.get("code") or [""])[0]
                 state = (qs.get("state") or [""])[0]
-                ts = ctx._oauth_states.pop(state, None)
+                st_rec = ctx._oauth_states.pop(state, None)
+                ts = st_rec.get("ts") if isinstance(st_rec, dict) else st_rec
+                verifier = st_rec.get("verifier", "") if isinstance(st_rec, dict) else ""
                 if not code or ts is None or (time.time() - ts > 600):
                     self._send_html(400, "<h3>Invalid or expired Google sign-in state.</h3><a href='/'>Return to H.I.N.A Studio</a>")
                     return
@@ -734,13 +909,7 @@ def make_handler(ctx: HinaServerContext):
                 csec = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
                 redir = f"{self._base_origin()}/api/auth/google/callback"
                 try:
-                    token_data = urllib.parse.urlencode({
-                        "code": code, "client_id": cid, "client_secret": csec,
-                        "redirect_uri": redir, "grant_type": "authorization_code",
-                    }).encode("utf-8")
-                    req = urllib.request.Request("https://oauth2.googleapis.com/token", data=token_data, method="POST")
-                    with urllib.request.urlopen(req, timeout=10) as resp:
-                        tok_json = json.loads(resp.read().decode("utf-8"))
+                    tok_json = exchange_oauth_code("https://oauth2.googleapis.com/token", cid, code, redir, code_verifier=verifier, client_secret=csec)
                     ureq = urllib.request.Request(
                         "https://openidconnect.googleapis.com/v1/userinfo",
                         headers={"Authorization": f"Bearer {tok_json['access_token']}"},
@@ -756,6 +925,10 @@ def make_handler(ctx: HinaServerContext):
                     provider="google",
                     key_factory=lambda lbl, em: ctx.user_key_factory(lbl, em, plan="free", prefix_tag="Google"),
                 )
+                save_dpapi_oauth_token(ctx.oauth_vault_dir, uinfo["id"], "google", tok_json)
+                tok_sec = json.dumps({"access_token": tok_json.get("access_token", ""), "refresh_token": tok_json.get("refresh_token", "")})
+                for g_app in ("gmail", "google_workspace", "gdrive", "gdocs", "gsheets", "gcalendar"):
+                    ctx.accounts.set_plugin_connection(uinfo["id"], g_app, True, detail=prof["email"], secret=tok_sec)
                 self.send_response(302)
                 self.send_header("Set-Cookie", self._session_cookie_header(uinfo["session_token"]))
                 self.send_header("Location", "/")
@@ -769,14 +942,13 @@ def make_handler(ctx: HinaServerContext):
                     self._send_json(501, {"error": "GitHub OAuth requires GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET in .env."})
                     return
                 now_t = time.time()
-                for st_k in [k for k, ts in list(ctx._oauth_states.items()) if now_t - ts > 600]:
+                for st_k in [k for k, v in list(ctx._oauth_states.items()) if now_t - (v["ts"] if isinstance(v, dict) else v) > 600]:
                     ctx._oauth_states.pop(st_k, None)
                 state = secrets.token_urlsafe(16)
-                ctx._oauth_states[state] = now_t
+                verifier, challenge = generate_pkce_pair()
+                ctx._oauth_states[state] = {"ts": now_t, "verifier": verifier}
                 redir = f"{self._base_origin()}/api/auth/github/callback"
-                gh_url = "https://github.com/login/oauth/authorize?" + urllib.parse.urlencode({
-                    "client_id": cid, "redirect_uri": redir, "scope": "read:user user:email", "state": state,
-                })
+                gh_url = build_github_pkce_url(cid, redir, state, challenge)
                 self.send_response(302)
                 self.send_header("Location", gh_url)
                 self.end_headers()
@@ -786,23 +958,19 @@ def make_handler(ctx: HinaServerContext):
                 qs = parse_qs(parsed.query)
                 code = (qs.get("code") or [""])[0]
                 state = (qs.get("state") or [""])[0]
-                ts = ctx._oauth_states.pop(state, None)
+                st_rec = ctx._oauth_states.pop(state, None)
+                ts = st_rec.get("ts") if isinstance(st_rec, dict) else st_rec
+                verifier = st_rec.get("verifier", "") if isinstance(st_rec, dict) else ""
                 if not code or ts is None or (time.time() - ts > 600):
                     self._send_html(400, "<h3>Invalid or expired GitHub sign-in state.</h3><a href='/'>Return to H.I.N.A Studio</a>")
                     return
                 cid = os.environ.get("GITHUB_CLIENT_ID", "").strip()
                 csec = os.environ.get("GITHUB_CLIENT_SECRET", "").strip()
+                redir = f"{self._base_origin()}/api/auth/github/callback"
                 try:
-                    tok_req = urllib.request.Request(
-                        "https://github.com/login/oauth/access_token",
-                        data=urllib.parse.urlencode({"client_id": cid, "client_secret": csec, "code": code}).encode("utf-8"),
-                        headers={"Accept": "application/json"},
-                        method="POST",
-                    )
-                    with urllib.request.urlopen(tok_req, timeout=10) as resp:
-                        tok_json = json.loads(resp.read().decode("utf-8"))
+                    tok_json = exchange_oauth_code("https://github.com/login/oauth/access_token", cid, code, redir, code_verifier=verifier, client_secret=csec)
                     gh_tok = tok_json["access_token"]
-                    gh_hdrs = {"Authorization": f"Bearer {gh_tok}", "User-Agent": "DynamicalStudios-HINA/3.3"}
+                    gh_hdrs = {"Authorization": f"Bearer {gh_tok}", "User-Agent": "HINA-Studio/3.7"}
                     with urllib.request.urlopen(urllib.request.Request("https://api.github.com/user", headers=gh_hdrs), timeout=10) as ur:
                         prof = json.loads(ur.read().decode("utf-8"))
                     gh_email = (prof.get("email") or "").strip()
@@ -823,6 +991,60 @@ def make_handler(ctx: HinaServerContext):
                     provider="github",
                     key_factory=lambda lbl, em: ctx.user_key_factory(lbl, em, plan="free", prefix_tag="GitHub"),
                 )
+                save_dpapi_oauth_token(ctx.oauth_vault_dir, uinfo["id"], "github", tok_json)
+                ctx.accounts.set_plugin_connection(uinfo["id"], "github", True, detail=gh_email, secret=gh_tok)
+                self.send_response(302)
+                self.send_header("Set-Cookie", self._session_cookie_header(uinfo["session_token"]))
+                self.send_header("Location", "/")
+                self.end_headers()
+                return
+
+            if path == "/api/auth/microsoft/start":
+                cid = os.environ.get("MICROSOFT_CLIENT_ID", "").strip()
+                if not cid:
+                    self._send_json(501, {"error": "Microsoft OAuth requires MICROSOFT_CLIENT_ID in .env."})
+                    return
+                now_t = time.time()
+                state = secrets.token_urlsafe(16)
+                verifier, challenge = generate_pkce_pair()
+                ctx._oauth_states[state] = {"ts": now_t, "verifier": verifier}
+                redir = f"{self._base_origin()}/api/auth/microsoft/callback"
+                ms_url = build_microsoft_pkce_url(cid, redir, state, challenge)
+                self.send_response(302)
+                self.send_header("Location", ms_url)
+                self.end_headers()
+                return
+
+            if path == "/api/auth/microsoft/callback":
+                qs = parse_qs(parsed.query)
+                code = (qs.get("code") or [""])[0]
+                state = (qs.get("state") or [""])[0]
+                st_rec = ctx._oauth_states.pop(state, None)
+                ts = st_rec.get("ts") if isinstance(st_rec, dict) else st_rec
+                verifier = st_rec.get("verifier", "") if isinstance(st_rec, dict) else ""
+                if not code or ts is None or (time.time() - ts > 600):
+                    self._send_html(400, "<h3>Invalid or expired Microsoft sign-in state.</h3><a href='/'>Return to H.I.N.A Studio</a>")
+                    return
+                cid = os.environ.get("MICROSOFT_CLIENT_ID", "").strip()
+                csec = os.environ.get("MICROSOFT_CLIENT_SECRET", "").strip()
+                redir = f"{self._base_origin()}/api/auth/microsoft/callback"
+                try:
+                    tok_json = exchange_oauth_code("https://login.microsoftonline.com/common/oauth2/v2.0/token", cid, code, redir, code_verifier=verifier, client_secret=csec)
+                    m_hdrs = {"Authorization": f"Bearer {tok_json['access_token']}"}
+                    with urllib.request.urlopen(urllib.request.Request("https://graph.microsoft.com/v1.0/me", headers=m_hdrs), timeout=10) as mr:
+                        prof = json.loads(mr.read().decode("utf-8"))
+                    ms_email = prof.get("mail") or prof.get("userPrincipalName") or ""
+                except Exception as exc:
+                    self._send_html(502, f"<h3>Microsoft Sign-In failed: {str(exc).replace('<', '&lt;')}</h3><a href='/'>Return to H.I.N.A Studio</a>")
+                    return
+                uinfo = ctx.accounts.upsert_oauth_user(
+                    email=ms_email,
+                    name=prof.get("displayName") or ms_email,
+                    provider="microsoft",
+                    key_factory=lambda lbl, em: ctx.user_key_factory(lbl, em, plan="free", prefix_tag="Microsoft"),
+                )
+                save_dpapi_oauth_token(ctx.oauth_vault_dir, uinfo["id"], "microsoft", tok_json)
+                ctx.accounts.set_plugin_connection(uinfo["id"], "msteams", True, detail=ms_email, secret=tok_json.get("access_token", ""))
                 self.send_response(302)
                 self.send_header("Set-Cookie", self._session_cookie_header(uinfo["session_token"]))
                 self.send_header("Location", "/")
@@ -901,6 +1123,7 @@ def make_handler(ctx: HinaServerContext):
                     "users": ctx.accounts.list_users_admin(),
                     "keys": ctx.keys.list_keys(),
                     "orders": ctx.accounts.list_orders(),
+                    "audit_events": ctx.accounts.list_audit_events(limit=60),
                     "integrations": self._integrations_status(),
                     "guest_daily_limit": ctx.guest_daily_limit,
                 })
@@ -998,7 +1221,29 @@ def make_handler(ctx: HinaServerContext):
 
             if path == "/api/plugins":
                 u = self._current_user()
-                self._send_json(200, {"plugins": ctx.accounts.get_plugins_view(u["id"] if u else None)})
+                qs = parse_qs(parsed.query)
+                q_str = (qs.get("q") or [""])[0].strip().lower()
+                cat_str = (qs.get("cat") or [""])[0].strip().lower()
+                plugs = ctx.accounts.get_plugins_view(u["id"] if u else None)
+                if q_str or (cat_str and cat_str != "all"):
+                    plugs = [
+                        p for p in plugs
+                        if (not cat_str or cat_str == "all" or str(p.get("cat", "")).lower() == cat_str)
+                        and (not q_str or q_str in str(p.get("id", "")).lower() or q_str in str(p.get("name", "")).lower() or q_str in str(p.get("desc", "")).lower())
+                    ]
+                self._send_json(200, {"plugins": plugs, "total_catalog": len(PLUGIN_CATALOG)})
+                return
+
+            if path == "/api/v3/scrape":
+                self._send_json(200, {"jobs": ctx.scraper_store.list_jobs()})
+                return
+
+            if path == "/api/v3/voice/calls":
+                self._send_json(200, {"calls": ctx.voice_calls.list_calls()})
+                return
+
+            if path == "/api/agents/blueprint":
+                self._send_json(200, {"nodes": ctx.agents.get_blueprint()})
                 return
 
             if path == "/api/agents":
@@ -1095,19 +1340,113 @@ def make_handler(ctx: HinaServerContext):
             parsed = urlparse(self.path)
             path = parsed.path
 
+            if path == "/api/avatar/upload":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                except ValueError:
+                    length = 0
+                if length <= 0 or length > 52_428_800:
+                    self._send_json(400, {"error": "VRM file must be between 1 byte and 50 MB."})
+                    return
+                raw_vrm = self.rfile.read(length)
+                if not raw_vrm.startswith(b"glTF"):
+                    self._send_json(400, {"error": "Invalid VRM/glTF binary header."})
+                    return
+                assets_dir = os.path.join(BASE_DIR, "web", "public", "assets")
+                os.makedirs(assets_dir, exist_ok=True)
+                out_path = os.path.join(assets_dir, "custom_hina.vrm")
+                with open(out_path, "wb") as f:
+                    f.write(raw_vrm)
+                self._send_json(200, {"ok": True, "url": f"/assets/custom_hina.vrm?v={int(time.time())}", "bytes": len(raw_vrm)})
+                return
+
+            if path == "/api/v3/voice/twiml":
+                raw_payload = self._read_raw_body()
+                ct = str(self.headers.get("Content-Type", "")).lower()
+                say_txt = "Hello from H.I.N.A Studio. How can I help you today?"
+                speech_in = ""
+                if "application/x-www-form-urlencoded" in ct:
+                    form = parse_qs(raw_payload.decode("utf-8", errors="replace"))
+                    speech_in = (form.get("SpeechResult", [""])[0] or "").strip()
+                    if form.get("say", [""])[0].strip():
+                        say_txt = form["say"][0].strip()
+                else:
+                    try:
+                        jb = json.loads(raw_payload.decode("utf-8")) if raw_payload else {}
+                    except Exception:
+                        jb = {}
+                    speech_in = str(jb.get("SpeechResult") or jb.get("speech") or "").strip()
+                    if jb.get("say"):
+                        say_txt = str(jb["say"]).strip()
+                if speech_in:
+                    req_m = "openrouter/free" if os.environ.get("OPENROUTER_API_KEY", "").strip() else "hina-v3"
+                    out = ctx.jarvis.handle(
+                        f"{ctx.voice_calls.DEFAULT_SYSTEM}\n\nCaller said on phone: {speech_in}",
+                        speak=False,
+                        allow_shell=False,
+                        requested_model=req_m,
+                    )
+                    say_txt = str(out.get("reply") or "").strip() or "I heard you, go ahead."
+                pub = os.environ.get("HINA_PUBLIC_URL", "").strip().rstrip("/")
+                act_url = f"{pub}/api/v3/voice/twiml" if pub else "/api/v3/voice/twiml"
+                xml_t = ctx.voice_calls.build_twiml(say_txt[:600], action_url=act_url)
+                raw_x = xml_t.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/xml; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw_x)))
+                self.end_headers()
+                self.wfile.write(raw_x)
+                return
+
             if path == "/api/billing/webhook":
                 raw_payload = self._read_raw_body()
-                wh_sec = os.environ.get("STRIPE_WEBHOOK_SECRET", "").strip()
-                if wh_sec:
-                    sig_hdr = str(self.headers.get("Stripe-Signature", ""))
-                    parts = dict(item.split("=", 1) for item in sig_hdr.split(",") if "=" in item)
-                    ts_part = parts.get("t", "")
-                    v1_sig = parts.get("v1", "")
-                    signed = f"{ts_part}.{raw_payload.decode('utf-8', errors='replace')}".encode("utf-8")
-                    expected = hmac.new(wh_sec.encode("utf-8"), signed, hashlib.sha256).hexdigest()
-                    if not ts_part or not v1_sig or not hmac.compare_digest(expected, v1_sig):
-                        self._send_json(400, {"error": "Invalid Stripe webhook signature"})
+                rzp_sig = str(self.headers.get("X-Razorpay-Signature", "")).strip()
+                if rzp_sig:
+                    rzp_sec = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "").strip()
+                    if not rzp_sec:
+                        self._send_json(503, {"error": "Razorpay webhook secret is not configured"})
                         return
+                    expected_rzp = hmac.new(rzp_sec.encode("utf-8"), raw_payload, hashlib.sha256).hexdigest()
+                    if not hmac.compare_digest(expected_rzp, rzp_sig):
+                        self._send_json(400, {"error": "Invalid Razorpay webhook signature"})
+                        return
+                    try:
+                        event = json.loads(raw_payload.decode("utf-8")) if raw_payload else {}
+                    except Exception:
+                        self._send_json(400, {"error": "Invalid webhook JSON"})
+                        return
+                    if event.get("event") in ("payment.captured", "order.paid", "payment_link.paid"):
+                        pay_ent = (((event.get("payload") or {}).get("payment") or {}).get("entity") or {})
+                        notes = pay_ent.get("notes") or {}
+                        uid = str(notes.get("user_id", ""))
+                        plan = str(notes.get("plan", "pro"))
+                        ord_id = str(notes.get("order_id", ""))
+                        if ord_id:
+                            ctx.accounts.mark_order_paid(ord_id)
+                        if uid:
+                            upd_u = ctx.upgrade_user_account(uid, plan)
+                            if upd_u:
+                                ctx.enterprise.set_tenant_plan(upd_u.get("tenant_id") or uid, plan)
+                    self._send_json(200, {"received": True, "provider": "razorpay"})
+                    return
+
+                wh_sec = os.environ.get("STRIPE_WEBHOOK_SECRET", "").strip()
+                if not wh_sec:
+                    self._send_json(503, {"error": "Stripe webhook secret is not configured"})
+                    return
+                sig_hdr = str(self.headers.get("Stripe-Signature", ""))
+                parts = dict(item.split("=", 1) for item in sig_hdr.split(",") if "=" in item)
+                ts_part = parts.get("t", "")
+                v1_sig = parts.get("v1", "")
+                signed = f"{ts_part}.{raw_payload.decode('utf-8', errors='replace')}".encode("utf-8")
+                expected = hmac.new(wh_sec.encode("utf-8"), signed, hashlib.sha256).hexdigest()
+                if not ts_part or not v1_sig or not hmac.compare_digest(expected, v1_sig):
+                    self._send_json(400, {"error": "Invalid Stripe webhook signature"})
+                    return
                 try:
                     event = json.loads(raw_payload.decode("utf-8")) if raw_payload else {}
                 except Exception:
@@ -1123,6 +1462,9 @@ def make_handler(ctx: HinaServerContext):
                         ctx.accounts.mark_order_paid(ord_id)
                     if uid:
                         ctx.upgrade_user_account(uid, plan)
+                        u_rec = ctx.accounts.get_user_by_id(uid)
+                        if u_rec:
+                            ctx.enterprise.set_tenant_plan(u_rec.get("tenant_id") or uid, plan)
                 self._send_json(200, {"received": True})
                 return
 
@@ -1183,11 +1525,18 @@ def make_handler(ctx: HinaServerContext):
                         ctx.keys.revoke_key(key_info["id"])
                     self._send_json(400, res)
                     return
+                if ctx.accounts.smtp_configured():
+                    ok_mail, _ = ctx.accounts.send_otp(email)
+                    res["verification_email_sent"] = bool(ok_mail)
                 self._send_json(201, res, extra_headers={"Set-Cookie": self._session_cookie_header(res["session_token"])})
                 return
 
             if path == "/api/auth/login":
-                ok, res = ctx.accounts.login(email=str(body.get("email", "")), password=str(body.get("password", "")))
+                ok, res = ctx.accounts.login(
+                    email=str(body.get("email", "")),
+                    password=str(body.get("password", "")),
+                    totp_code=str(body.get("totp_code", "")),
+                )
                 if not ok:
                     self._send_json(401, res)
                     return
@@ -1252,6 +1601,33 @@ def make_handler(ctx: HinaServerContext):
                 self._send_json(200, res, extra_headers={"Set-Cookie": self._session_cookie_header(res["session_token"])})
                 return
 
+            if path == "/api/auth/totp/setup":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in required"})
+                    return
+                ok, res = ctx.accounts.setup_totp(u["id"])
+                self._send_json(200 if ok else 400, res)
+                return
+
+            if path == "/api/auth/totp/enable":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in required"})
+                    return
+                ok, msg = ctx.accounts.enable_totp(u["id"], str(body.get("code", "")))
+                self._send_json(200 if ok else 400, {"totp_enabled": ok, "message": msg} if ok else {"error": msg})
+                return
+
+            if path == "/api/auth/totp/disable":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in required"})
+                    return
+                ok, msg = ctx.accounts.disable_totp(u["id"], str(body.get("code", "")))
+                self._send_json(200 if ok else 400, {"totp_enabled": not ok, "message": msg} if ok else {"error": msg})
+                return
+
             if path == "/api/auth/key/rotate":
                 u = self._current_user()
                 if not u:
@@ -1277,14 +1653,42 @@ def make_handler(ctx: HinaServerContext):
                     return
                 note = str(body.get("note", "")).strip()
                 stripe_sk = os.environ.get("STRIPE_SECRET_KEY", "").strip()
+                rzp_id = os.environ.get("RAZORPAY_KEY_ID", "").strip()
+                rzp_sec = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
                 pay_link = os.environ.get("HINA_PAYMENT_LINK", "").strip()
                 order = ctx.accounts.create_order(
                     user_id=u["id"],
                     email=u["email"],
                     plan=plan,
-                    payment_method="stripe" if stripe_sk else ("payment_link" if pay_link else "manual_request"),
+                    payment_method="stripe" if stripe_sk else ("razorpay" if (rzp_id and rzp_sec) else ("payment_link" if pay_link else "manual_request")),
                     note=note,
                 )
+                if rzp_id and rzp_sec and not stripe_sk:
+                    try:
+                        auth_b = base64.b64encode(f"{rzp_id}:{rzp_sec}".encode("utf-8")).decode("ascii")
+                        inr_paise = int(plan_info.get("amount_cents", 2000)) * 85
+                        pl_body = json.dumps({
+                            "amount": inr_paise,
+                            "currency": "INR",
+                            "description": f"H.I.N.A AI {plan_info['name']}",
+                            "customer": {"email": u["email"], "name": u.get("name", "User")},
+                            "notes": {"user_id": u["id"], "plan": plan, "order_id": order["id"]},
+                            "callback_url": f"{self._base_origin()}/?upgraded={plan}",
+                            "callback_method": "get",
+                        }).encode("utf-8")
+                        r_req = urllib.request.Request(
+                            "https://api.razorpay.com/v1/payment_links",
+                            data=pl_body,
+                            headers={"Authorization": f"Basic {auth_b}", "Content-Type": "application/json"},
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(r_req, timeout=12) as r_resp:
+                            rzp_data = json.loads(r_resp.read().decode("utf-8"))
+                        self._send_json(200, {"order": order, "checkout_url": rzp_data.get("short_url", ""), "provider": "razorpay"})
+                        return
+                    except Exception as exc:
+                        self._send_json(502, {"error": f"Razorpay checkout error: {exc}"})
+                        return
                 if stripe_sk:
                     origin = self._base_origin()
                     price_id = os.environ.get(f"STRIPE_PRICE_{plan.upper()}", "").strip()
@@ -1349,7 +1753,43 @@ def make_handler(ctx: HinaServerContext):
                     return
                 if order_id:
                     ctx.accounts.mark_order_paid(order_id)
+                ctx.accounts.record_audit("admin.upgrade_user", actor="admin", target_id=target_uid, detail={"plan": plan})
                 self._send_json(200, upd)
+                return
+
+            if path == "/api/admin/set-role":
+                if not self._is_local_admin_allowed():
+                    self._send_json(403, {"error": "Admin secret (X-Admin-Key) or admin API key required"})
+                    return
+                uid = str(body.get("user_id", "")).strip()
+                role = str(body.get("role", "member")).strip().lower()
+                ok_r, r_res = ctx.accounts.set_user_role(uid, role)
+                if not ok_r:
+                    self._send_json(400, {"error": r_res})
+                    return
+                ctx.accounts.record_audit("admin.set_role", actor="admin", target_id=uid, detail={"role": role})
+                self._send_json(200, {"user": r_res})
+                return
+
+            if path == "/api/models/custom":
+                u = self._current_user()
+                if not self._is_local_admin_allowed() and not (u and ctx.accounts.has_role(u["id"], "admin")):
+                    self._send_json(403, {"error": "Admin role or X-Admin-Key required to register SaaS models"})
+                    return
+                try:
+                    entry = register_custom_model(
+                        model_id=str(body.get("id", "")),
+                        name=str(body.get("name", "")),
+                        provider=str(body.get("provider", "openrouter")),
+                        badge=str(body.get("badge", "SaaS Model")),
+                        description=str(body.get("description", "")),
+                        base_url=str(body.get("base_url", "")),
+                        min_plan=str(body.get("min_plan", "free")),
+                    )
+                    ctx.accounts.record_audit("saas.model_add", actor=(u["id"] if u else "admin"), target_id=entry["id"])
+                    self._send_json(201, {"model": entry, "models": list_models_for_client()})
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)})
                 return
 
             if path == "/api/settings":
@@ -1407,6 +1847,11 @@ def make_handler(ctx: HinaServerContext):
                 u = self._current_user()
                 ok_q, guest_rem = self._enforce_web_quota(u)
                 if not ok_q:
+                    return
+                tid = (u.get("tenant_id") or u.get("id")) if u else f"guest:{self._client_ip()}"
+                ent_ok, ent_msg, _ = ctx.enterprise.check_quota(tid, default_plan=(u.get("plan") or "free") if u else "free")
+                if not ent_ok:
+                    self._send_json(429, {"error": ent_msg})
                     return
                 bound_key_id = u.get("api_key_id", "") if u else ""
 
@@ -1551,6 +1996,15 @@ def make_handler(ctx: HinaServerContext):
                     res["usage"] = ctx.keys.get_key(bound_key_id)
                 elif guest_rem is not None:
                     res["guest_remaining"] = guest_rem
+                tid = (u.get("tenant_id") or u.get("id")) if u else f"guest:{self._client_ip()}"
+                ctx.enterprise.record_usage(
+                    tenant_id=tid,
+                    user_id=u["id"] if u else "guest",
+                    provider=str(res.get("provider", "local")),
+                    model=str(res.get("model", req_model or "auto")),
+                    prompt_tokens=max(1, len(prompt.split())),
+                    completion_tokens=max(1, len(str(res.get("reply", "")).split())),
+                )
                 if u and not is_private and u.get("settings", {}).get("data_controls", {}).get("personalize_history", True):
                     saved_chat = ctx.accounts.add_chat_message(
                         u["id"], chat_id, prompt, res["reply"], meta=res, project_id=project_id, bot_id=bot_id
@@ -1692,6 +2146,12 @@ def make_handler(ctx: HinaServerContext):
                     self._send_json(400, {"error": f"Could not read file: {exc}"})
                 return
 
+            if path == "/api/agents/blueprint":
+                nodes = body.get("nodes") if isinstance(body.get("nodes"), list) else []
+                saved = ctx.agents.save_blueprint(nodes)
+                self._send_json(200, {"ok": True, "nodes": saved})
+                return
+
             if path == "/api/plugins/connect":
                 u = self._current_user()
                 if not u:
@@ -1717,6 +2177,10 @@ def make_handler(ctx: HinaServerContext):
                 })
                 return
 
+            if path == "/api/agents/blueprint":
+                self._send_json(200, {"nodes": ctx.agents.get_blueprint()})
+                return
+
             if path == "/api/agents":
                 u = self._current_user()
                 if not u:
@@ -1724,6 +2188,198 @@ def make_handler(ctx: HinaServerContext):
                     return
                 ok_ag, res_ag = ctx.accounts.manage_agents(u["id"], "create", body)
                 self._send_json(201 if ok_ag else 400, {"agents": res_ag} if ok_ag else {"error": res_ag})
+                return
+
+            if path == "/api/agents/swarm":
+                u = self._current_user()
+                goals = body.get("goals") if isinstance(body.get("goals"), list) else []
+                runner = ctx.tenants.get_tenant(u["tenant_id"]) if u else ctx.jarvis
+                res = ctx.agents.run_parallel_swarm(
+                    goals=goals,
+                    runner=runner,
+                    user_id=u["id"] if u else None,
+                    requested_model=str(body.get("model", "")).strip() or None,
+                    hermes_mem=ctx.get_hermes_mem(u["id"] if u else "guest"),
+                    skill_store=ctx.skill_store,
+                    mcp_registry=ctx.mcp_registry,
+                    browser_ctrl=ctx.browser_ctrl,
+                )
+                self._send_json(200 if res.get("status") == "completed" else 400, res)
+                return
+
+            if path == "/api/gateways/telegram/poll":
+                u = self._current_user()
+                if not u:
+                    self._send_json(401, {"error": "Sign in required"})
+                    return
+                gid = str(body.get("gateway_id", "")).strip()
+                offset = int(body.get("offset", 0) or 0)
+                runner = ctx.tenants.get_tenant(u["tenant_id"])
+                try:
+                    res = ctx.gateways.poll_telegram_once(
+                        gid,
+                        reply_fn=lambda p: str(runner.handle(p, speak=False, allow_shell=False, user_record=u).get("reply") or ""),
+                        offset=offset,
+                    )
+                    self._send_json(200 if res.get("ok") else 400, res)
+                except Exception as exc:
+                    self._send_json(502, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/agents/self-heal":
+                u = self._current_user()
+                goal = str(body.get("goal", "")).strip()
+                test_cmd = str(body.get("test_cmd", "")).strip() or None
+                max_retries = int(body.get("max_retries", 3) or 3)
+                runner = ctx.tenants.get_tenant(u["tenant_id"]) if u else ctx.jarvis
+                res = ctx.agents.run_self_healing_loop(
+                    goal=goal,
+                    runner=runner,
+                    test_cmd=test_cmd,
+                    max_retries=max_retries,
+                    user_id=u["id"] if u else None,
+                    requested_model=str(body.get("model", "")).strip() or None,
+                    hermes_mem=ctx.get_hermes_mem(u["id"] if u else "guest"),
+                    skill_store=ctx.skill_store,
+                    mcp_registry=ctx.mcp_registry,
+                    browser_ctrl=ctx.browser_ctrl,
+                )
+                self._send_json(200 if res.get("status") == "passed" else 400, res)
+                return
+
+            if path == "/api/gateways/telegram/daemon":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Sign in required"})
+                    return
+                act = str(body.get("action", "status")).strip().lower()
+                gid = str(body.get("gateway_id", "")).strip()
+                if act == "start":
+                    runner = ctx.tenants.get_tenant(u["tenant_id"]) if u else ctx.jarvis
+                    res = ctx.gateways.start_telegram_poller_daemon(
+                        gid,
+                        reply_fn=lambda p: str(runner.handle(p, speak=False, allow_shell=False, user_record=u).get("reply") or ""),
+                        interval_sec=float(body.get("interval_sec", 3.0) or 3.0),
+                    )
+                    self._send_json(200 if res.get("ok") else 400, res)
+                    return
+                if act == "stop":
+                    self._send_json(200, ctx.gateways.stop_telegram_poller_daemon(gid))
+                    return
+                self._send_json(200, {"daemons": ctx.gateways.get_daemon_status()})
+                return
+
+            if path == "/api/automations":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Sign in required"})
+                    return
+                owner_id = u["id"] if u else "local"
+                act = str(body.get("action", "create")).strip().lower()
+                if act == "delete":
+                    ok_d = ctx.automations.delete_job(owner_id, str(body.get("id", "")).strip())
+                    self._send_json(200 if ok_d else 404, {"ok": ok_d, "jobs": ctx.automations.list_jobs(owner_id)})
+                    return
+                prompt = str(body.get("prompt", "")).strip()
+                if not prompt:
+                    self._send_json(400, {"error": "Missing automation prompt"})
+                    return
+                job = ctx.automations.add_job(
+                    user_id=owner_id,
+                    name=str(body.get("name", "Scheduled Task")).strip(),
+                    prompt=prompt,
+                    interval_minutes=int(body.get("interval_minutes", 60) or 60),
+                )
+                self._send_json(201, {"job": job, "jobs": ctx.automations.list_jobs(owner_id)})
+                return
+
+            if path == "/api/gateways/twilio/voice":
+                speech = str(body.get("SpeechResult") or body.get("prompt") or "").strip()
+                runner = ctx.jarvis
+                reply_txt = "Hello, H.I.N.A is online. How can I help you today?"
+                if speech:
+                    res = runner.handle(speech, speak=False, allow_shell=False)
+                    reply_txt = str(res.get("reply") or reply_txt)
+                safe_xml = (
+                    reply_txt.replace("&", "&amp;")
+                    .replace("<", "&lt;")
+                    .replace(">", "&gt;")
+                    .replace('"', "&quot;")
+                )
+                twiml = (
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    "<Response>"
+                    f"<Say>{safe_xml[:1200]}</Say>"
+                    '<Gather input="speech" action="/api/gateways/twilio/voice" method="POST" timeout="4"/>'
+                    "</Response>"
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/xml; charset=utf-8")
+                self.send_header("Content-Length", str(len(twiml)))
+                self.end_headers()
+                self.wfile.write(twiml)
+                return
+
+            if path == "/api/memory/sync":
+                u = self._current_user()
+                if not u and not self._is_local_admin_allowed():
+                    self._send_json(401, {"error": "Authentication required"})
+                    return
+                hm = ctx.get_hermes_mem(u["id"] if u else "local")
+                for fname, key in (("MEMORY.md", "memory_md"), ("USER.md", "user_md"), ("SOUL.md", "soul_md")):
+                    if isinstance(body.get(key), str):
+                        hm.update_file(fname, "replace", body[key])
+                for sk in (body.get("skills") or []):
+                    if isinstance(sk, dict) and sk.get("name"):
+                        ctx.skill_store.save_skill(
+                            name=str(sk["name"]),
+                            description=str(sk.get("description") or ""),
+                            content=str(sk.get("content") or sk.get("description") or ""),
+                        )
+                self._send_json(200, {"ok": True, "skills_count": len(ctx.skill_store.list_skills())})
+                return
+
+            if path == "/api/chat/stream":
+                prompt = str(body.get("prompt", "")).strip()
+                if not prompt:
+                    self._send_json(400, {"error": "Missing prompt"})
+                    return
+                u = self._current_user()
+                req_model = str(body.get("model", "")).strip() or None
+                runner = ctx.tenants.get_tenant(u["tenant_id"]) if u else ctx.jarvis
+                self.close_connection = True
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "close")
+                self.end_headers()
+
+                def _emit(evt: Dict[str, Any]) -> None:
+                    self.wfile.write(f"data: {json.dumps(evt)}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+
+                try:
+                    _emit({"type": "status", "stage": "thinking", "message": "Routing through H.I.N.A core..."})
+                    res = runner.handle(
+                        prompt,
+                        speak=False,
+                        allow_shell=False,
+                        requested_model=req_model,
+                        user_record=u,
+                    )
+                    reply_txt = str(res.get("reply") or "")
+                    words = reply_txt.split(" ")
+                    chunk: List[str] = []
+                    for w in words:
+                        chunk.append(w)
+                        if len(chunk) >= 6:
+                            _emit({"type": "delta", "text": " ".join(chunk) + " "})
+                            chunk = []
+                    if chunk:
+                        _emit({"type": "delta", "text": " ".join(chunk)})
+                    _emit({"type": "done", "reply": reply_txt, "model": res.get("model") or req_model or "auto"})
+                except Exception as exc:
+                    _emit({"type": "error", "error": str(exc)})
                 return
 
             if path == "/api/agents/run":
@@ -1750,6 +2406,10 @@ def make_handler(ctx: HinaServerContext):
                     web_lookup_fn=_live_web_lookup,
                     requested_model=str(body.get("model", "")).strip() or None,
                     async_run=is_async,
+                    hermes_mem=ctx.get_hermes_mem(u["id"] if u else "guest"),
+                    skill_store=ctx.skill_store,
+                    mcp_registry=ctx.mcp_registry,
+                    browser_ctrl=ctx.browser_ctrl,
                 )
                 if u and u.get("api_key_id"):
                     ctx.keys.record_usage(u["api_key_id"], tokens_used=max(5, len(goal.split()) * 3))
@@ -1764,6 +2424,108 @@ def make_handler(ctx: HinaServerContext):
                 p_sec = ctx.accounts.get_plugin_secrets(u["id"]).get(pid, "") if u else ""
                 ok_p, out_p = run_plugin_action(pid, query=query, action=action, secret=p_sec, web_lookup_fn=_live_web_lookup)
                 self._send_json(200 if ok_p else 400, {"ok": ok_p, "plugin": pid, "output": out_p} if ok_p else {"error": out_p, "ok": False})
+                return
+
+            if path == "/api/v3/scrape":
+                url = str(body.get("url", "")).strip()
+                if not url.startswith(("http://", "https://")):
+                    self._send_json(400, {"error": "Valid http(s) URL required."})
+                    return
+                fields = body.get("fields") if isinstance(body.get("fields"), dict) else {"title": "h1"}
+                res = ctx.scraper_store.run_scrape(
+                    url=url,
+                    fields=fields,
+                    item_selector=str(body.get("item_selector", "")),
+                    next_page_selector=str(body.get("next_page_selector", "")),
+                    engine_mode=str(body.get("engine_mode", "http_fetch")),
+                    name=str(body.get("name", "Studio Scrape")),
+                    user_id=(self._current_user() or {}).get("id", ""),
+                    max_pages=max(1, min(15, int(body.get("max_pages", 3) or 3))),
+                )
+                self._send_json(200, res)
+                return
+
+            if path.startswith("/api/v3/voice/"):
+                u = self._current_user()
+                uid = u["id"] if u else ""
+                try:
+                    if path == "/api/v3/voice/start":
+                        sess = ctx.voice_calls.start_call(
+                            direction=str(body.get("direction", "webrtc")),
+                            peer_label=str(body.get("peer_label", "Live Studio Call")),
+                            user_id=uid,
+                        )
+                        self._send_json(200, {"ok": True, "session": sess})
+                    elif path == "/api/v3/voice/turn":
+                        runner = ctx.tenants.get_tenant(u["tenant_id"]) if u else ctx.jarvis
+                        req_m = str(body.get("model", "")).strip() or ("openrouter/free" if os.environ.get("OPENROUTER_API_KEY", "").strip() else "hina-v3")
+                        def _voice_reply(prompt_txt: str) -> str:
+                            full_p = f"{ctx.voice_calls.DEFAULT_SYSTEM}\n\n{prompt_txt}"
+                            out = runner.handle(full_p, speak=False, allow_shell=False, requested_model=req_m, user_record=u)
+                            return str(out.get("reply") or "").strip() or "Got it."
+                        res = ctx.voice_calls.process_turn(str(body.get("call_id", "")), str(body.get("speech", "")), reply_fn=_voice_reply)
+                        self._send_json(200 if res.get("ok") else 400, res)
+                    elif path == "/api/v3/voice/end":
+                        self._send_json(200, ctx.voice_calls.end_call(str(body.get("call_id", ""))))
+                    elif path == "/api/v3/voice/outbound":
+                        to_num = str(body.get("to_number", "")).strip()
+                        if not to_num.startswith("+"):
+                            self._send_json(400, {"error": "Enter a valid E.164 phone number starting with + (e.g. +919876543210)."})
+                            return
+                        sid = str(body.get("account_sid") or os.environ.get("TWILIO_ACCOUNT_SID", "")).strip()
+                        tok = str(body.get("auth_token") or os.environ.get("TWILIO_AUTH_TOKEN", "")).strip()
+                        frm = str(body.get("from_number") or os.environ.get("TWILIO_FROM_NUMBER", "")).strip()
+                        pub = os.environ.get("HINA_PUBLIC_URL", "").strip().rstrip("/")
+                        tw_url = str(body.get("twiml_url") or (f"{pub}/api/v3/voice/twiml" if pub else "")).strip()
+                        if not (sid and tok and frm):
+                            self._send_json(400, {"error": "Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER in .env first."})
+                            return
+                        if not tw_url.startswith("https://"):
+                            self._send_json(400, {"error": "Set a public HTTPS HINA_PUBLIC_URL in .env (e.g. via ngrok or Cloudflare Tunnel) so Twilio can reach /api/v3/voice/twiml."})
+                            return
+                        res = ctx.voice_calls.place_twilio_outbound(to_num, tw_url, sid, tok, frm)
+                        self._send_json(200, res)
+                    else:
+                        self._send_json(404, {"error": "Unknown voice endpoint"})
+                except Exception as exc:
+                    self._send_json(400, {"error": str(exc)})
+                return
+
+            if path == "/api/browser/action":
+                try:
+                    out_txt, shot_info = ctx.browser_ctrl.run_action(
+                        action=str(body.get("action", "goto")),
+                        url=str(body.get("url", "")),
+                        selector=str(body.get("selector", "")),
+                        text=str(body.get("text", "")),
+                        script=str(body.get("script", "")),
+                        press_enter=bool(body.get("press_enter", False)),
+                        allow_eval=False,
+                    )
+                    parsed_out: Any = out_txt
+                    try:
+                        parsed_out = json.loads(out_txt)
+                    except Exception:
+                        pass
+                    self._send_json(200, {"ok": True, "output": parsed_out, "screenshot": shot_info})
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/workspace/write":
+                u = self._current_user()
+                ws_root = BASE_DIR if (self.headers.get("Host", "").startswith(("127.0.0.1", "localhost")) or (u and u.get("role") in ("admin", "owner"))) else (
+                    ctx.accounts.user_workspace(u["id"]) if u else os.path.join(self.hermes_root, "guest_workspace")
+                )
+                rel = str(body.get("path", "")).strip().lstrip("/\\")
+                target = os.path.abspath(os.path.join(ws_root, rel))
+                if not rel or not target.startswith(os.path.abspath(ws_root)):
+                    self._send_json(400, {"error": "Invalid workspace path"})
+                    return
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with open(target, "w", encoding="utf-8") as wf:
+                    wf.write(str(body.get("content", "")))
+                self._send_json(200, {"ok": True, "path": rel})
                 return
 
             if path == "/api/chats/restore":

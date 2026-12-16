@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>H.I.N.A AI Studio — DynamicalStudios Pvt Ltd</title>
-  <meta name="description" content="H.I.N.A AI Studio by DynamicalStudios Pvt Ltd — Self-hosted AI coding, image generation, document creation, and OpenAI-compatible APIs." />
+  <title>H.I.N.A Neural Studio</title>
+  <meta name="description" content="H.I.N.A Neural Studio — Spatial 3D AI workspace, coding, browser, and neural voice." />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="H.I.N.A AI Studio — DynamicalStudios Pvt Ltd" />
+  <meta property="og:title" content="H.I.N.A Neural Studio" />
   <meta property="og:description" content="Chat, code on local GPU, generate images, and build custom AI bots with isolated user accounts and commercial API keys." />
   <meta property="og:image" content="/assets/favicon.svg" />
   <meta name="twitter:card" content="summary" />
@@ -25,17 +25,18 @@
   </script>
   <style>
     :root {
-      --bg: #141414;
-      --sidebar: #101010;
-      --surface: #1d1d1f;
-      --surface-2: #262629;
-      --hover: #2a2a2e;
-      --border: #2c2c30;
+      --bg: #090b12;
+      --sidebar: #070910;
+      --surface: #121521;
+      --surface-2: #191d2e;
+      --hover: #1f2538;
+      --border: #23283d;
       --text: #f3f4f6;
-      --muted: #8e8e93;
-      --accent: #ffffff;
-      --accent-ink: #111111;
-      --blue: #3b82f6;
+      --muted: #8b93a7;
+      --accent: #38bdf8;
+      --accent-ink: #071019;
+      --blue: #38bdf8;
+      --violet: #8b5cf6;
       --ok: #22c55e;
       --bad: #ef4444;
     }
@@ -53,13 +54,45 @@
       margin: 0;
       height: 100vh;
       display: flex;
-      background: var(--bg);
+      background:
+        radial-gradient(620px 320px at 78% 10%, rgba(56, 189, 248, 0.08), transparent 70%),
+        radial-gradient(540px 340px at 26% 88%, rgba(139, 92, 246, 0.08), transparent 70%),
+        var(--bg);
       color: var(--text);
       font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
       overflow: hidden;
     }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: #333338; border-radius: 6px; }
+    #spatialCoreCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      pointer-events: none;
+      opacity: 0.92;
+      transition: opacity 0.35s ease;
+    }
+    body.spatial-off #spatialCoreCanvas { opacity: 0; }
+    main { position: relative; z-index: 1; }
+    aside#sidebar { position: relative; z-index: 2; backdrop-filter: blur(18px) saturate(140%); }
+    .pill-box, .canvas-drawer {
+      backdrop-filter: blur(20px) saturate(150%);
+      background: rgba(18, 21, 33, 0.78) !important;
+      border-color: rgba(125, 211, 252, 0.16) !important;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+    .canvas-drawer { max-width: calc(100vw - 60px); z-index: 60 !important; }
+    .chip {
+      backdrop-filter: blur(12px);
+      transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .chip:hover {
+      transform: translateY(-2px) scale(1.02);
+      border-color: rgba(56, 189, 248, 0.45);
+      box-shadow: 0 8px 24px rgba(56, 189, 248, 0.14);
+    }
 
     /* Left Sidebar (Minimal Symbol-Only Rail by default, expands smoothly on click) */
     aside#sidebar {
@@ -982,6 +1015,28 @@
       outline: none;
     }
     .comp-inp:focus { border-color: rgba(96, 165, 250, 0.7); }
+    .sb-popover {
+      position: fixed;
+      z-index: 80;
+      min-width: 220px;
+      padding: 6px;
+      border-radius: 14px;
+      background: rgba(18, 21, 33, 0.94);
+      backdrop-filter: blur(20px) saturate(150%);
+      border: 1px solid rgba(125, 211, 252, 0.16);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .sb-popover.open { display: flex; }
+    .sb-pop-hdr { font-size: 10.5px; color: var(--muted); padding: 6px 10px 3px; font-weight: 600; letter-spacing: 0.03em; }
+    .sb-pop-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      width: 100%; border: 0; background: transparent; color: var(--text);
+      padding: 7px 10px; border-radius: 8px; font-size: 12.5px; cursor: pointer; text-align: left;
+    }
+    .sb-pop-item:hover { background: var(--hover); }
     @media (max-width: 780px) {
       aside#sidebar { position: fixed; z-index: 40; height: 100vh; }
       .settings-modal { grid-template-columns: 1fr; grid-template-rows: auto 1fr 52px; height: 88vh; }
@@ -1021,22 +1076,20 @@
       <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></span>
       <span class="sb-lbl">Library</span>
     </button>
-    <button class="sb-nav" id="navAgents" title="Agents Hub" onclick="openView('agents')">
-      <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" rx="3"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><path d="M12 2v4"/><path d="M8 18v2"/><path d="M16 18v2"/></svg></span>
-      <span class="sb-lbl">Agents</span>
+    <button class="sb-nav" id="navImages" title="Images Studio" onclick="openView('images')">
+      <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg></span>
+      <span class="sb-lbl">Images</span>
     </button>
-    <button class="sb-nav" id="navCustomise" title="Customise" onclick="openView('customise')">
-      <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
-      <span class="sb-lbl">Customise</span>
+    <button class="sb-nav" id="navScheduled" title="Scheduled Automations" onclick="openView('scheduled')">
+      <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg></span>
+      <span class="sb-lbl">Scheduled</span>
     </button>
-    <button class="sb-nav" id="avatarToggleBtn" title="3D H.I.N.A" onclick="toggleHinaAvatar()">
-      <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 6.5v11L12 22l8-4.5v-11Z"/><path d="M12 12 4 6.5"/><path d="M12 12l8-5.5"/><path d="M12 12v10"/></svg></span>
-      <span class="sb-lbl">3D Avatar</span>
+    <button class="sb-nav" id="navMoreBtn" title="More tools" onclick="toggleMorePop(event)">
+      <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span>
+      <span class="sb-lbl">More</span>
     </button>
-    <button class="sb-nav" id="voiceModeBtn" title="Voice mode" onclick="toggleHinaVoice()">
-      <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></span>
-      <span class="sb-lbl">Voice: Off</span>
-    </button>
+    <button class="sb-nav" id="avatarToggleBtn" style="display:none;" onclick="toggleHinaAvatar()"><span class="sb-lbl">3D Avatar</span></button>
+    <button class="sb-nav" id="voiceModeBtn" style="display:none;" onclick="toggleHinaVoice()"><span class="sb-lbl">Voice: Off</span></button>
 
     <div class="sb-spacer"></div>
 
@@ -1074,9 +1127,34 @@
             <div id="sbUserSub" style="font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Guest</div>
           </div>
         </button>
-        <button class="icon-btn" title="Settings" onclick="openSettings('account')">
+        <button class="icon-btn" id="sbSettingsGearBtn" title="Settings" onclick="toggleSettingsPop(event)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
         </button>
+      </div>
+      <!-- More Tools Popover -->
+      <div id="sbMorePop" class="sb-popover">
+        <button class="sb-pop-item" onclick="closeSbPops();openView('customise')"><span>Customise</span></button>
+        <button class="sb-pop-item" onclick="closeSbPops();openView('agents')"><span>Agents Hub</span></button>
+        <button class="sb-pop-item" onclick="closeSbPops();openView('scraper')"><span>Web Scraper</span></button>
+        <button class="sb-pop-item" onclick="closeSbPops();openView('voicecall')"><span>Live VC</span></button>
+        <button class="sb-pop-item" onclick="closeSbPops();toggleHinaAvatar()"><span>3D Avatar</span></button>
+        <button class="sb-pop-item" onclick="closeSbPops();toggleHinaVoice()"><span>Voice Mode</span></button>
+      </div>
+      <!-- Compact Settings Popover -->
+      <div id="sbSettingsPop" class="sb-popover">
+        <div class="sb-pop-hdr">Account</div>
+        <button class="sb-pop-item" onclick="closeSbPops();toggleWorkspaceDrawer(true);setWorkspaceTab('enterprise')"><span>Usage limits</span></button>
+        <button class="sb-pop-item" onclick="closeSbPops();openView('upgrade')"><span>Manage subscription</span></button>
+        <div class="sb-pop-hdr">Preferences</div>
+        <button class="sb-pop-item" onclick="closeSbPops();openSettings('personalization')"><span>Personal Intelligence</span></button>
+        <button class="sb-pop-item" onclick="closeSbPops();toggleHinaAvatar()"><span>Avatar</span></button>
+        <button class="sb-pop-item" onclick="closeSbPops();createBotPrompt()"><span>Bots / Gems</span></button>
+        <button class="sb-pop-item" onclick="closeSbPops();openSettings('appearance')"><span>Theme</span></button>
+        <button class="sb-pop-item" onclick="closeSbPops();openView('scheduled')"><span>Task settings</span></button>
+        <button class="sb-pop-item" onclick="closeSbPops();toggleWorkspaceDrawer(true);setWorkspaceTab('browser')"><span>Browser</span></button>
+        <button class="sb-pop-item" onclick="closeSbPops();toggleWorkspaceDrawer(true);setWorkspaceTab('coder')"><span>Developer Mode</span></button>
+        <div class="sb-pop-hdr">Data &amp; Privacy</div>
+        <button class="sb-pop-item" onclick="closeSbPops();openSettings('account')"><span>All Settings…</span></button>
       </div>
       <div class="sb-legal" style="display:flex;gap:10px;justify-content:center;font-size:10.5px;color:var(--muted);padding-top:2px;">
         <a href="/terms" target="_blank" style="color:var(--muted);text-decoration:none;">Terms</a>
@@ -1092,7 +1170,10 @@
         <button class="icon-btn" id="reopenSbBtn" style="display:none;" title="Open sidebar" onclick="toggleSidebar()">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
         </button>
-        <span style="font-size:14px;font-weight:600;color:#e4e4e7;letter-spacing:-0.01em;">H.I.N.A</span>
+        <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700;color:#f8fafc;letter-spacing:-0.01em;">
+          <span style="width:9px;height:9px;border-radius:999px;background:linear-gradient(135deg,#38bdf8,#8b5cf6);box-shadow:0 0 10px rgba(56,189,248,0.65);"></span>
+          H.I.N.A <span style="font-size:10.5px;font-weight:600;color:#38bdf8;background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.25);padding:2px 7px;border-radius:999px;">Neural Studio</span>
+        </span>
         <div id="desktopTopBar" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;margin-left:6px;">
           <button class="icon-btn" onclick="openDesktopFolder()" title="Open folder"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></button>
           <button class="icon-btn" onclick="openDesktopVsCode()" title="Open in VS Code"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></button>
@@ -1104,6 +1185,12 @@
         <span id="activeContextBadge" style="font-size:12px;color:var(--muted);"></span>
       </div>
       <div class="top-right">
+        <button class="btn-dark" id="spatialToggleBtn" style="padding:5px 10px;font-size:12px;border-radius:999px;display:inline-flex;align-items:center;gap:5px;" onclick="toggleSpatial3D()" title="Toggle Interactive 3D Spatial Core">
+          <span style="width:6px;height:6px;border-radius:999px;background:#8b5cf6;"></span> 3D
+        </button>
+        <button class="btn-dark" id="workspaceBtn" style="padding:5px 11px;font-size:12px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;" onclick="toggleWorkspaceDrawer()" title="Open Browser, Coder &amp; Telemetry Drawer">
+          <span style="width:6px;height:6px;border-radius:999px;background:#38bdf8;"></span> Workspace
+        </button>
         <button class="icon-btn" id="shareBtn" style="display:none;" title="Share chat" onclick="shareActiveChat()">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
         </button>
@@ -1116,7 +1203,11 @@
     <!-- Main Chat Stage -->
     <div id="viewChat" class="stage">
       <div id="heroEmpty" class="hero-empty">
-        <h1>What's on the agenda today?</h1>
+        <div style="display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:999px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.22);font-size:11.5px;color:#7dd3fc;margin-bottom:8px;">
+          <span style="width:7px;height:7px;border-radius:999px;background:#38bdf8;"></span>
+          Neural Voice · Built-In Browser · Coder IDE
+        </div>
+        <h1 id="heroGreeting" style="background:linear-gradient(135deg,#f8fafc 20%,#7dd3fc 65%,#c4b5fd 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">What should we build together?</h1>
         <div class="composer-shell">
           <div class="pill-box">
             <div class="plus-wrap">
@@ -1162,6 +1253,18 @@
           <div class="sug-item" onclick="quickPrompt('search online for DynamicalStudios AI transformers')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
             <span>Search</span>
+          </div>
+          <div class="sug-item" onclick="openView('agents')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" rx="3"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/></svg>
+            <span>Agent Team</span>
+          </div>
+          <div class="sug-item" onclick="openView('voicecall')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+            <span>Live VC</span>
+          </div>
+          <div class="sug-item" onclick="openView('scraper')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/></svg>
+            <span>Web Scraper</span>
           </div>
         </div>
       </div>
@@ -1282,6 +1385,55 @@
       </div>
     </aside>
 
+    <!-- Unified Minimal Workspace Drawer (Browser | Coder | Enterprise) -->
+    <aside id="workspaceDrawer" class="canvas-drawer">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--border);background:#121521;gap:8px;">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button class="btn-dark" id="wsTabBrowser" style="padding:4px 10px;font-size:11.5px;" onclick="setWorkspaceTab('browser')">Browser</button>
+          <button class="btn-dark" id="wsTabCoder" style="padding:4px 10px;font-size:11.5px;" onclick="setWorkspaceTab('coder')">Coder</button>
+          <button class="btn-dark" id="wsTabEnt" style="padding:4px 10px;font-size:11.5px;" onclick="setWorkspaceTab('enterprise')">Scale</button>
+        </div>
+        <button class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="toggleWorkspaceDrawer(false)">✕</button>
+      </div>
+
+      <!-- Built-In Browser Tab -->
+      <div id="wsPaneBrowser" style="display:flex;flex-direction:column;flex:1;min-height:0;padding:10px;gap:8px;">
+        <div style="display:flex;gap:6px;">
+          <input id="wsBrowserUrl" class="field-inp" style="flex:1;padding:7px 10px;font-size:12px;" placeholder="https://example.com" onkeydown="if(event.key==='Enter')wsBrowserRun('goto')" />
+          <button class="btn-white" style="padding:6px 12px;font-size:12px;" onclick="wsBrowserRun('goto')">Go</button>
+          <button class="btn-dark" style="padding:6px 10px;font-size:12px;" onclick="wsBrowserRun('screenshot')" title="Capture screenshot">Shot</button>
+          <button class="btn-dark" style="padding:6px 10px;font-size:12px;" onclick="wsBrowserToChat()" title="Send page context to H.I.N.A">Chat</button>
+        </div>
+        <img id="wsBrowserShot" alt="Browser preview" style="display:none;max-height:220px;width:100%;object-fit:contain;border-radius:8px;border:1px solid var(--border);background:#090b12;" />
+        <pre id="wsBrowserOut" style="flex:1;margin:0;padding:10px;overflow:auto;font-size:11.5px;font-family:Consolas,monospace;color:#cbd5e1;background:#0b0d14;border:1px solid var(--border);border-radius:8px;white-space:pre-wrap;">Enter any public https:// URL and press Go to browse inside H.I.N.A.</pre>
+      </div>
+
+      <!-- Built-In Coder IDE Tab -->
+      <div id="wsPaneCoder" style="display:none;flex-direction:column;flex:1;min-height:0;">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border);gap:8px;">
+          <span id="wsCoderActivePath" style="font-size:11.5px;color:#7dd3fc;font-family:Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Select a file</span>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="wsLoadFiles()">↻</button>
+            <button class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="wsSaveFile()">Save</button>
+            <button class="btn-white" style="padding:4px 9px;font-size:11px;" onclick="wsCoderAskHina()">Ask H.I.N.A</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:165px 1fr;flex:1;min-height:0;">
+          <div id="wsCoderFiles" style="border-right:1px solid var(--border);overflow:auto;padding:6px;font-size:11.5px;"></div>
+          <textarea id="wsCoderEditor" class="field-inp" style="border:0;border-radius:0;font-family:Consolas,monospace;font-size:12px;resize:none;background:#090b12;color:#e2e8f0;padding:10px;" placeholder="Select a workspace file to view or edit..."></textarea>
+        </div>
+      </div>
+
+      <!-- Commercial Scale / Enterprise Metering Tab -->
+      <div id="wsPaneEnterprise" style="display:none;flex-direction:column;flex:1;min-height:0;padding:14px;gap:10px;overflow:auto;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="font-size:13px;">Enterprise Telemetry &amp; Quotas</strong>
+          <button class="btn-dark" style="padding:4px 9px;font-size:11px;" onclick="wsLoadEnterprise()">Refresh</button>
+        </div>
+        <div id="wsEnterpriseCards" style="display:grid;gap:8px;font-size:12px;color:#cbd5e1;">Loading telemetry...</div>
+      </div>
+    </aside>
+
     <!-- Customise H.I.N.A Hub (Discover | Connectors | Skills) -->
     <div id="viewCustomise" class="subview">
       <div class="container">
@@ -1306,6 +1458,60 @@
         </div>
 
         <div id="custBody" style="display:grid;gap:20px;"></div>
+      </div>
+    </div>
+
+    <!-- Images Studio Subview -->
+    <div id="viewImages" class="subview">
+      <div class="container">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <h2 style="margin:0;">Images</h2>
+            <button class="btn-dark" style="padding:4px 10px;font-size:12px;" onclick="setImageHubTab('Featured')">Featured</button>
+            <button class="btn-dark" style="padding:4px 10px;font-size:12px;" onclick="setImageHubTab('Restyle')">Restyle</button>
+            <button class="btn-dark" style="padding:4px 10px;font-size:12px;" onclick="setImageHubTab('Design')">Design</button>
+            <button class="btn-dark" style="padding:4px 10px;font-size:12px;" onclick="setImageHubTab('Visualise')">Visualise</button>
+          </div>
+          <button class="btn-dark" onclick="openView('chat')">Back to Chat</button>
+        </div>
+        <div class="panel-card" style="display:grid;gap:12px;text-align:center;padding:28px;">
+          <div style="font-size:16px;font-weight:600;">Start with an idea</div>
+          <div style="font-size:12.5px;color:var(--muted);">Generate local CUDA / Stable Diffusion v1.5 or cloud visuals</div>
+          <div style="display:flex;gap:8px;max-width:640px;width:100%;margin:0 auto;flex-wrap:wrap;">
+            <input id="imgHubPrompt" class="field-inp" style="flex:1;min-width:220px;" placeholder="Describe your image..." onkeydown="if(event.key==='Enter')runImageHubPrompt()" />
+            <select id="imgHubRatio" class="sel-dark"><option>1:1</option><option>16:9</option><option>9:16</option></select>
+            <button class="btn-white" onclick="runImageHubPrompt()">Generate</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Scheduled Automations Subview -->
+    <div id="viewScheduled" class="subview">
+      <div class="container">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <h2 style="margin:0;">Scheduled</h2>
+            <div style="font-size:12px;color:var(--muted);">Automate recurring routines and background tasks</div>
+          </div>
+          <button class="btn-dark" onclick="openView('chat')">Back to Chat</button>
+        </div>
+        <div class="panel-card" style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input id="schedTaskPrompt" class="field-inp" style="flex:1;min-width:220px;" placeholder="Describe a recurring task (e.g. Daily security summary at 9am)..." onkeydown="if(event.key==='Enter')createScheduledTask()" />
+          <input id="schedTaskCron" class="field-inp" style="width:130px;" value="0 9 * * *" />
+          <button class="btn-white" onclick="createScheduledTask()">Schedule</button>
+        </div>
+        <div class="panel-card">
+          <h3 style="margin:0 0 8px;">Suggested</h3>
+          <div style="display:grid;gap:8px;">
+            <button class="btn-dark" style="text-align:left;padding:10px 12px;" onclick="document.getElementById('schedTaskPrompt').value='Run daily repository security audit and summarize findings'"><strong>Daily security &amp; bug scan</strong><div style="font-size:11.5px;color:var(--muted);">Scan active workspace dependencies and report critical issues</div></button>
+            <button class="btn-dark" style="text-align:left;padding:10px 12px;" onclick="document.getElementById('schedTaskPrompt').value='Summarize workspace progress and open tasks'"><strong>Work progress digest</strong><div style="font-size:11.5px;color:var(--muted);">Compile a clean daily summary of your H.I.N.A projects</div></button>
+          </div>
+        </div>
+        <div class="panel-card">
+          <h3 style="margin:0 0 8px;">Active Schedules</h3>
+          <div id="schedActiveList" style="font-size:12.5px;color:var(--muted);">Loading schedules...</div>
+        </div>
       </div>
     </div>
 
@@ -1336,13 +1542,33 @@
           </div>
         </div>
 
+        <div class="panel-card" style="display:grid;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div>
+              <h3 style="margin:0;">Agent Blueprint &amp; Model Routing</h3>
+              <div style="font-size:11.5px;color:var(--muted);">Reorder stages, toggle agents on/off, or assign a different AI model per stage.</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-dark" style="padding:5px 10px;font-size:12px;" onclick="resetAgentBlueprint()">Reset</button>
+              <button class="btn-white" style="padding:5px 12px;font-size:12px;" onclick="saveAgentBlueprint()">Save Blueprint</button>
+            </div>
+          </div>
+          <div id="agBlueprintFlow" style="display:flex;gap:8px;overflow-x:auto;padding:4px 0;">Loading blueprint...</div>
+        </div>
+
         <div class="panel-card">
-          <h3 style="margin:0 0 8px;">Built-in Specialist Agents <span style="font-size:11.5px;color:var(--muted);font-weight:400;">(invoke directly in chat with <code>@Researcher ...</code> or <code>/agent ...</code>)</span></h3>
+          <h3 style="margin:0 0 8px;">Built-in Specialist Agents <span style="font-size:11.5px;color:var(--muted);font-weight:400;">(Planner → Researcher → Coder → DocBuilder → Reviewer · invoke with <code>@Researcher</code> or <code>/agent</code>)</span></h3>
           <div id="agBuiltinGrid" class="apps-grid"></div>
         </div>
 
         <div class="panel-card" style="display:grid;gap:10px;">
-          <h3 style="margin:0;">Add Custom or External Agent (OpenAI / Webhook / n8n / LangGraph)</h3>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <h3 style="margin:0;">Add Custom or External Agent (OpenAI / Webhook / n8n / LangGraph)</h3>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="mini-act" onclick="prefillAgentPreset('sec')">Security Reviewer Preset</button>
+              <button class="mini-act" onclick="prefillAgentPreset('webhook')">Webhook / n8n Preset</button>
+            </div>
+          </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;">
             <input id="newAgName" class="field-inp" placeholder="Agent Name (e.g. SalesBot)" />
             <input id="newAgRole" class="field-inp" placeholder="Role (e.g. Growth Analyst)" />
@@ -1368,6 +1594,91 @@
         <div class="panel-card">
           <h3 style="margin:0 0 8px;">Recent Agent Runs</h3>
           <div id="agRunsList" style="font-size:12px;color:var(--muted);display:grid;gap:6px;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Two-Way VC / Voice Call Subview -->
+    <div id="viewVoiceCall" class="subview">
+      <div class="container">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div>
+            <h2 style="margin:0;">Live VC &amp; Two-Way Voice Call</h2>
+            <div style="font-size:12px;color:var(--muted);">Call H.I.N.A live via browser mic + neural voice, or route Twilio inbound/outbound calls via <code>/api/v3/voice/twiml</code>.</div>
+          </div>
+          <button class="btn-dark" onclick="openView('chat')">Back to Chat</button>
+        </div>
+        <div class="panel-card" style="display:grid;gap:10px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <select id="vcModelSel" class="sel-dark">
+              <option value="openrouter/free">OpenRouter Free Router ($0)</option>
+              <option value="hina-pro">Auto · H.I.N.A Pro (Local GPU)</option>
+              <option value="hina-v3">Fast · H.I.N.A Core (Offline)</option>
+              <option value="meta/muse-ember-1.1:free">Meta Muse Ember 1.1 (Free)</option>
+            </select>
+            <select id="vcToneSel" class="sel-dark" title="Reply Tone">
+              <option value="warm">Tone: Warm &amp; Natural</option>
+              <option value="sharp">Tone: Sharp Engineer</option>
+              <option value="playful">Tone: Playful Companion</option>
+            </select>
+            <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px;"><input id="vcAutoLoop" type="checkbox" checked /> Auto-listen</label>
+            <button class="btn-white" id="vcStartBtn" onclick="startLiveVcCall()">Start Live Call</button>
+            <button class="btn-dark" id="vcMicBtn" onclick="toggleVcMic()" disabled>Hold / Toggle Mic</button>
+            <button class="btn-dark" id="vcIntBtn" onclick="interruptHinaSpeech()" disabled>Interrupt</button>
+            <button class="btn-dark" id="vcEndBtn" onclick="endLiveVcCall()" disabled>End Call</button>
+            <span id="vcStatus" style="font-size:12px;color:var(--muted);">Idle</span>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <input id="vcTextTurn" class="field-inp" placeholder="Or type a spoken line to send into the live call..." onkeydown="if(event.key==='Enter') sendVcTextTurn()" />
+            <button class="btn-dark" onclick="sendVcTextTurn()">Speak / Send</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-top:6px;border-top:1px solid var(--border);">
+            <input id="vcPhoneTo" class="field-inp" style="flex:1;min-width:190px;" placeholder="Outbound phone (E.164, e.g. +919876543210)" />
+            <button class="btn-dark" id="vcPhoneBtn" onclick="dialOutboundPhone()">Dial Phone (Twilio)</button>
+          </div>
+        </div>
+        <div class="panel-card" style="display:grid;gap:8px;">
+          <h3 style="margin:0;">Live Call Transcript</h3>
+          <div id="vcTranscript" style="display:grid;gap:8px;max-height:360px;overflow:auto;font-size:13px;color:var(--muted);">Click "Start Live Call" above to begin.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1-Click Beginner-Friendly Web Scraper Subview -->
+    <div id="viewScraper" class="subview">
+      <div class="container">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div>
+            <h2 style="margin:0;">1-Click Web Scraper</h2>
+            <div style="font-size:12px;color:var(--muted);">Paste any public webpage URL, pick what to extract, and export clean JSON or CSV.</div>
+          </div>
+          <button class="btn-dark" onclick="openView('chat')">Back to Chat</button>
+        </div>
+        <div class="panel-card" style="display:grid;gap:10px;">
+          <div style="display:grid;grid-template-columns:2fr 1fr auto;gap:8px;align-items:center;">
+            <input id="scrUrlInp" class="field-inp" placeholder="https://example.com" />
+            <select id="scrPresetSel" class="sel-dark" onchange="applyScraperPreset()">
+              <option value="links">Preset: Links &amp; Headings</option>
+              <option value="vc">Preset: Investor / Directory Cards</option>
+              <option value="custom">Custom Selectors</option>
+            </select>
+            <button class="btn-white" id="scrRunBtn" onclick="runStudioScraper()">Extract Data</button>
+          </div>
+          <div id="scrCustomWrap" style="display:none;grid-template-columns:1fr 2fr;gap:8px;">
+            <input id="scrItemSel" class="field-inp" placeholder="Item selector (optional, e.g. div.card)" />
+            <input id="scrFieldsJson" class="field-inp" value='{"title":"h1,h2,h3","link":"a@href"}' placeholder='{"title":"h2","link":"a@href"}' />
+          </div>
+          <div id="scrStatus" style="font-size:12px;color:var(--muted);"></div>
+        </div>
+        <div class="panel-card" style="display:grid;gap:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <h3 style="margin:0;">Extracted Records</h3>
+            <div style="display:flex;gap:8px;">
+              <button class="btn-dark" onclick="downloadScraperData('csv')">Download CSV</button>
+              <button class="btn-dark" onclick="downloadScraperData('json')">Download JSON</button>
+            </div>
+          </div>
+          <div id="scrResultsBox" style="overflow:auto;max-height:360px;font-size:12px;color:var(--muted);">Run an extraction above to preview structured rows.</div>
         </div>
       </div>
     </div>
@@ -1522,6 +1833,11 @@
           <img src="/assets/logo_github.svg" width="18" height="18" alt="GitHub" />
           <span>Sign in with GitHub</span>
           <span id="ghOAuthTag" style="font-size:10px;color:#9ca3af;"></span>
+        </button>
+        <button class="oauth-official-btn oauth-github-btn" onclick="microsoftOAuth()">
+          <span style="display:inline-grid;grid-template-columns:7px 7px;gap:1.5px;"><span style="width:7px;height:7px;background:#f25022;display:block;"></span><span style="width:7px;height:7px;background:#7fba00;display:block;"></span><span style="width:7px;height:7px;background:#00a4ef;display:block;"></span><span style="width:7px;height:7px;background:#ffb900;display:block;"></span></span>
+          <span>Sign in with Microsoft</span>
+          <span id="msOAuthTag" style="font-size:10px;color:#9ca3af;"></span>
         </button>
       </div>
       <div style="text-align:center;font-size:11px;color:var(--muted);">
@@ -1745,18 +2061,11 @@
     const DEFAULT_MODEL_LIST = [
       { id: 'hina-pro', name: 'Auto · H.I.N.A Pro', group: 'local', provider: 'local', badge: 'Local GPU', configured: true },
       { id: 'hina-v3', name: 'Fast · H.I.N.A Core', group: 'local', provider: 'local', badge: 'Offline', configured: true },
-      { id: 'hina-uncensored', name: 'Uncensored · Custom Rules', group: 'local', provider: 'local_uncensored', badge: 'Unfiltered', configured: true },
-      { id: 'hina-agents', name: 'Agent Team', group: 'local', provider: 'agents', badge: 'Multi-Agent', configured: true },
-      { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite', group: 'cloud', provider: 'gemini', badge: 'Gemini API', configured: false },
-      { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', group: 'cloud', provider: 'gemini', badge: 'Gemini API', configured: false },
-      { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', group: 'cloud', provider: 'gemini', badge: 'Gemini API', configured: false },
-      { id: 'claude-sonnet-4-20250514', name: 'Claude Sonnet 4', group: 'cloud', provider: 'anthropic', badge: 'Anthropic Key', configured: false },
-      { id: 'claude-opus-4-20250514', name: 'Claude Opus 4', group: 'cloud', provider: 'anthropic', badge: 'Anthropic Key', configured: false },
-      { id: 'gpt-4o-mini', name: 'ChatGPT (GPT-4o Mini)', group: 'cloud', provider: 'openai', badge: 'OpenAI Key', configured: false },
-      { id: 'gpt-4.1', name: 'ChatGPT (GPT-4.1)', group: 'cloud', provider: 'openai', badge: 'OpenAI Key', configured: false },
-      { id: 'grok-3-mini', name: 'Grok 3 Mini', group: 'cloud', provider: 'grok', badge: 'xAI Key', configured: false },
-      { id: 'grok-3', name: 'Grok 3', group: 'cloud', provider: 'grok', badge: 'xAI Key', configured: false },
-      { id: 'openrouter/auto', name: 'OpenRouter Auto', group: 'cloud', provider: 'openrouter', badge: 'Multi-Model', configured: false },
+      { id: 'openrouter/free', name: 'OpenRouter Free Router ($0)', group: 'cloud', provider: 'openrouter', badge: 'Free Tier', configured: false },
+      { id: 'meta/muse-ember-1.1:free', name: 'Meta Muse Ember 1.1 (Free)', group: 'cloud', provider: 'openrouter', badge: 'Free Tier', configured: false },
+      { id: 'google/gemma-4-31b-it:free', name: 'Google Gemma 4 31B (Free)', group: 'cloud', provider: 'openrouter', badge: 'Free Tier', configured: false },
+      { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', name: 'NVIDIA Nemotron 3 Ultra (Free)', group: 'cloud', provider: 'openrouter', badge: 'Free Tier', configured: false },
+      { id: 'recursive/flint-v1.1:free', name: 'Recursive Flint 1.1 (Free)', group: 'cloud', provider: 'openrouter', badge: 'Free Tier', configured: false },
     ];
 
     function getGuestProviderKeys() {
@@ -1783,15 +2092,19 @@
       const buildRow = (m, connected = true) => {
         const chk = (STATE.model === m.id) ? '✓' : '';
         const bCls = connected ? 'mode-badge ok' : 'mode-badge';
-        const bTxt = connected ? (m.group === 'local' ? (m.badge || 'Free') : 'Connected') : 'Connect';
+        const bTxt = connected ? (m.badge || 'Ready') : 'Connect';
+        const subTxt = connected ? `${m.provider || 'local'} · Connected` : `${m.provider || 'cloud'} · Not connected`;
         const safeName = m.name.replace(/'/g, "\\'");
         const action = connected
           ? `selectMode('${safeName}','${m.id}')`
           : `closeModeMenus();openSettings('models')`;
         return `<div class="mode-item" onclick="${action}">
-          <span style="display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-            <span style="width:12px;color:#60a5fa;">${chk}</span>
-            <span>${m.name}</span>
+          <span style="display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;">
+            <span style="width:12px;color:#60a5fa;flex-shrink:0;">${chk}</span>
+            <span style="display:flex;flex-direction:column;min-width:0;">
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m.name}</span>
+              <span style="font-size:10px;color:${connected ? '#4ade80' : 'var(--muted)'};line-height:1.15;">${subTxt}</span>
+            </span>
           </span>
           <span class="${bCls}">${bTxt}</span>
         </div>`;
@@ -1962,6 +2275,33 @@
       document.getElementById('suggestionsBox').style.display = (app.show_suggestions === false) ? 'none' : 'flex';
     }
 
+    function setDynamicHeroGreeting(forceNew = false) {
+      const el = document.getElementById('heroGreeting');
+      if (!el) return;
+      if (window._heroGreetingSet && !forceNew) return;
+      window._heroGreetingSet = true;
+      const hr = new Date().getHours();
+      const tod = hr < 12 ? 'morning' : (hr < 17 ? 'afternoon' : 'evening');
+      const rawName = (STATE.settings?.customize?.nickname || STATE.user?.name || '').trim();
+      const first = rawName ? rawName.split(/\s+/)[0] : '';
+      const pool = first ? [
+        `Good ${tod}, ${first} — what are we building?`,
+        `Welcome back, ${first}. Ready to ship something?`,
+        `Hey ${first}, drop code, a URL, or start a Live VC.`,
+        `Fresh workspace, ${first} — what's the next move?`,
+        `Good to see you, ${first}. Let's build something fast.`,
+      ] : [
+        `Good ${tod} — what should we build together?`,
+        `Fresh session ready. Drop code, a prompt, or start a Live VC.`,
+        `What are we creating today?`,
+        `Ready when you are — code, agents, voice, or images.`,
+        `New workspace open — where do we start?`,
+      ];
+      const choices = pool.filter(g => g !== el.textContent);
+      const list = choices.length ? choices : pool;
+      el.textContent = list[Math.floor(Math.random() * list.length)];
+    }
+
     async function bootstrap() {
       const [meRes, stRes, plRes] = await Promise.all([fetch('/api/auth/me'), fetch('/api/stats'), fetch('/api/plugins')]);
       const me = await meRes.json();
@@ -1971,10 +2311,12 @@
       STATE.usage = me.usage || null;
       STATE.guestUsage = me.guest_usage || { remaining: 25, limit: 25 };
       STATE.models = me.models || DEFAULT_MODEL_LIST;
+      setDynamicHeroGreeting(false);
       STATE.providers = me.providers || {};
       STATE.googleOAuthEnabled = !!me.google_oauth_enabled;
       STATE.googleClientId = me.google_client_id || '';
       STATE.githubOAuthEnabled = !!me.github_oauth_enabled;
+      STATE.microsoftOAuthEnabled = !!me.microsoft_oauth_enabled;
       STATE.smtpOtpEnabled = !!me.smtp_otp_enabled;
       STATE.stripeEnabled = !!me.stripe_enabled;
       STATE.paymentLink = me.payment_link || '';
@@ -2169,11 +2511,17 @@
     function openView(name) {
       document.getElementById('viewChat').style.display = (name === 'chat') ? 'flex' : 'none';
       document.getElementById('viewLibrary').classList.toggle('active', name === 'library');
+      document.getElementById('viewImages')?.classList.toggle('active', name === 'images');
+      document.getElementById('viewScheduled')?.classList.toggle('active', name === 'scheduled');
       document.getElementById('viewAgents').classList.toggle('active', name === 'agents');
+      document.getElementById('viewVoiceCall')?.classList.toggle('active', name === 'voicecall');
+      document.getElementById('viewScraper')?.classList.toggle('active', name === 'scraper');
       document.getElementById('viewCustomise').classList.toggle('active', name === 'customise');
       document.getElementById('viewUpgrade').classList.toggle('active', name === 'upgrade');
       if (name === 'library') loadLibrary();
-      if (name === 'agents') loadAgentsHub();
+      if (name === 'scheduled') loadScheduledHub();
+      if (name === 'agents') { loadAgentsHub(); loadAgentBlueprint(); }
+      if (name === 'scraper') loadScraperHistory();
       if (name === 'customise') loadCustomiseHub();
       if (name === 'upgrade') loadUpgradeView();
     }
@@ -2186,6 +2534,7 @@
       document.getElementById('chatScroll').style.display = 'none';
       document.getElementById('composerDock').style.display = 'none';
       document.getElementById('heroEmpty').style.display = 'flex';
+      setDynamicHeroGreeting(true);
       updateContextBadge();
       renderSidebarLists();
     }
@@ -2808,13 +3157,13 @@
       }
       const orb = document.getElementById('voiceSkyOrb');
       const lbl = document.getElementById('voiceStateLabel');
-      if (voiceName !== 'Browser Natural') {
+      if (voiceName !== 'Browser Natural' && !window._kokoroMissing) {
         const chunks = splitSpeechChunks(clean);
         const fetchChunk = (chunkText) => fetch('/api/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: chunkText, voice: voiceName, speed: beh.speed || 'Normal' }),
-        }).then(r => (r.ok ? r.blob() : null)).catch(() => null);
+        }).then(r => { if (r.status === 503) window._kokoroMissing = true; return r.ok ? r.blob() : null; }).catch(() => null);
 
         let nextPromise = fetchChunk(chunks[0]);
         for (let i = 0; i < chunks.length; i++) {
@@ -2901,8 +3250,18 @@
       }
     }
 
+    function interruptHinaSpeech() {
+      STATE._ttsSeq = (STATE._ttsSeq || 0) + 1;
+      if (window._hinaAudio) { try { window._hinaAudio.pause(); } catch {} window._hinaAudio = null; }
+      if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch {} }
+      if (window._HINA_3D) { window._HINA_3D.ttsActive = false; window._HINA_3D.audioLow = 0; window._HINA_3D.audioMid = 0; }
+      document.getElementById('voiceSkyOrb')?.classList.remove('speaking');
+      if (window._vcAbort) { try { window._vcAbort.abort(); } catch {} window._vcAbort = null; }
+      if (STATE.isGenerating && typeof stopGeneration === 'function') { try { stopGeneration(); } catch {} }
+    }
+
     function listenLiveVoiceTurn() {
-      if (!STATE.voiceModeActive || STATE.voiceMicMuted || STATE.isGenerating || window._HINA_3D?.ttsActive) return;
+      if (!STATE.voiceModeActive || STATE.voiceMicMuted) return;
       const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
       const orb = document.getElementById('voiceSkyOrb');
       if (!Rec) {
@@ -2917,9 +3276,15 @@
       rec.interimResults = true;
       rec.continuous = false;
       orb?.classList.remove('muted');
-      _setVoiceStatus('Listening...');
+      if (!window._HINA_3D?.ttsActive && !STATE.isGenerating) _setVoiceStatus('Listening...');
       let sentTurn = false;
       let fatalMicErr = false;
+      rec.onspeechstart = () => {
+        if (window._HINA_3D?.ttsActive || STATE.isGenerating || (window.speechSynthesis && speechSynthesis.speaking)) {
+          interruptHinaSpeech();
+          _setVoiceStatus('Interrupted — listening...');
+        }
+      };
       rec.onresult = (ev) => {
         let interim = '';
         let finalTxt = '';
@@ -2927,6 +3292,9 @@
           const part = (ev.results[i]?.[0]?.transcript || '').trim();
           if (ev.results[i]?.isFinal) finalTxt += (finalTxt ? ' ' : '') + part;
           else interim += (interim ? ' ' : '') + part;
+        }
+        if ((interim.length >= 2 || finalTxt) && (window._HINA_3D?.ttsActive || STATE.isGenerating || (window.speechSynthesis && speechSynthesis.speaking))) {
+          interruptHinaSpeech();
         }
         if (interim && STATE.voiceModeActive) {
           _setVoiceStatus('Heard: "' + interim.slice(0, 64) + '"');
@@ -2949,9 +3317,9 @@
         _setVoiceStatus('Mic hiccup (' + (code || 'retry') + ') — type or speak');
       };
       rec.onend = () => {
-        if (!fatalMicErr && !sentTurn && STATE.voiceModeActive && !STATE.voiceMicMuted && !STATE.isGenerating && !window._HINA_3D?.ttsActive) {
+        if (!fatalMicErr && !sentTurn && STATE.voiceModeActive && !STATE.voiceMicMuted) {
           clearTimeout(window._voiceRetryTimer);
-          window._voiceRetryTimer = setTimeout(() => { listenLiveVoiceTurn(); }, 550);
+          window._voiceRetryTimer = setTimeout(() => { listenLiveVoiceTurn(); }, 400);
         }
       };
       try { rec.start(); } catch {}
@@ -2968,6 +3336,7 @@
       syncVoiceUi();
       const mb = document.getElementById('voiceMuteBtn');
       if (mb) mb.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
+      speakIfEnabled("Hey! I'm listening — go ahead or type below.", true).catch(() => {});
       listenLiveVoiceTurn();
     }
 
@@ -3551,6 +3920,13 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       err.textContent = 'GitHub 1-click button needs GITHUB_CLIENT_ID in .env — use Email/Gmail or API Key above!';
       err.style.display = 'block';
     }
+    async function microsoftOAuth() {
+      if (STATE.microsoftOAuthEnabled) { window.location.href = '/api/auth/microsoft/start'; return; }
+      const err = document.getElementById('authErr');
+      err.style.color = '#fbbf24';
+      err.textContent = 'Microsoft 1-click sign-in needs MICROSOFT_CLIENT_ID in .env — use Email/Gmail or API Key above!';
+      err.style.display = 'block';
+    }
     async function signOut() {
       await fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       closeSettings();
@@ -3636,6 +4012,19 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
                     <input id="newPw" type="password" class="field-inp" placeholder="New password" />
                     <button class="btn-white" onclick="changeUserPassword()">Save</button>
                   </div>
+                  <div style="padding-top:8px;border-top:1px solid var(--border);display:grid;gap:6px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                      <span style="font-size:12px;"><strong>Authenticator 2FA (TOTP)</strong> · Role: <code>${u.role || 'member'}</code> · Verified: ${u.email_verified ? 'Yes' : 'Pending'}</span>
+                      <button class="btn-dark" onclick="setupStudioTotp()">${u.totp_enabled ? 'Reset 2FA' : 'Setup 2FA'}</button>
+                    </div>
+                    <div id="totpSetupBox" style="display:none;gap:6px;">
+                      <div id="totpSecretText" style="font-size:11.5px;color:#86efac;word-break:break-all;"></div>
+                      <div style="display:flex;gap:8px;">
+                        <input id="totpCodeInp" class="field-inp" placeholder="6-digit authenticator code" />
+                        <button class="btn-white" onclick="enableStudioTotp()">Enable 2FA</button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             ` : `
@@ -3687,7 +4076,7 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
                 <select class="sel-dark" onchange="saveSettingPatch({behavior:{voice:this.value}})">
                   <option ${(bh.voice==='Anime Soft (H.I.N.A)'||!bh.voice)?'selected':''}>Anime Soft (H.I.N.A)</option>
                   <option ${bh.voice==='Anime Bright'?'selected':''}>Anime Bright</option>
-                  <option ${bh.voice==='Velvet JARVIS'?'selected':''}>Velvet JARVIS</option>
+                  <option ${bh.voice==='Velvet H.I.N.A'?'selected':''}>Velvet H.I.N.A</option>
                   <option ${bh.voice==='Browser Natural'?'selected':''}>Browser Natural</option>
                 </select>
                 <button class="btn-dark" onclick="speakIfEnabled('Hey boss, missing me already? Give me a real problem to solve!', true)">▶ Test</button>
@@ -3773,10 +4162,10 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
         const appsCatalog = STATE.plugins || [];
         const connCount = appsCatalog.filter(a => a.connected).length;
         body.innerHTML = `
-          <div class="set-hdr"><h2>Connect Apps &amp; Plugins</h2><span style="font-size:12px;color:var(--muted);">${connCount} active</span></div>
-          <input id="appSearchInp" class="field-inp" placeholder="🔍 Search plugins" oninput="filterAppsGrid()" />
+          <div class="set-hdr"><h2>Connect Apps &amp; Plugins</h2><span style="font-size:12px;color:var(--muted);">${appsCatalog.length} total · ${connCount} active</span></div>
+          <input id="appSearchInp" class="field-inp" placeholder="🔍 Search ${appsCatalog.length} apps &amp; plugins (Gmail, Shopify, Slack, Stripe...)" oninput="filterAppsGrid()" />
           <div style="display:flex;gap:6px;flex-wrap:wrap;" id="appCatRow">
-            ${['All','Apps','Developer','Productivity','Research','Google'].map((c,i)=>`<button class="btn-dark ${i===0?'btn-white':''}" style="padding:4px 10px;font-size:11.5px;" onclick="setAppCat('${c}',this)">${c}</button>`).join('')}
+            ${['All','Google','Business','Communication','Productivity','Developer','Research','Apps'].map((c,i)=>`<button class="btn-dark ${i===0?'btn-white':''}" style="padding:4px 10px;font-size:11.5px;" onclick="setAppCat('${c}',this)">${c}</button>`).join('')}
           </div>
           <div class="apps-grid" id="appsGrid">
             ${appsCatalog.map(a => {
@@ -3982,6 +4371,258 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       });
       const data = await res.json();
       alert(data.message || data.error || 'Done');
+    }
+
+    async function setupStudioTotp() {
+      const res = await fetch('/api/auth/totp/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const d = await res.json();
+      if (!res.ok) { alert(d.error || '2FA setup failed'); return; }
+      const box = document.getElementById('totpSetupBox');
+      const txt = document.getElementById('totpSecretText');
+      if (box && txt) {
+        box.style.display = 'grid';
+        txt.textContent = `Secret: ${d.secret} (Add in Google Authenticator / Authy)`;
+      }
+    }
+    async function enableStudioTotp() {
+      const code = (document.getElementById('totpCodeInp')?.value || '').trim();
+      const res = await fetch('/api/auth/totp/enable', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code })
+      });
+      const d = await res.json();
+      alert(d.message || d.error || 'Done');
+      if (res.ok) { await bootstrap(); switchSettingsTab('account'); }
+    }
+
+    let ACTIVE_VC_CALL_ID = null;
+    let ACTIVE_VC_REC = null;
+    function prefillAgentPreset(kind) {
+      if (kind === 'sec') {
+        document.getElementById('newAgName').value = 'SecReviewer';
+        document.getElementById('newAgRole').value = 'Defensive Code Auditor';
+        document.getElementById('newAgType').value = 'internal';
+        document.getElementById('newAgPrompt').value = 'Perform defensive code review focusing on authentication, input validation, and privilege boundaries. Respond in concise Markdown.';
+      } else {
+        document.getElementById('newAgName').value = 'N8nBridge';
+        document.getElementById('newAgRole').value = 'Workflow Automator';
+        document.getElementById('newAgType').value = 'webhook';
+        document.getElementById('newAgPrompt').value = 'Forward structured summaries to our external workflow webhook.';
+      }
+      toggleNewAgentFields();
+    }
+    function renderVcTranscript(tr) {
+      const box = document.getElementById('vcTranscript');
+      if (!box) return;
+      if (!tr || !tr.length) { box.textContent = 'Call connected. Speak or type below.'; return; }
+      box.innerHTML = tr.map(t => {
+        const who = t.speaker === 'caller' ? 'You' : 'H.I.N.A';
+        const bg = t.speaker === 'caller' ? '#262629' : '#161618';
+        return `<div style="padding:10px 12px;border-radius:10px;background:${bg};border:1px solid var(--border);"><strong style="font-size:11px;color:var(--muted);">${who}</strong><div>${String(t.text || '').replace(/</g, '&lt;')}</div></div>`;
+      }).join('');
+      box.scrollTop = box.scrollHeight;
+    }
+    async function startLiveVcCall() {
+      const st = document.getElementById('vcStatus');
+      if (st) st.textContent = 'Connecting...';
+      const res = await fetch('/api/v3/voice/start', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ direction: 'webrtc', peer_label: 'Live Studio VC' })
+      });
+      const d = await res.json();
+      if (!res.ok || !d.session) { if (st) st.textContent = d.error || 'Failed to start call'; return; }
+      ACTIVE_VC_CALL_ID = d.session.id;
+      document.getElementById('vcStartBtn').disabled = true;
+      document.getElementById('vcMicBtn').disabled = false;
+      document.getElementById('vcIntBtn').disabled = false;
+      document.getElementById('vcEndBtn').disabled = false;
+      if (st) st.textContent = `Connected (${ACTIVE_VC_CALL_ID})`;
+      renderVcTranscript([]);
+      speakIfEnabled("Hey! I'm on the line — what's up?", true).catch(() => {});
+      if (document.getElementById('vcAutoLoop')?.checked && (window.SpeechRecognition || window.webkitSpeechRecognition)) {
+        setTimeout(() => { if (ACTIVE_VC_CALL_ID && !ACTIVE_VC_REC) toggleVcMic(); }, 300);
+      }
+    }
+    async function sendVcTurnText(speechText) {
+      const txt = (speechText || '').trim();
+      if (!txt || !ACTIVE_VC_CALL_ID) return;
+      interruptHinaSpeech();
+      const st = document.getElementById('vcStatus');
+      if (st) st.textContent = 'H.I.N.A is thinking...';
+      const model = document.getElementById('vcModelSel')?.value || 'openrouter/free';
+      const tone = document.getElementById('vcToneSel')?.value || 'warm';
+      const ctrl = new AbortController();
+      window._vcAbort = ctrl;
+      let d = null;
+      try {
+        const res = await fetch('/api/v3/voice/turn', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ call_id: ACTIVE_VC_CALL_ID, speech: txt, model, tone }),
+          signal: ctrl.signal
+        });
+        d = await res.json();
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+        if (st && ACTIVE_VC_CALL_ID) st.textContent = 'Turn error — try again';
+        return;
+      } finally {
+        if (window._vcAbort === ctrl) window._vcAbort = null;
+      }
+      if (!ACTIVE_VC_CALL_ID || !d) return;
+      if (d.transcript) renderVcTranscript(d.transcript);
+      if (d.reply) {
+        if (st) st.textContent = 'Speaking (speak anytime to interrupt)...';
+        try { await speakIfEnabled(d.reply, true); } catch {}
+      }
+      if (ACTIVE_VC_CALL_ID) {
+        if (st) st.textContent = `Connected (${ACTIVE_VC_CALL_ID}) — Listening`;
+        if (document.getElementById('vcAutoLoop')?.checked && (window.SpeechRecognition || window.webkitSpeechRecognition) && !ACTIVE_VC_REC) {
+          setTimeout(() => { if (ACTIVE_VC_CALL_ID && !ACTIVE_VC_REC) toggleVcMic(); }, 200);
+        }
+      }
+    }
+    function sendVcTextTurn() {
+      const inp = document.getElementById('vcTextTurn');
+      const v = (inp?.value || '').trim();
+      if (!v) return;
+      inp.value = '';
+      sendVcTurnText(v);
+    }
+    function toggleVcMic() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { alert('Browser speech recognition unavailable here; type in the box below.'); return; }
+      if (ACTIVE_VC_REC) { ACTIVE_VC_REC.stop(); ACTIVE_VC_REC = null; return; }
+      const rec = new SR();
+      rec.continuous = false;
+      rec.interimResults = true;
+      let sent = false;
+      rec.onspeechstart = () => {
+        if ((window.speechSynthesis && speechSynthesis.speaking) || window._vcAbort || window._hinaAudio) {
+          interruptHinaSpeech();
+          const st = document.getElementById('vcStatus');
+          if (st) st.textContent = 'Interrupted — listening...';
+        }
+      };
+      rec.onresult = ev => {
+        let interim = '', finalTxt = '';
+        for (let i = ev.resultIndex || 0; i < (ev.results?.length || 0); i++) {
+          const p = (ev.results[i]?.[0]?.transcript || '').trim();
+          if (ev.results[i]?.isFinal) finalTxt += (finalTxt ? ' ' : '') + p;
+          else interim += (interim ? ' ' : '') + p;
+        }
+        if ((interim.length >= 2 || finalTxt) && ((window.speechSynthesis && speechSynthesis.speaking) || window._vcAbort)) {
+          interruptHinaSpeech();
+        }
+        const spoken = finalTxt.trim();
+        if (spoken && !sent) {
+          sent = true;
+          try { rec.stop(); } catch {}
+          sendVcTurnText(spoken);
+        }
+      };
+      rec.onend = () => {
+        ACTIVE_VC_REC = null;
+        if (ACTIVE_VC_CALL_ID && !sent && document.getElementById('vcAutoLoop')?.checked) {
+          setTimeout(() => { if (ACTIVE_VC_CALL_ID && !ACTIVE_VC_REC) toggleVcMic(); }, 350);
+        }
+      };
+      ACTIVE_VC_REC = rec;
+      try { rec.start(); } catch {}
+    }
+    async function endLiveVcCall() {
+      interruptHinaSpeech();
+      if (ACTIVE_VC_REC) { try { ACTIVE_VC_REC.stop(); } catch {} ACTIVE_VC_REC = null; }
+      if (ACTIVE_VC_CALL_ID) {
+        await fetch('/api/v3/voice/end', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ call_id: ACTIVE_VC_CALL_ID })
+        });
+      }
+      ACTIVE_VC_CALL_ID = null;
+      document.getElementById('vcStartBtn').disabled = false;
+      document.getElementById('vcMicBtn').disabled = true;
+      document.getElementById('vcIntBtn').disabled = true;
+      document.getElementById('vcEndBtn').disabled = true;
+      const st = document.getElementById('vcStatus');
+      if (st) st.textContent = 'Call ended';
+    }
+
+    let LAST_SCRAPE_RECORDS = [];
+    function applyScraperPreset() {
+      const p = document.getElementById('scrPresetSel')?.value || 'links';
+      const wrap = document.getElementById('scrCustomWrap');
+      if (wrap) wrap.style.display = (p === 'custom') ? 'grid' : 'none';
+      if (p === 'links') {
+        document.getElementById('scrItemSel').value = '';
+        document.getElementById('scrFieldsJson').value = '{"heading":"h1,h2,h3","link":"a@href"}';
+      } else if (p === 'vc') {
+        document.getElementById('scrItemSel').value = 'div.card,article,li';
+        document.getElementById('scrFieldsJson').value = '{"name":"h2,h3,a","link":"a@href","email":"a[href^=mailto:]@href"}';
+      }
+    }
+    function renderScraperRows(rows) {
+      LAST_SCRAPE_RECORDS = Array.isArray(rows) ? rows : [];
+      const box = document.getElementById('scrResultsBox');
+      if (!box) return;
+      if (!LAST_SCRAPE_RECORDS.length) {
+        box.textContent = 'No records extracted yet.';
+        return;
+      }
+      const cols = Object.keys(LAST_SCRAPE_RECORDS[0] || {});
+      const ths = cols.map(c => `<th style="text-align:left;padding:6px;border-bottom:1px solid var(--border);">${c}</th>`).join('');
+      const trs = LAST_SCRAPE_RECORDS.slice(0, 60).map(r =>
+        '<tr>' + cols.map(c => `<td style="padding:6px;border-bottom:1px solid #222;">${String(r[c] ?? '').replace(/</g, '&lt;')}</td>`).join('') + '</tr>'
+      ).join('');
+      box.innerHTML = `<table style="width:100%;border-collapse:collapse;"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
+    }
+    async function loadScraperHistory() {
+      try {
+        const res = await fetch('/api/v3/scrape');
+        if (!res.ok) return;
+        const d = await res.json();
+        if (d.records && d.records.length) renderScraperRows(d.records.map(r => r.data || r));
+      } catch {}
+    }
+    async function runStudioScraper() {
+      const url = (document.getElementById('scrUrlInp')?.value || '').trim();
+      const st = document.getElementById('scrStatus');
+      const btn = document.getElementById('scrRunBtn');
+      if (!url) { if (st) st.textContent = 'Paste a public https:// URL first.'; return; }
+      let fields = { heading: 'h1,h2,h3', link: 'a@href' };
+      try { fields = JSON.parse(document.getElementById('scrFieldsJson')?.value || '{}'); } catch {}
+      const item_selector = (document.getElementById('scrItemSel')?.value || '').trim();
+      if (btn) btn.disabled = true;
+      if (st) st.textContent = 'Extracting...';
+      try {
+        const res = await fetch('/api/v3/scrape', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, fields, item_selector })
+        });
+        const d = await res.json();
+        if (!res.ok) { if (st) st.textContent = d.error || 'Scrape failed'; return; }
+        renderScraperRows(d.records || []);
+        if (st) st.textContent = `Extracted ${(d.records || []).length} record(s) from ${url}`;
+      } catch (e) {
+        if (st) st.textContent = 'Error: ' + e;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+    function downloadScraperData(fmt) {
+      if (!LAST_SCRAPE_RECORDS.length) return;
+      let content = '', mime = 'application/json', ext = 'json';
+      if (fmt === 'csv') {
+        const cols = Object.keys(LAST_SCRAPE_RECORDS[0] || {});
+        const esc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+        content = [cols.map(esc).join(','), ...LAST_SCRAPE_RECORDS.map(r => cols.map(c => esc(r[c])).join(','))].join('\n');
+        mime = 'text/csv'; ext = 'csv';
+      } else {
+        content = JSON.stringify(LAST_SCRAPE_RECORDS, null, 2);
+      }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([content], { type: mime }));
+      a.download = `hina_scrape.${ext}`;
+      a.click();
     }
 
     let ACTIVE_APP_CAT = 'All';
@@ -5303,6 +5944,375 @@ curl ${org}/v1/images/generations -H "Authorization: Bearer ds-hina-YOUR_KEY" -H
       }
       animate();
     };
+
+    // Unified Minimal Workspace Drawer (Browser | Coder | Enterprise Scale)
+    let _wsBrowserLastText = '';
+    let _wsCoderPath = '';
+    async function _wsApi(url, opts) {
+      const cfg = Object.assign({ credentials: 'same-origin' }, opts || {});
+      if (cfg.body && typeof cfg.body !== 'string') {
+        cfg.headers = Object.assign({ 'Content-Type': 'application/json' }, cfg.headers || {});
+        cfg.body = JSON.stringify(cfg.body);
+      }
+      const r = await fetch(url, cfg);
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+      return data;
+    }
+    function toggleWorkspaceDrawer(force) {
+      const el = document.getElementById('workspaceDrawer');
+      if (!el) return;
+      const open = typeof force === 'boolean' ? force : !el.classList.contains('open');
+      el.classList.toggle('open', open);
+      document.body.classList.toggle('canvas-open', open);
+      if (open) setWorkspaceTab(window._wsActiveTab || 'browser');
+    }
+    function setWorkspaceTab(tab) {
+      window._wsActiveTab = tab;
+      document.getElementById('wsPaneBrowser').style.display = tab === 'browser' ? 'flex' : 'none';
+      document.getElementById('wsPaneCoder').style.display = tab === 'coder' ? 'flex' : 'none';
+      document.getElementById('wsPaneEnterprise').style.display = tab === 'enterprise' ? 'flex' : 'none';
+      if (tab === 'coder') wsLoadFiles();
+      if (tab === 'enterprise') wsLoadEnterprise();
+    }
+    async function wsBrowserRun(action) {
+      const url = (document.getElementById('wsBrowserUrl')?.value || '').trim();
+      const outEl = document.getElementById('wsBrowserOut');
+      const shotEl = document.getElementById('wsBrowserShot');
+      if (action === 'goto' && !url) { outEl.textContent = 'Enter a URL first.'; return; }
+      outEl.textContent = 'Loading...';
+      try {
+        const res = await _wsApi('/api/browser/action', { method: 'POST', body: { action, url } });
+        if (res.screenshot && res.screenshot.url) {
+          shotEl.src = res.screenshot.url + '?t=' + Date.now();
+          shotEl.style.display = 'block';
+        }
+        const out = res.output;
+        if (out && typeof out === 'object') {
+          _wsBrowserLastText = `Title: ${out.title || ''}\nURL: ${out.url || url}\n\n${out.text || ''}`;
+          outEl.textContent = _wsBrowserLastText + (Array.isArray(out.interactive) && out.interactive.length ? `\n\nInteractive:\n- ${out.interactive.slice(0, 12).join('\n- ')}` : '');
+        } else {
+          _wsBrowserLastText = String(out || '');
+          outEl.textContent = _wsBrowserLastText;
+        }
+      } catch (e) {
+        outEl.textContent = 'Browser error: ' + (e.message || e);
+      }
+    }
+    function wsBrowserToChat() {
+      const inp = document.getElementById('chatInput') || document.getElementById('heroInput');
+      if (!inp) return;
+      inp.value = `Analyze this page I opened in H.I.N.A Browser:\n\n${(_wsBrowserLastText || '').slice(0, 1800)}`;
+      inp.focus();
+    }
+    async function wsLoadFiles() {
+      const listEl = document.getElementById('wsCoderFiles');
+      listEl.textContent = 'Loading...';
+      try {
+        const res = await _wsApi('/api/workspace/files');
+        const files = res.files || [];
+        listEl.innerHTML = '';
+        files.forEach((f) => {
+          const b = document.createElement('button');
+          b.className = 'btn-dark';
+          b.style.cssText = 'display:block;width:100%;text-align:left;padding:5px 7px;margin-bottom:3px;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+          b.textContent = f.path;
+          b.onclick = () => wsOpenFile(f.path);
+          listEl.appendChild(b);
+        });
+      } catch (e) {
+        listEl.textContent = 'Error: ' + (e.message || e);
+      }
+    }
+    async function wsOpenFile(relPath) {
+      try {
+        const res = await _wsApi('/api/workspace/read?path=' + encodeURIComponent(relPath));
+        _wsCoderPath = res.path || relPath;
+        document.getElementById('wsCoderActivePath').textContent = _wsCoderPath;
+        document.getElementById('wsCoderEditor').value = res.content || '';
+      } catch (e) {
+        alert('Failed to read file: ' + (e.message || e));
+      }
+    }
+    async function wsSaveFile() {
+      if (!_wsCoderPath) return;
+      try {
+        await _wsApi('/api/workspace/write', { method: 'POST', body: { path: _wsCoderPath, content: document.getElementById('wsCoderEditor').value } });
+        document.getElementById('wsCoderActivePath').textContent = _wsCoderPath + ' (saved)';
+      } catch (e) {
+        alert('Save failed: ' + (e.message || e));
+      }
+    }
+    function wsCoderAskHina() {
+      const inp = document.getElementById('chatInput') || document.getElementById('heroInput');
+      if (!inp) return;
+      const code = (document.getElementById('wsCoderEditor')?.value || '').slice(0, 2000);
+      inp.value = `Review ${_wsCoderPath || 'this file'} and suggest improvements or fixes:\n\`\`\`\n${code}\n\`\`\``;
+      inp.focus();
+    }
+    async function wsLoadEnterprise() {
+      const box = document.getElementById('wsEnterpriseCards');
+      try {
+        const s = await _wsApi('/api/enterprise/status');
+        box.innerHTML = `
+          <div style="padding:10px;border:1px solid var(--border);border-radius:8px;background:#0b0d14;">
+            <div><strong>Plan:</strong> ${(s.plan || 'free').toUpperCase()}</div>
+            <div><strong>Database:</strong> ${s.db_backend} | <strong>Rate Limiter:</strong> ${s.cache_backend}</div>
+            <div><strong>Neural Anime Voice:</strong> ${s.neural_tts_ready ? 'Ready (Kokoro ONNX)' : 'Fallback'}</div>
+          </div>
+          <div style="padding:10px;border:1px solid var(--border);border-radius:8px;background:#0b0d14;">
+            <div><strong>30d Tokens:</strong> ${s.monthly_tokens_used} / ${s.monthly_token_limit}</div>
+            <div><strong>RPM Limit:</strong> ${s.rpm_limit} req/min | <strong>30d Requests:</strong> ${s.requests_30d}</div>
+          </div>`;
+      } catch (e) {
+        box.textContent = 'Telemetry error: ' + (e.message || e);
+      }
+    }
+    window.toggleWorkspaceDrawer = toggleWorkspaceDrawer;
+    window.setWorkspaceTab = setWorkspaceTab;
+    window.wsBrowserRun = wsBrowserRun;
+    window.wsBrowserToChat = wsBrowserToChat;
+    window.wsLoadFiles = wsLoadFiles;
+    window.wsOpenFile = wsOpenFile;
+    window.wsSaveFile = wsSaveFile;
+    window.wsCoderAskHina = wsCoderAskHina;
+    window.wsLoadEnterprise = wsLoadEnterprise;
+    window.toggleSpatial3D = function () {
+      document.body.classList.toggle('spatial-off');
+    };
+    let _agBpNodes = [];
+    window.loadAgentBlueprint = async () => {
+      try {
+        const res = await _wsApi('/api/agents/blueprint');
+        _agBpNodes = res.nodes || [];
+        renderAgentBlueprint();
+      } catch (e) {
+        const el = document.getElementById('agBlueprintFlow');
+        if (el) el.textContent = 'Blueprint error: ' + (e.message || e);
+      }
+    };
+    function renderAgentBlueprint() {
+      const box = document.getElementById('agBlueprintFlow');
+      if (!box) return;
+      const models = (window.STATE?.models || DEFAULT_MODEL_LIST).filter(m => m.id !== 'hina-agents');
+      box.innerHTML = '';
+      _agBpNodes.forEach((n, idx) => {
+        const card = document.createElement('div');
+        card.style.cssText = `min-width:175px;padding:10px;border-radius:10px;border:1px solid ${n.enabled ? 'rgba(56,189,248,0.35)' : 'var(--border)'};background:${n.enabled ? 'rgba(18,21,33,0.9)' : '#0b0d14'};opacity:${n.enabled ? '1' : '0.55'};display:grid;gap:6px;flex-shrink:0;`;
+        const opts = ['<option value="">Default Model</option>'].concat(models.map(m => `<option value="${m.id}" ${n.model === m.id ? 'selected' : ''}>${m.name}</option>`)).join('');
+        card.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+            <strong style="font-size:12.5px;">${idx + 1}. ${n.name}</strong>
+            <input type="checkbox" ${n.enabled ? 'checked' : ''} onchange="bpToggle(${idx}, this.checked)" title="Enable/Disable stage" />
+          </div>
+          <select class="sel-dark" style="font-size:11px;padding:4px 6px;" onchange="bpSetModel(${idx}, this.value)">${opts}</select>
+          <div style="display:flex;justify-content:space-between;gap:4px;">
+            <button class="btn-dark" style="padding:2px 8px;font-size:11px;" ${idx === 0 ? 'disabled' : ''} onclick="bpMove(${idx}, -1)">←</button>
+            <button class="btn-dark" style="padding:2px 8px;font-size:11px;" ${idx === _agBpNodes.length - 1 ? 'disabled' : ''} onclick="bpMove(${idx}, 1)">→</button>
+          </div>`;
+        box.appendChild(card);
+      });
+    }
+    window.bpToggle = (i, val) => { if (_agBpNodes[i]) { _agBpNodes[i].enabled = !!val; renderAgentBlueprint(); } };
+    window.bpSetModel = (i, val) => { if (_agBpNodes[i]) _agBpNodes[i].model = val; };
+    window.bpMove = (i, dir) => {
+      const j = i + dir;
+      if (j < 0 || j >= _agBpNodes.length) return;
+      const tmp = _agBpNodes[i]; _agBpNodes[i] = _agBpNodes[j]; _agBpNodes[j] = tmp;
+      renderAgentBlueprint();
+    };
+    window.saveAgentBlueprint = async () => {
+      try {
+        const res = await _wsApi('/api/agents/blueprint', { method: 'POST', body: { nodes: _agBpNodes } });
+        _agBpNodes = res.nodes || _agBpNodes;
+        renderAgentBlueprint();
+        alert('Agent blueprint saved!');
+      } catch (e) { alert('Save failed: ' + (e.message || e)); }
+    };
+    window.resetAgentBlueprint = async () => {
+      _agBpNodes = [
+        { id: 'planner', enabled: true, model: '' },
+        { id: 'researcher', enabled: true, model: '' },
+        { id: 'coder', enabled: true, model: '' },
+        { id: 'docs', enabled: true, model: '' },
+        { id: 'reviewer', enabled: true, model: '' },
+      ];
+      await window.saveAgentBlueprint();
+    };
+    window.dialOutboundPhone = async () => {
+      const to = (document.getElementById('vcPhoneTo')?.value || '').trim();
+      const st = document.getElementById('vcStatus');
+      if (!to) { if (st) st.textContent = 'Enter a phone number first.'; return; }
+      if (st) st.textContent = 'Dialing via Twilio...';
+      try {
+        const res = await _wsApi('/api/v3/voice/outbound', { method: 'POST', body: { to_number: to } });
+        if (st) st.textContent = res.twilio_sid ? ('Dialing (' + res.twilio_sid + ')') : 'Call started';
+      } catch (e) {
+        if (st) st.textContent = e.message || 'Twilio dial error';
+      }
+    };
+    function closeSbPops() {
+      document.getElementById('sbMorePop')?.classList.remove('open');
+      document.getElementById('sbSettingsPop')?.classList.remove('open');
+    }
+    function _positionSbPop(popId, anchorEl) {
+      const pop = document.getElementById(popId);
+      if (!pop || !anchorEl) return;
+      const wasOpen = pop.classList.contains('open');
+      closeSbPops();
+      if (wasOpen) return;
+      const r = anchorEl.getBoundingClientRect();
+      pop.style.left = Math.min(window.innerWidth - 240, r.right + 8) + 'px';
+      if (popId === 'sbSettingsPop') {
+        pop.style.bottom = Math.max(12, window.innerHeight - r.bottom) + 'px';
+        pop.style.top = 'auto';
+      } else {
+        pop.style.top = Math.max(12, r.top) + 'px';
+        pop.style.bottom = 'auto';
+      }
+      pop.classList.add('open');
+    }
+    window.closeSbPops = closeSbPops;
+    window.toggleMorePop = (e) => { e?.stopPropagation(); _positionSbPop('sbMorePop', document.getElementById('navMoreBtn')); };
+    window.toggleSettingsPop = (e) => { e?.stopPropagation(); _positionSbPop('sbSettingsPop', document.getElementById('sbSettingsGearBtn')); };
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.sb-popover') && !e.target.closest('#navMoreBtn') && !e.target.closest('#sbSettingsGearBtn')) closeSbPops();
+    });
+    window.setImageHubTab = (tab) => {
+      const inp = document.getElementById('imgHubPrompt');
+      if (inp) { inp.placeholder = `${tab}: describe your visual...`; inp.focus(); }
+    };
+    window.runImageHubPrompt = () => {
+      const txt = (document.getElementById('imgHubPrompt')?.value || '').trim();
+      const ratio = document.getElementById('imgHubRatio')?.value || '1:1';
+      if (!txt) return;
+      openView('chat');
+      const box = document.getElementById('promptHero') || document.getElementById('promptDock');
+      if (box) { box.value = `/image ${txt} (${ratio})`; box.focus(); }
+    };
+    window.loadScheduledHub = async () => {
+      const el = document.getElementById('schedActiveList');
+      if (!el) return;
+      try {
+        const res = await _wsApi('/api/cron');
+        const jobs = res.jobs || [];
+        el.innerHTML = jobs.length ? jobs.map(j => `<div style="padding:6px 0;border-bottom:1px solid var(--border);"><strong>${j.name || j.id}</strong> · <code>${j.schedule || j.cron || ''}</code></div>`).join('') : 'No active schedules yet.';
+      } catch (e) { el.textContent = 'Unable to load schedules.'; }
+    };
+    window.createScheduledTask = async () => {
+      const p = (document.getElementById('schedTaskPrompt')?.value || '').trim();
+      const c = (document.getElementById('schedTaskCron')?.value || '0 9 * * *').trim();
+      if (!p) return;
+      try {
+        await _wsApi('/api/cron', { method: 'POST', body: { name: p.slice(0, 40), prompt: p, schedule: c } });
+        document.getElementById('schedTaskPrompt').value = '';
+        loadScheduledHub();
+      } catch (e) { alert('Schedule failed: ' + (e.message || e)); }
+    };
+  </script>
+  <canvas id="spatialCoreCanvas"></canvas>
+  <script type="module">
+    import * as THREE from 'three';
+    (function initSpatialCore() {
+      const canvas = document.getElementById('spatialCoreCanvas');
+      if (!canvas) return;
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+      } catch (_) {
+        return;
+      }
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.z = 5.4;
+
+      const group = new THREE.Group();
+      scene.add(group);
+
+      // Outer wireframe neural lattice
+      const outerGeo = new THREE.IcosahedronGeometry(1.45, 1);
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.22,
+      });
+      const outerMesh = new THREE.Mesh(outerGeo, outerMat);
+      group.add(outerMesh);
+
+      // Inner glowing energy core
+      const innerGeo = new THREE.OctahedronGeometry(0.68, 2);
+      const innerMat = new THREE.MeshBasicMaterial({
+        color: 0x8b5cf6,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.34,
+      });
+      const innerMesh = new THREE.Mesh(innerGeo, innerMat);
+      group.add(innerMesh);
+
+      // Orbiting spatial particles
+      const count = 160;
+      const pos = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const r = 1.9 + Math.random() * 1.4;
+        pos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+        pos[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+        pos[i * 3 + 2] = r * Math.cos(phi);
+      }
+      const ptsGeo = new THREE.BufferGeometry();
+      ptsGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const ptsMat = new THREE.PointsMaterial({
+        color: 0x7dd3fc,
+        size: 0.032,
+        transparent: true,
+        opacity: 0.65,
+      });
+      const particles = new THREE.Points(ptsGeo, ptsMat);
+      group.add(particles);
+
+      let targetX = 0, targetY = 0, energy = 0;
+      window.addEventListener('pointermove', (e) => {
+        targetX = (e.clientX / window.innerWidth - 0.5) * 0.9;
+        targetY = (e.clientY / window.innerHeight - 0.5) * 0.7;
+      }, { passive: true });
+      window.addEventListener('keydown', () => { energy = Math.min(1, energy + 0.22); }, { passive: true });
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      const clock = new THREE.Clock();
+      function tick() {
+        requestAnimationFrame(tick);
+        if (document.body.classList.contains('spatial-off')) return;
+        const dt = Math.min(clock.getDelta(), 0.05);
+        energy = Math.max(0, energy - dt * 0.9);
+        const speaking = (window.STATE && (window.STATE.liveVoiceCalling || window.STATE.sending)) ? 1.0 : 0.0;
+        const boost = 1 + energy * 1.8 + speaking * 2.2;
+
+        group.rotation.y += (targetX * 0.8 - group.rotation.y) * 0.04;
+        group.rotation.x += (targetY * 0.6 - group.rotation.x) * 0.04;
+
+        outerMesh.rotation.y += dt * 0.18 * boost;
+        outerMesh.rotation.x += dt * 0.09 * boost;
+        innerMesh.rotation.y -= dt * 0.32 * boost;
+        innerMesh.rotation.z += dt * 0.21 * boost;
+        particles.rotation.y += dt * 0.07 * boost;
+
+        const scale = 1 + Math.sin(clock.elapsedTime * (1.8 + speaking * 3)) * (0.03 + speaking * 0.05 + energy * 0.04);
+        innerMesh.scale.setScalar(scale);
+
+        renderer.render(scene, camera);
+      }
+      tick();
+    })();
   </script>
 </body>
 </html>

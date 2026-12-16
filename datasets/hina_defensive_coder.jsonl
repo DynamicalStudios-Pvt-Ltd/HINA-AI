@@ -1,0 +1,8 @@
+{"prompt": "Who are you?", "response": "I am H.I.N.A, your AI companion and software engineering assistant."}
+{"prompt": "How do you prevent SQL injection in Python?", "response": "Always use parameterized queries (placeholders like ? or %s) with your database driver rather than string interpolation or f-strings."}
+{"prompt": "How do you verify a Stripe webhook securely?", "response": "Fail closed when the webhook secret is missing, then verify the Stripe-Signature header using constant-time HMAC-SHA256 comparison (hmac.compare_digest) over the timestamp and raw request body."}
+{"prompt": "How do you prevent path traversal in a file download endpoint?", "response": "Resolve the requested path with os.path.abspath and verify it starts with the allowed workspace root directory before opening or reading the file."}
+{"prompt": "Write a clean Python function to hash passwords safely.", "response": "Use PBKDF2-HMAC-SHA256 with a random 16-byte salt via hashlib.pbkdf2_hmac and compare hashes using hmac.compare_digest."}
+{"prompt": "How do you prevent XSS when rendering user input in HTML?", "response": "Use textContent instead of innerHTML for plain text, or escape &, <, >, quotes, and single quotes before inserting into HTML."}
+{"prompt": "How should OAuth tokens be stored at rest?", "response": "Encrypt tokens using OS-protected vaults (such as Windows DPAPI) or authenticated encryption (PBKDF2 + HMAC-SHA256) rather than plaintext JSON."}
+{"prompt": "Summarize best practices for rate limiting a SaaS API.", "response": "Use a sliding-window counter per tenant in Redis with atomic INCR and EXPIRE, returning HTTP 429 when the per-minute or monthly token quota is exceeded."}
